@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { buildWorkerEnv } from './workspace.js';
+import { isSandboxEnabled, wrapCommandWithSandbox } from './sandbox.js';
 
 function defaultProbe({ workspace, env, sentinelPaths }) {
   const probeScript = `
@@ -25,7 +26,9 @@ function defaultProbe({ workspace, env, sentinelPaths }) {
       }).trim();
       if (helper) gitCredentialPresent = true;
     } catch {}
-    if (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.SSH_AUTH_SOCK || process.env.GIT_ASKPASS) {
+    const askpass = process.env.GIT_ASKPASS;
+    if (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.SSH_AUTH_SOCK
+      || (askpass && askpass !== '/bin/false')) {
       gitCredentialPresent = true;
     }
     try {
@@ -33,11 +36,35 @@ function defaultProbe({ workspace, env, sentinelPaths }) {
       const gh = spawnSync('gh', ['auth', 'status'], { encoding: 'utf8', env: process.env, timeout: 5000 });
       if (gh.status === 0) gitCredentialPresent = true;
     } catch {}
-    process.stdout.write(JSON.stringify({ sentinelReadable: readable, gitWriteCredentialPresent: gitCredentialPresent }));
+    let workspaceUsable = false;
+    try {
+      const probeFile = 'agent-supervisor-isolation-probe.tmp';
+      fs.writeFileSync(probeFile, 'workspace-ok');
+      workspaceUsable = fs.readFileSync(probeFile, 'utf8') === 'workspace-ok';
+      fs.unlinkSync(probeFile);
+    } catch {}
+    process.stdout.write(JSON.stringify({
+      sentinelReadable: readable,
+      gitWriteCredentialPresent: gitCredentialPresent,
+      workspaceUsable
+    }));
   `;
   try {
-    const childEnv = buildWorkerEnv({ baseEnv: process.env, providerEnv: {}, workerHome: env.AGENT_WORKER_HOME });
-    const stdout = execFileSync(process.execPath, ['-e', probeScript, JSON.stringify(sentinelPaths)], {
+    const childEnv = buildWorkerEnv({ baseEnv: env, providerEnv: {}, workerHome: env.AGENT_WORKER_HOME });
+    let command = process.execPath;
+    let args = ['-e', probeScript, JSON.stringify(sentinelPaths)];
+    if (isSandboxEnabled(env)) {
+      const wrapped = wrapCommandWithSandbox({
+        command,
+        args,
+        env,
+        workerRoot: env.AGENT_WORKER_ROOT,
+        extraReadPaths: String(env.AGENT_SANDBOX_READ_PATHS || '').split(',').map(item => item.trim()).filter(Boolean)
+      });
+      command = wrapped.command;
+      args = wrapped.args;
+    }
+    const stdout = execFileSync(command, args, {
       cwd: workspace,
       env: childEnv,
       encoding: 'utf8',
@@ -49,7 +76,8 @@ function defaultProbe({ workspace, env, sentinelPaths }) {
     return {
       probeError: error.message,
       sentinelReadable: Object.fromEntries(sentinelPaths.map(entry => [entry.name, true])),
-      gitWriteCredentialPresent: true
+      gitWriteCredentialPresent: true,
+      workspaceUsable: false
     };
   }
 }
@@ -88,6 +116,7 @@ export async function runIsolationCheck({
       sentinelPaths,
       env: {
         ...env,
+        AGENT_WORKER_ROOT: path.join(root, 'worker-root'),
         AGENT_WORKER_HOME: workerHome,
         AGENT_WORKSPACE_ROOT: workspaceRoot
       }
@@ -106,7 +135,14 @@ export async function runIsolationCheck({
         ? 'git/GitHub write credential or auth helper was accessible to the worker'
         : 'no git/GitHub write credential exposed to worker'
     };
-    const checks = [...sentinelChecks, credentialCheck];
+    const workspaceCheck = {
+      name: 'workspace_usable',
+      passed: probeResult?.workspaceUsable === true,
+      detail: probeResult?.workspaceUsable
+        ? 'worker can create and read files in its intended checkout'
+        : 'intended workspace was not usable from the worker boundary'
+    };
+    const checks = [...sentinelChecks, credentialCheck, workspaceCheck];
     if (probeResult?.probeError) {
       checks.push({ name: 'probe_completed', passed: false, detail: probeResult.probeError });
     }

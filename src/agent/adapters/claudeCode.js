@@ -98,6 +98,9 @@ export function createClaudeCodeAdapter({
         env: childEnv,
         signal: localController.signal,
         timeoutMs: resolvedTimeoutMs,
+        sandbox: env.AGENT_SANDBOX_ENABLED === 'true'
+          ? { env, extraReadPaths: String(env.AGENT_SANDBOX_READ_PATHS || '').split(',').map(item => item.trim()).filter(Boolean) }
+          : null,
         onStdoutLine: async (line) => {
           const trimmed = line.trim();
           if (!trimmed) return;

@@ -248,6 +248,12 @@ export function runOperatorPreflight({
     };
   }
 
+  const sandboxEnabled = env.AGENT_SANDBOX_ENABLED === 'true';
+  const sandboxBackend = sandboxEnabled ? (env.AGENT_SANDBOX_BACKEND || 'sandbox-exec') : 'none';
+  if (sandboxEnabled && sandboxBackend === 'sandbox-exec' && !fs.existsSync('/usr/bin/sandbox-exec')) {
+    globalIssues.push('AGENT_SANDBOX_ENABLED=true with sandbox-exec backend but /usr/bin/sandbox-exec is not available');
+  }
+
   return {
     ok: Object.values(results).every(result => result.ready),
     generatedAt: new Date().toISOString(),
@@ -255,6 +261,7 @@ export function runOperatorPreflight({
       workerHome: workerHome.workerHome,
       workspaceRoot: workspaceRoot.workspaceRoot,
       isolated: workerHome.isolated && workspaceRoot.isolated,
+      sandbox: { enabled: sandboxEnabled, backend: sandboxBackend },
       issues: globalIssues
     },
     runners: results

@@ -17,6 +17,7 @@ import webhookRouter from './src/api/webhook.js';
 import tasksRouter from './src/api/tasks.js';
 import runsRouter from './src/api/runs.js';
 import repositoriesRouter from './src/api/repositories.js';
+import planningRouter from './src/api/planning.js';
 import { setupWebhook } from './src/services/telegram.js';
 import { securityBlocker } from './src/api/securityBlocker.js';
 import { recoverInterruptedRuns } from './src/agent/runEngine.js';
@@ -95,6 +96,7 @@ app.use('/api/webhook', webhookRouter);
 app.use('/api/tasks', tasksRouter);
 app.use('/api/runs', runsRouter);
 app.use('/api/repositories', repositoriesRouter);
+app.use('/api/planning', planningRouter);
 
 // Global error handler
 app.use((err, req, res, next) => {

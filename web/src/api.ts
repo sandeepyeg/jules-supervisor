@@ -2,6 +2,8 @@ import type {
   ExternalPullRequest,
   IssueImportResult,
   IssueSummary,
+  PlanningEpic,
+  PlanningItem,
   Publication,
   PublicationPolicy,
   RepositorySettings,
@@ -112,6 +114,48 @@ export const api = {
       `/repositories/${encodeURIComponent(repositoryId)}/issues/import`,
       { method: 'POST', body }
     );
+  },
+  fetchIssueSnapshot(repositoryId: string, issueNumber: number) {
+    return apiRequest<{ issue: IssueSummary; acceptanceCriteria: string[] }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/issues/snapshot`,
+      { method: 'POST', body: { issueNumber } }
+    );
+  },
+  getPlanningBoard(repositoryId: string) {
+    const query = new URLSearchParams({ repositoryId });
+    return apiRequest<{ repositoryId: string; epics: PlanningEpic[] }>(`/planning/board?${query.toString()}`);
+  },
+  createPlanningEpic(repositoryId: string, body: { title: string; description?: string }) {
+    return apiRequest<{ epic: PlanningEpic }>('/planning/epics', {
+      method: 'POST',
+      body: { repositoryId, ...body }
+    });
+  },
+  updatePlanningEpic(epicId: number, body: Record<string, unknown>) {
+    return apiRequest<{ epic: PlanningEpic }>(`/planning/epics/${epicId}`, { method: 'PATCH', body });
+  },
+  createPlanningItem(epicId: number, body: Record<string, unknown>) {
+    return apiRequest<{ item: PlanningItem }>(`/planning/epics/${epicId}/items`, { method: 'POST', body });
+  },
+  updatePlanningItem(itemId: number, body: Record<string, unknown>) {
+    return apiRequest<{ item: PlanningItem }>(`/planning/items/${itemId}`, { method: 'PATCH', body });
+  },
+  addPlanningDependency(itemId: number, dependsOnItemId: number) {
+    return apiRequest<{ item: PlanningItem }>(`/planning/items/${itemId}/dependencies`, {
+      method: 'POST',
+      body: { dependsOnItemId }
+    });
+  },
+  removePlanningDependency(itemId: number, dependsOnItemId: number) {
+    return apiRequest<{ item: PlanningItem }>(`/planning/items/${itemId}/dependencies/${dependsOnItemId}`, {
+      method: 'DELETE'
+    });
+  },
+  startPlanningItemRun(itemId: number, body: { actor?: string; runnerSelection?: { runnerId?: string } | null } = {}) {
+    return apiRequest<{ item: PlanningItem; run: RunSummary }>(`/planning/items/${itemId}/start-run`, {
+      method: 'POST',
+      body
+    });
   },
   inspectPullRequest(repositoryId: string, prNumber: number) {
     return apiRequest<{ pullRequest: ExternalPullRequest }>(

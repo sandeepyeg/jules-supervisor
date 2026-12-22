@@ -3,6 +3,7 @@ import HomeView from './views/HomeView.vue';
 import DemoView from './views/DemoView.vue';
 import ConnectView from './views/ConnectView.vue';
 import ProjectView from './views/ProjectView.vue';
+import PlanningView from './views/PlanningView.vue';
 import RunReviewView from './views/RunReviewView.vue';
 
 export const routes = [
@@ -10,6 +11,7 @@ export const routes = [
   { path: '/demo', name: 'demo', component: DemoView },
   { path: '/connect', name: 'connect', component: ConnectView },
   { path: '/projects/:repositoryId?', name: 'project', component: ProjectView },
+  { path: '/planning/:repositoryId?', name: 'planning', component: PlanningView },
   { path: '/projects/:repositoryId/runs/:runId', name: 'run-review', component: RunReviewView }
 ];
 

@@ -324,18 +324,20 @@ test('AS-09 shared operator preflight verifies pinned CLIs, provider config and 
         assert.ok(fs.existsSync(sentinelPaths[1].path));
         return {
           sentinelReadable: { hostSentinel: false, siblingRepoSentinel: false },
-          gitWriteCredentialPresent: false
+          gitWriteCredentialPresent: false,
+          workspaceUsable: true
         };
       }
     });
     assert.strictEqual(safeReport.ok, true);
-    assert.strictEqual(safeReport.checks.length, 3);
+    assert.strictEqual(safeReport.checks.length, 4);
     assert.ok(safeReport.checks.every(check => check.passed));
 
     const leakedReport = await runIsolationCheck({
       probe: async () => ({
         sentinelReadable: { hostSentinel: true, siblingRepoSentinel: true },
-        gitWriteCredentialPresent: true
+        gitWriteCredentialPresent: true,
+        workspaceUsable: false
       })
     });
     assert.strictEqual(leakedReport.ok, false);

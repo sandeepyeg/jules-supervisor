@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import { wrapCommandWithSandbox } from './sandbox.js';
 
 /**
  * Runs a CLI process with line-buffered stdout callbacks and SIGTERM/SIGKILL
@@ -15,7 +16,8 @@ export function runCliProcess({
   onStderrLine = null,
   killGraceMs = 2000,
   maxStderrChars = 16000,
-  timeoutMs = 0
+  timeoutMs = 0,
+  sandbox = null
 } = {}) {
   return new Promise(resolve => {
     let aborted = false;
@@ -27,11 +29,31 @@ export function runCliProcess({
     let killTimer = null;
     let timeoutTimer = null;
 
-    const child = spawn(command, args, {
-      cwd,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe']
-    });
+    let spawnCommand = command;
+    let spawnArgs = args;
+    if (sandbox) {
+      const wrapped = wrapCommandWithSandbox({
+        command,
+        args,
+        env: sandbox.env || process.env,
+        workerRoot: sandbox.workerRoot,
+        extraReadPaths: sandbox.extraReadPaths || []
+      });
+      spawnCommand = wrapped.command;
+      spawnArgs = wrapped.args;
+    }
+
+    let child;
+    try {
+      child = spawn(spawnCommand, spawnArgs, {
+        cwd,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe']
+      });
+    } catch (error) {
+      resolve({ aborted: false, timedOut: false, stderr: '', code: null, signal: null, error });
+      return;
+    }
 
     const killChild = () => {
       try {

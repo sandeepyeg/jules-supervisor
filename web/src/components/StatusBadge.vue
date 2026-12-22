@@ -6,6 +6,11 @@ const props = defineProps<{ status: string; label?: string }>();
 const display = computed(() => {
   const labels: Record<string, string> = {
     created: 'Created',
+    planned: 'Planned',
+    in_progress: 'In progress',
+    open: 'Open',
+    active: 'Active',
+    done: 'Done',
     queued: 'Queued',
     running: 'Running',
     verifying: 'Verifying',
@@ -20,7 +25,6 @@ const display = computed(() => {
     skipped: 'Skipped',
     pending: 'Pending',
     draft: 'Draft PR',
-    open: 'Open PR',
     merged: 'Merged',
     closed: 'Closed'
   };

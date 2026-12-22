@@ -4,7 +4,7 @@ Agent Supervisor is a developer tool for coordinating coding-agent tasks and rev
 
 Agent Supervisor docs: [`docs/agent-supervisor/`](./docs/agent-supervisor/) · [repo-level plan tracker](./PLAN.md) · [release notes](./docs/agent-supervisor/release-notes.md) · [runner setup](./docs/agent-supervisor/runner-setup.md) · [GitHub setup](./docs/agent-supervisor/github-setup.md) · [cutover/rollback](./docs/agent-supervisor/cutover.md).
 
-New Vue app (after `npm run web:build`) is served under `/app`: public homepage `/app/`, synthetic recorded demo `/app/demo`, operator workspace `/app/projects`. The legacy dashboard remains at `/` until cutover.
+New Vue app (after `npm run web:build`) is served under `/app`: public homepage `/app/`, synthetic recorded demo `/app/demo`, epic/dependency planning `/app/planning`, operator workspace `/app/projects`. The legacy dashboard remains at `/` until cutover.
 
 ```bash
 npm run agent:preflight

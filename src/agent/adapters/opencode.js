@@ -93,6 +93,9 @@ export function createOpenCodeAdapter({
         cwd: context.workspace,
         env: childEnv,
         signal: localController.signal,
+        sandbox: env.AGENT_SANDBOX_ENABLED === 'true'
+          ? { env, extraReadPaths: String(env.AGENT_SANDBOX_READ_PATHS || '').split(',').map(item => item.trim()).filter(Boolean) }
+          : null,
         onStdoutLine: async (line) => {
           const event = parseJsonLine(line);
           if (!event) {

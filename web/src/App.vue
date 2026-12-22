@@ -19,6 +19,7 @@ import { RouterLink, RouterView } from 'vue-router';
         <RouterLink to="/">Home</RouterLink>
         <RouterLink to="/demo">Demo</RouterLink>
         <RouterLink to="/connect">Connect your repo</RouterLink>
+        <RouterLink to="/planning">Planning</RouterLink>
         <RouterLink to="/projects">Operator workspace</RouterLink>
       </nav>
     </header>

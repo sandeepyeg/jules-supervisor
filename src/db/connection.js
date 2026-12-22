@@ -20,7 +20,10 @@ export const inMemoryDb = {
   agent_publications: [],
   repository_policies: [],
   repository_routing_policies: [],
-  repository_runner_configs: []
+  repository_runner_configs: [],
+  planning_epics: [],
+  planning_items: [],
+  planning_dependencies: []
 };
 
 let db_id_counter = 1;
@@ -39,6 +42,9 @@ export function resetInMemoryDb() {
   inMemoryDb.repository_policies = [];
   inMemoryDb.repository_routing_policies = [];
   inMemoryDb.repository_runner_configs = [];
+  inMemoryDb.planning_epics = [];
+  inMemoryDb.planning_items = [];
+  inMemoryDb.planning_dependencies = [];
   db_id_counter = 1;
 }
 
@@ -198,6 +204,41 @@ export function mockQuery(sql, params = []) {
     } else if (table === 'repository_runner_configs') {
       newRecord.updated_at = newRecord.updated_at || new Date();
       inMemoryDb.repository_runner_configs.push(newRecord);
+    } else if (table === 'planning_epics') {
+      newRecord.status = newRecord.status ?? 'open';
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.planning_epics.push(newRecord);
+    } else if (table === 'planning_items') {
+      newRecord.type = newRecord.type ?? 'task';
+      newRecord.status = newRecord.status ?? 'planned';
+      newRecord.issue_mode = newRecord.issue_mode ?? 'internal';
+      newRecord.issue_reference = newRecord.issue_reference ?? null;
+      newRecord.issue_url = newRecord.issue_url ?? null;
+      newRecord.issue_snapshot = newRecord.issue_snapshot ?? null;
+      newRecord.task_reference = newRecord.task_reference ?? null;
+      newRecord.acceptance_criteria = newRecord.acceptance_criteria ?? null;
+      newRecord.approved_scope = newRecord.approved_scope ?? null;
+      newRecord.check_profile = newRecord.check_profile ?? null;
+      newRecord.base_commit = newRecord.base_commit ?? null;
+      newRecord.instructions = newRecord.instructions ?? null;
+      newRecord.current_run_id = newRecord.current_run_id ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.planning_items.push(newRecord);
+    } else if (table === 'planning_dependencies') {
+      const duplicate = inMemoryDb.planning_dependencies.some(dep =>
+        Number(dep.item_id) === Number(newRecord.item_id)
+        && Number(dep.depends_on_item_id) === Number(newRecord.depends_on_item_id)
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate planning dependency');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.created_at = newRecord.created_at || new Date();
+      inMemoryDb.planning_dependencies.push(newRecord);
     }
     
     return [{ insertId: id, affectedRows: 1 }];
@@ -430,6 +471,60 @@ export function mockQuery(sql, params = []) {
       setMatches.forEach((match, idx) => {
         pub[match[1]] = params[idx];
       });
+      affectedRows += 1;
+    }
+    return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM planning_epics WHERE repository_id = ?')) {
+    return [inMemoryDb.planning_epics.filter(e => e.repository_id === params[0]).sort((a, b) => Number(a.id) - Number(b.id))];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_epics WHERE id = ?')) {
+    const epic = inMemoryDb.planning_epics.find(e => Number(e.id) === Number(params[0]));
+    return [epic ? [epic] : []];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_items WHERE repository_id = ?')) {
+    return [inMemoryDb.planning_items.filter(i => i.repository_id === params[0]).sort((a, b) => Number(a.id) - Number(b.id))];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_items WHERE epic_id = ?')) {
+    return [inMemoryDb.planning_items.filter(i => Number(i.epic_id) === Number(params[0])).sort((a, b) => Number(a.id) - Number(b.id))];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_items WHERE id = ?')) {
+    const item = inMemoryDb.planning_items.find(i => Number(i.id) === Number(params[0]));
+    return [item ? [item] : []];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_dependencies WHERE item_id = ? AND depends_on_item_id = ?')) {
+    const dep = inMemoryDb.planning_dependencies.find(d =>
+      Number(d.item_id) === Number(params[0]) && Number(d.depends_on_item_id) === Number(params[1])
+    );
+    return [dep ? [dep] : []];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_dependencies WHERE item_id = ?')) {
+    return [inMemoryDb.planning_dependencies.filter(d => Number(d.item_id) === Number(params[0]))];
+  }
+  if (sqlNormalized.startsWith('DELETE FROM planning_dependencies WHERE item_id = ? AND depends_on_item_id = ?')) {
+    const before = inMemoryDb.planning_dependencies.length;
+    inMemoryDb.planning_dependencies = inMemoryDb.planning_dependencies.filter(d =>
+      !(Number(d.item_id) === Number(params[0]) && Number(d.depends_on_item_id) === Number(params[1]))
+    );
+    return [{ affectedRows: before - inMemoryDb.planning_dependencies.length }];
+  }
+  if (sqlNormalized.startsWith('UPDATE planning_epics SET') || sqlNormalized.startsWith('UPDATE planning_items SET')) {
+    const isEpic = sqlNormalized.startsWith('UPDATE planning_epics SET');
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    let cursor = setMatches.length;
+    const conditions = [];
+    for (const match of whereMatches) {
+      conditions.push({ column: match[1], value: params[cursor] });
+      cursor += 1;
+    }
+    const collection = isEpic ? inMemoryDb.planning_epics : inMemoryDb.planning_items;
+    let affectedRows = 0;
+    for (const row of collection) {
+      if (!conditions.every(c => String(row[c.column]) === String(c.value))) continue;
+      setMatches.forEach((match, idx) => { row[match[1]] = params[idx]; });
       affectedRows += 1;
     }
     return [{ affectedRows }];

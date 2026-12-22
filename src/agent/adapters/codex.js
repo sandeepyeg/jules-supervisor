@@ -52,6 +52,7 @@ export function createCodexAdapter({
       fs.chmodSync(resultDir, 0o700);
       const lastMessageFile = path.join(resultDir, 'last-message.txt');
 
+      const outerSandboxEnabled = env.AGENT_SANDBOX_ENABLED === 'true';
       const args = [
         ...(baseOptions.argsPrefix || []),
         'exec',
@@ -59,8 +60,13 @@ export function createCodexAdapter({
         '--ephemeral',
         '--color',
         'never',
-        '--sandbox',
-        resolvedSandbox,
+        // When the supervisor wraps the process in an OS sandbox, Codex's
+        // nested Seatbelt sandbox cannot initialize (sandbox_apply EPERM).
+        // The outer worker sandbox enforces the filesystem/permission boundary.
+        ...(outerSandboxEnabled
+          ? ['--dangerously-bypass-approvals-and-sandbox']
+          : ['--sandbox', resolvedSandbox]),
+        '--ignore-user-config',
         '--cd',
         context.workspace,
         '--model',
@@ -93,6 +99,9 @@ export function createCodexAdapter({
         env: childEnv,
         input: prompt,
         signal: localController.signal,
+        sandbox: env.AGENT_SANDBOX_ENABLED === 'true'
+          ? { env, extraReadPaths: String(env.AGENT_SANDBOX_READ_PATHS || '').split(',').map(item => item.trim()).filter(Boolean) }
+          : null,
         onStdoutLine: async (line) => {
           const event = parseJsonLine(line);
           if (!event) {

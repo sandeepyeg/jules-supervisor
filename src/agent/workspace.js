@@ -33,11 +33,21 @@ export function buildWorkerEnv({
   env.GIT_CONFIG_NOSYSTEM = '1';
   env.GIT_CONFIG_GLOBAL = '/dev/null';
   if (workerHome) {
-    env.HOME = workerHome;
-    env.XDG_CACHE_HOME = path.join(workerHome, '.cache');
-    env.XDG_CONFIG_HOME = path.join(workerHome, '.config');
-    env.XDG_DATA_HOME = path.join(workerHome, '.local', 'share');
-    env.XDG_STATE_HOME = path.join(workerHome, '.local', 'state');
+    const resolvedWorkerHome = path.resolve(workerHome);
+    const tempDir = path.join(resolvedWorkerHome, 'tmp');
+    try {
+      fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+    } catch {
+      // buildWorkerEnv may be used for pure config inspection with non-writable homes
+    }
+    env.HOME = resolvedWorkerHome;
+    env.TMPDIR = tempDir;
+    env.TEMP = tempDir;
+    env.TMP = tempDir;
+    env.XDG_CACHE_HOME = path.join(resolvedWorkerHome, '.cache');
+    env.XDG_CONFIG_HOME = path.join(resolvedWorkerHome, '.config');
+    env.XDG_DATA_HOME = path.join(resolvedWorkerHome, '.local', 'share');
+    env.XDG_STATE_HOME = path.join(resolvedWorkerHome, '.local', 'state');
   }
   for (const [key, value] of Object.entries(providerEnv || {})) {
     if (value !== undefined && value !== null) env[key] = String(value);

@@ -31,7 +31,7 @@ Public routes never query private runs or settings. The legacy dashboard remains
    - publication settings with allowed base branches (phase branch, never `main`/`develop`);
    - check profile definitions and OpenAPI fixtures;
    - GitHub repository verification (`POST /api/repositories/:repo/verify-github`).
-4. **Run preflight and isolation check** in the dedicated worker account/container. Do not run private code unless the sentinel/credential check passes.
+4. **Run preflight and isolation check** in the dedicated worker account/container (or with `AGENT_SANDBOX_ENABLED=true` macOS sandbox boundary). Do not run private code unless the sentinel/credential/workspace check passes.
 5. **Freeze legacy launches and the legacy poller** to prevent duplicate actors on the same tasks:
    ```bash
    AGENT_LEGACY_JULES_ENABLED=false

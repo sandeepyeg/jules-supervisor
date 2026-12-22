@@ -21,8 +21,10 @@ import {
 } from '../agent/issueImport.js';
 import {
   validateGitHubRepository,
-  getGitHubConfig
+  getGitHubConfig,
+  getGitHubIssue
 } from '../agent/githubClient.js';
+import { extractAcceptanceCriteria } from '../agent/issueImport.js';
 import {
   inspectExternalPullRequest
 } from '../agent/publication.js';
@@ -231,6 +233,29 @@ router.post('/:repositoryId/issues', async (req, res) => {
       env: process.env
     });
     res.status(201).json(result);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/repositories/:repositoryId/issues/snapshot
+ * Fetches issue snapshot + extracted criteria for planning items without queueing.
+ */
+router.post('/:repositoryId/issues/snapshot', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    await validateGitHubRepository({ repositoryId, env: process.env });
+    const issue = await getGitHubIssue({
+      repositoryId,
+      issueNumber: req.body?.issueNumber,
+      env: process.env
+    });
+    res.json({
+      issue,
+      acceptanceCriteria: extractAcceptanceCriteria(issue.body)
+    });
   } catch (error) {
     sendError(res, error);
   }

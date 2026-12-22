@@ -200,6 +200,42 @@ export interface ExternalPullRequest {
   workItem: null;
 }
 
+export interface PlanningItem {
+  id: number;
+  epicId: number;
+  repositoryId: string;
+  type: 'story' | 'task';
+  title: string;
+  description: string | null;
+  status: 'planned' | 'in_progress' | 'review_ready' | 'blocked' | 'done' | 'cancelled';
+  issueMode: 'internal' | 'linked' | 'created';
+  issueReference: string | null;
+  issueUrl: string | null;
+  issueSnapshot: IssueSnapshot | null;
+  taskReference: string | null;
+  acceptanceCriteria: string[];
+  approvedScope: { summary: string; paths: string[] } | null;
+  checkProfile: { id: string; version: number } | null;
+  baseCommit: string | null;
+  instructions: string | null;
+  currentRunId: number | null;
+  currentRunStatus: string | null;
+  dependencies: number[];
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface PlanningEpic {
+  id: number;
+  repositoryId: string;
+  title: string;
+  description: string | null;
+  status: 'open' | 'active' | 'done' | 'cancelled';
+  items: PlanningItem[];
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
 export interface DemoAttempt {
   label: string;
   run: RunSummary;

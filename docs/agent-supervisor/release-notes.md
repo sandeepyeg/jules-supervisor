@@ -38,8 +38,10 @@ Operator workspace: `/app/projects` with `PORTAL_SECRET`.
 
 ## Known limitations / follow-ups
 
-- Live Claude smoke and live disposable-repository publication were not executed in this environment; automated adapter/mocked-GitHub tests cover the paths. See `docs/agent-supervisor/evidence.md` for exact blockers.
-- Runtime filesystem/GitHub-credential isolation failed the sentinel probe on an ordinary developer account with keychain `gh` auth; use a dedicated worker account or container before running private code.
+- **Live Claude smoke remains blocked by missing/expired Claude credentials** (AS-14). The real runner issue-to-draft-PR route, independent check gate, approval, draft PR publication, duplicate rejection and manual merge requirement were verified live with the real **Codex CLI** and a private disposable GitHub repository. See `docs/agent-supervisor/live-smoke.md`.
+- **Runtime isolation is verified with macOS `sandbox-exec`** (`AGENT_SANDBOX_ENABLED=true`): runtime isolation probe passes with host/sibling sentinels denied, no git/GitHub credentials, and usable workspace. Linux deployments should use a dedicated worker account/container or equivalent sandbox.
+- **Live MySQL 8.4 migration on a copy of old baseline data passed** (legacy task/Jules IDs/Q&A/Telegram rows preserved; additive tables created; real MySQL run lifecycle smoke passed).
 - Legacy baseline had 6 pre-existing test failures (4 named tests + 2 parent suites); they are unchanged and documented in `baseline.md`. Treat as cutover blockers for the legacy flow.
+- Expanded planning screens are available at `/app/planning` with epic/story/task dependencies and internal/linked/created issue options; issue creation remains explicit preview-then-publish.
 - OpenCode provider-specific configuration file schema/permission review must be provided by the operator in the isolated config directory.
 - Following later milestone items: smart routing/recommendation/controlled fallback, cloud-agent support, GitHub App onboarding, webhooks. Hosted multi-tenancy, terminal streaming, automatic merges remain out of scope.

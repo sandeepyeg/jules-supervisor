@@ -169,6 +169,53 @@ CREATE TABLE IF NOT EXISTS repository_policies (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS planning_epics (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  repository_id VARCHAR(191) NOT NULL,
+  title VARCHAR(500) NOT NULL,
+  description TEXT,
+  status VARCHAR(32) NOT NULL DEFAULT 'open',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_planning_epics_repo (repository_id)
+);
+
+CREATE TABLE IF NOT EXISTS planning_items (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  epic_id BIGINT NOT NULL,
+  repository_id VARCHAR(191) NOT NULL,
+  type VARCHAR(32) NOT NULL DEFAULT 'task',
+  title VARCHAR(500) NOT NULL,
+  description TEXT,
+  status VARCHAR(32) NOT NULL DEFAULT 'planned',
+  issue_mode VARCHAR(32) NOT NULL DEFAULT 'internal',
+  issue_reference VARCHAR(255) NULL,
+  issue_url VARCHAR(500) NULL,
+  issue_snapshot JSON NULL,
+  task_reference VARCHAR(255) NULL,
+  acceptance_criteria JSON NULL,
+  approved_scope JSON NULL,
+  check_profile JSON NULL,
+  base_commit VARCHAR(64) NULL,
+  instructions TEXT NULL,
+  current_run_id BIGINT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_planning_items_repo (repository_id),
+  INDEX idx_planning_items_epic (epic_id),
+  FOREIGN KEY (epic_id) REFERENCES planning_epics(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS planning_dependencies (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  item_id BIGINT NOT NULL,
+  depends_on_item_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_planning_dep (item_id, depends_on_item_id),
+  FOREIGN KEY (item_id) REFERENCES planning_items(id) ON DELETE CASCADE,
+  FOREIGN KEY (depends_on_item_id) REFERENCES planning_items(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS repository_routing_policies (
   repository_id VARCHAR(191) PRIMARY KEY,
   mode VARCHAR(32) NOT NULL DEFAULT 'off',

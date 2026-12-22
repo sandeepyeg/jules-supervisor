@@ -2,6 +2,8 @@
 
 Recorded on 2026-12-22 from branch `feature/agent-supervisor-foundation` based on public `main` commit `45d04b4`.
 
+Implemented commits: `d61aa47` (isolated runner execution + verification foundation), `4c6d982` (verified GitHub workflow + operator UI), `ad8ba87` (routing policy storage), `9b114d6` (routing, docs, evidence, plan tracker). Draft PR: https://github.com/sandeepyeg/jules-supervisor/pull/1 (`docs/agent-supervisor/pr-body.md`).
+
 ## Automated test evidence
 
 | Suite | Command | Result |

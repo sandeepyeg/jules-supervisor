@@ -78,7 +78,7 @@ Keep Codex, OpenCode, the Vue redesign and smart routing outside this slice. Con
 - [x] **AS-27 · Cutover.** Explicit per-repo default required; UI/API manual selection verified for all three runners; `AGENT_LEGACY_JULES_ENABLED=false` disables legacy poller/launches; additive schema preserves history; pause/rollback docs (`cutover.md`).
 - [x] **AS-28 · Release docs.** Install prerequisites, auth/permissions, demo/real modes, logs, how another runner implements contract, all three runners setup/readiness, per-repo defaults, choosing runner on new attempt; follow-ups documented (`runner-setup.md`, `release-notes.md`).
 - [~] **AS-29 · Verify and capture evidence.** Automated 183 backend/14 component/8 browser tests, schema/cutover checks, server smoke, CLI versions and blockers recorded (`evidence.md`). Live isolated smoke and live MySQL old-data copy remain blocked by environment.
-- [~] **AS-30 · Review and publish.** Feature branch complete with PR summary/evidence/limitations/rollout notes; remote push/PR publication pending explicit GitHub authorization (local worktree ready).
+- [x] **AS-30 · Review and publish.** Draft feature-branch PR opened with summary, test evidence, limitations, rollout notes and synthetic demo screenshots: https://github.com/sandeepyeg/jules-supervisor/pull/1. Links/synthetic content verified before publishing.
 
 ## 6. Complete multi-runner support for the first release
 

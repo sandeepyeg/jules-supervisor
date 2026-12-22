@@ -1,4 +1,5 @@
 import {
+  getLatestPublicationForRun,
   getRunById,
   getCheckResults,
   createReviewApproval,
@@ -289,6 +290,100 @@ export async function recordCandidateChange(runId, {
     }
   });
   return updated;
+}
+
+function toIso(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function presentApproval(row, run) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    actor: row.actor,
+    candidateRevision: row.candidate_revision ?? null,
+    candidatePatchDigest: row.candidate_patch_digest ?? null,
+    approvedAt: toIso(row.approved_at),
+    matchesCandidate: candidateMatches(row, run)
+  };
+}
+
+/**
+ * Authoritative review state for the run detail/action UI. Gate and approval
+ * are derived server-side from trusted definitions and current candidate; the
+ * client must not infer publication eligibility from local state.
+ */
+export async function getRunReviewState(runId, {
+  env = process.env,
+  expectedRequiredChecks = null,
+  profileDefinition = null
+} = {}) {
+  const run = await getRunById(runId);
+  if (!run) throw new ReviewGateError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
+  const [gate, activeApproval, latestPublication] = await Promise.all([
+    evaluateReviewGate({ runId, expectedRequiredChecks, profileDefinition, env }),
+    getActiveReviewApproval(runId),
+    getLatestPublicationForRun(runId)
+  ]);
+  const approval = presentApproval(activeApproval, run);
+  const approvalMatches = Boolean(approval?.matchesCandidate);
+  const publication = latestPublication
+    ? {
+        id: latestPublication.id,
+        status: latestPublication.status,
+        prNumber: latestPublication.pr_number ?? null,
+        prUrl: latestPublication.pr_url ?? null,
+        headBranch: latestPublication.head_branch ?? null,
+        baseBranch: latestPublication.base_branch ?? null,
+        candidatePatchDigest: latestPublication.candidate_patch_digest ?? null,
+        updatedAt: toIso(latestPublication.updated_at)
+      }
+    : null;
+
+  let disabledReason = null;
+  let canApprove = false;
+  let canPublish = false;
+  if (run.status !== RUN_STATES.REVIEW_READY) {
+    disabledReason = {
+      code: 'RUN_NOT_REVIEW_READY',
+      message: `Run #${runId} is ${run.status}; review actions require review_ready`
+    };
+  } else if (!gate.passed) {
+    disabledReason = {
+      code: 'REVIEW_GATE_BLOCKED',
+      message: `Checks or verification evidence are not current: ${gate.code}`
+    };
+  } else if (publication?.prNumber) {
+    disabledReason = {
+      code: 'PUBLICATION_ALREADY_EXISTS',
+      message: 'A draft PR already exists for this run; open/reconcile the existing publication instead of publishing again'
+    };
+  } else if (!approval) {
+    canApprove = true;
+    disabledReason = {
+      code: 'REVIEW_APPROVAL_REQUIRED',
+      message: 'Approve this exact candidate before publishing'
+    };
+  } else if (!approvalMatches) {
+    canApprove = true;
+    disabledReason = {
+      code: 'REVIEW_APPROVAL_STALE',
+      message: 'The active approval is for a different candidate revision or patch digest'
+    };
+  } else {
+    canPublish = true;
+  }
+
+  return {
+    gate,
+    approval,
+    publication,
+    canApprove,
+    canPublish,
+    disabledReason
+  };
 }
 
 export async function approveRunReview(runId, {

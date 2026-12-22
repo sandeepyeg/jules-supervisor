@@ -2,6 +2,8 @@
 
 Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, the legacy browser dashboard, and the new self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
 
+For current implementation status, validation limits, remaining work and archived plans, see the [project handoff](./docs/agent-supervisor/project-handoff.md).
+
 ## Getting started
 
 The repository builds two separate Vue artifacts:

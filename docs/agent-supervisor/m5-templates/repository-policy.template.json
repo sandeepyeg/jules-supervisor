@@ -1,0 +1,16 @@
+{
+  "repositoryId": "<authorized-synthetic-owner>/<authorized-synthetic-repo>",
+  "urlEncodedRepositoryId": "<authorized-synthetic-owner>%2F<authorized-synthetic-repo>",
+  "taskReference": "synthetic-permit-contact-preference",
+  "approvedScopePaths": ["src/", "fixtures/", "test.js"],
+  "allowedBaseBranches": ["feature/phase-10"],
+  "baseBranchPolicy": "Non-protected phase branch only; main, master, and develop are rejected.",
+  "enabledRunners": ["<selected-runner-id>"],
+  "defaultRunner": "<selected-runner-id>",
+  "checkProfile": {
+    "id": "node-api",
+    "version": 1
+  },
+  "headBranchExample": "agent-supervisor/run-<RUN2_ID>",
+  "publicationPolicy": "Draft PR only; no merge endpoint; final merge remains manual."
+}

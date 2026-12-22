@@ -182,6 +182,7 @@ test.describe('Authenticated task detail review flow', () => {
 
     await page.goto(`/app/projects/${REPO}/runs/102`);
     await expect(page.getByRole('heading', { name: 'Add contact preference to the permit form', level: 1 })).toBeVisible();
+    expect(await page.locator('.task-header h1').evaluate(element => getComputedStyle(element).overflowWrap)).toBe('anywhere');
     await expect(page.getByText('Review ready').first()).toBeVisible();
     await expect(page.getByText('Ready for review', { exact: false }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve candidate' })).toBeVisible();
@@ -194,6 +195,7 @@ test.describe('Authenticated task detail review flow', () => {
     // Changes tab: per-file selection, binary handling and complete-patch access.
     await page.getByRole('tab', { name: 'Changes' }).click();
     await expect(page.locator('.diff-output')).toContainText('diff --git a/src/forms/permitForm.ts');
+    expect(await page.locator('.diff-output').evaluate(element => getComputedStyle(element).overflowX)).toMatch(/^(auto|scroll)$/);
     await expect(page.getByText('Preview truncated for src/forms/permitForm.ts')).toBeVisible();
     await page.locator('.file-button').nth(1).click();
     await expect(page.locator('.diff-output')).toContainText('diff --git a/fixtures/permit-response.json');

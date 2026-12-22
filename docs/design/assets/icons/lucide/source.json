@@ -1,0 +1,23 @@
+{
+  "icons": [
+    "arrow-left",
+    "arrow-right",
+    "circle-check",
+    "download",
+    "external-link",
+    "file-diff",
+    "folder-git-2",
+    "git-pull-request",
+    "list-checks",
+    "loader-circle",
+    "play",
+    "plus",
+    "refresh-cw",
+    "search",
+    "settings",
+    "square-terminal"
+  ],
+  "source": "https://github.com/lucide-icons/lucide",
+  "license": "See bundled LICENSE for ISC and Feather-derived MIT notices",
+  "commit": "92e9f3192b35c5ef10375626234e68bf29afde52"
+}

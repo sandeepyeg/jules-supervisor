@@ -30,7 +30,7 @@
   padding: 0.42rem 0.65rem;
   border-radius: 6px;
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .public-site-header nav a:hover {
@@ -52,6 +52,16 @@
 
 .public-hero {
   padding: clamp(1.5rem, 4vw, 2.6rem);
+}
+
+.workflow-illustration { margin: 1rem 0 1.5rem; }
+.workflow-illustration img { display: block; width: 100%; height: auto; }
+.workflow-illustration figcaption { margin-top: 0.5rem; color: var(--ink-muted); font-size: 0.85rem; }
+.feature-icon { display: block; margin-bottom: 0.8rem; opacity: 0.8; }
+
+@media (max-width: 600px) {
+  /* The feature cards carry the same workflow as readable text at narrow widths. */
+  .workflow-illustration { display: none; }
 }
 
 .public-hero h1 {
@@ -147,7 +157,7 @@
 }
 
 .demo-label strong {
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .demo-controls {
@@ -193,7 +203,7 @@
 .public-demo .details-box summary,
 .public-demo details summary {
   cursor: pointer;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .public-docs .page-header {

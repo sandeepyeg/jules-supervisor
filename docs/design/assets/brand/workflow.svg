@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="280" viewBox="0 0 960 280" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">A scoped task becomes a reviewed draft pull request</title>
+  <desc id="desc">Describe a task, inspect its changes and checks, then explicitly approve and publish a draft. The connectors illustrate a workflow, not automatic approval.</desc>
+  <rect width="960" height="280" rx="24" fill="#F2F5ED"/>
+  <g stroke="#BCCABD" stroke-width="2"><path d="M231 140H261M247 135L253 140L247 145M466 140H496M482 135L488 140L482 145M701 140H731M717 135L723 140L717 145"/></g>
+  <g fill="#FFFFFF" stroke="#D8E1D5"><rect x="26" y="30" width="205" height="220" rx="14"/><rect x="261" y="30" width="205" height="220" rx="14"/><rect x="496" y="30" width="205" height="220" rx="14"/><rect x="731" y="30" width="203" height="220" rx="14"/></g>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" fill="#173D32">
+    <g font-size="12" font-weight="650" letter-spacing="1"><text x="48" y="61">01 / DEFINE</text><text x="283" y="61">02 / INSPECT</text><text x="518" y="61">03 / REVIEW</text><text x="753" y="61">04 / DELIVER</text></g>
+    <g font-size="20" font-weight="650"><text x="48" y="100">Scoped task</text><text x="283" y="100">Exact changes</text><text x="518" y="100">Checks + decision</text><text x="753" y="100">Draft pull request</text></g>
+    <g font-size="13" fill="#53675C"><text x="48" y="219">Clear acceptance criteria</text><text x="283" y="219">Inspect the actual patch</text><text x="518" y="219">Explicit human approval</text><text x="753" y="219">Ready for manual merge</text></g>
+  </g>
+  <g stroke="#A3B4A7" stroke-width="5" stroke-linecap="round"><path d="M49 133H184M49 151H163M49 169H122"/></g>
+  <rect x="282" y="122" width="163" height="24" rx="5" fill="#FBEDEA"/><rect x="282" y="154" width="163" height="24" rx="5" fill="#E7F1DF"/>
+  <g stroke-width="2" stroke-linecap="round"><path d="M292 134H300M315 134H414" stroke="#9D5146"/><path d="M292 166H300M296 162V170M315 166H429" stroke="#356344"/></g>
+  <circle cx="536" cy="139" r="13" fill="#E7F1DF"/><path d="M530 139L534 143L542 134" stroke="#356344" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M561 139H670" stroke="#A3B4A7" stroke-width="5" stroke-linecap="round"/>
+  <rect x="519" y="162" width="158" height="26" rx="6" fill="#173D32"/><text x="598" y="180" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#FFF">Human review</text>
+  <g stroke="#7C9383" stroke-width="2.5" stroke-linecap="round"><circle cx="774" cy="133" r="5"/><circle cx="774" cy="173" r="5"/><circle cx="803" cy="173" r="5"/><path d="M774 138V168M792 130C803 130 803 141 803 151V168"/></g>
+  <rect x="823" y="137" width="85" height="29" rx="14.5" fill="#EEF1EA"/><text x="865" y="156" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#53675C">DRAFT</text>
+</svg>

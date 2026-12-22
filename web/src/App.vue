@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { setUnauthorizedHandler } from './api';
 import { session, signOutPortal, selectSessionRepository } from './session';
 import SignInPanel from './components/SignInPanel.vue';
+import brandMark from './public/assets/brand-mark.svg';
 
 const HELP_URL = 'https://github.com/sandeepyeg/jules-supervisor#self-hosting';
 const route = useRoute();
@@ -68,7 +69,7 @@ onBeforeUnmount(() => {
     <a class="skip-link" href="#main-content" @click="focusMain">Skip to main content</a>
     <header v-if="!authenticated" class="site-header minimal-header">
       <RouterLink :to="projectTarget" class="brand-link">
-        <span class="brand-mark" aria-hidden="true">AS</span>
+        <img class="brand-mark" :src="brandMark" alt="" width="40" height="40" />
         <span><strong>Agent Supervisor</strong></span>
       </RouterLink>
       <a :href="HELP_URL" target="_blank" rel="noopener noreferrer">Help</a>
@@ -76,7 +77,7 @@ onBeforeUnmount(() => {
 
     <header v-else class="site-header workspace-header">
       <RouterLink :to="projectTarget" class="brand-link">
-        <span class="brand-mark" aria-hidden="true">AS</span>
+        <img class="brand-mark" :src="brandMark" alt="" width="40" height="40" />
         <span><strong>Agent Supervisor</strong></span>
       </RouterLink>
       <RouterLink v-if="!taskShell" :to="projectTarget" class="nav-pill" active-class="active">

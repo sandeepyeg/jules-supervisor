@@ -38,6 +38,33 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
     expect(wrapper.find('a[href*="/app"]').exists()).toBe(false);
 
+    // Header logo is decorative inside the named text link; feature/workflow imagery carries labels.
+    const brandLink = wrapper.find('.brand-link');
+    expect(brandLink.text()).toContain('Agent Supervisor');
+    const brandImage = brandLink.find('img.brand-mark');
+    expect(brandImage.attributes('alt')).toBe('');
+    expect(brandImage.attributes('width')).toBe('40');
+    expect(brandImage.attributes('height')).toBe('40');
+    expect(brandImage.attributes('src')).toMatch(/^(?:data:image\/svg\+xml|.*brand-mark.*)/);
+    const workflowImage = wrapper.find('.workflow-illustration img');
+    expect(workflowImage.attributes('alt')).toContain('Define a scoped task');
+    expect(workflowImage.attributes('width')).toBe('960');
+    expect(workflowImage.attributes('height')).toBe('280');
+    expect(wrapper.find('.workflow-illustration figcaption').text()).toContain('Illustrated workflow');
+    const featureIcons = wrapper.findAll('.feature-icon');
+    expect(featureIcons).toHaveLength(4);
+    for (const icon of featureIcons) {
+      expect(icon.attributes('alt')).toBe('');
+      expect(icon.attributes('aria-hidden')).toBe('true');
+      expect(icon.attributes('src')).toBeTruthy();
+    }
+    const licenseLink = wrapper.findAll('a').find(link => link.text() === 'Icon license');
+    expect(licenseLink?.exists()).toBe(true);
+    expect(licenseLink?.attributes('href')).toContain('lucide-LICENSE');
+    const fontLicenseLink = wrapper.findAll('a').find(link => link.text() === 'Font licenses');
+    expect(fontLicenseLink?.exists()).toBe(true);
+    expect(fontLicenseLink?.attributes('href')).toContain('licenses');
+
     const nav = wrapper.find('nav[aria-label="Public navigation"]');
     expect(nav.text()).toContain('How it works');
     expect(nav.text()).toContain('Demo');

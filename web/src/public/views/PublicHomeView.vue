@@ -2,6 +2,11 @@
 import { nextTick, onMounted, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { SELF_HOST_URL } from '../links';
+import taskIcon from '../assets/plus.svg';
+import diffIcon from '../assets/file-diff.svg';
+import checksIcon from '../assets/list-checks.svg';
+import pullRequestIcon from '../assets/git-pull-request.svg';
+import workflowIllustration from '../assets/workflow.svg';
 
 const route = useRoute();
 
@@ -44,21 +49,29 @@ watch(() => route.query.section, scrollToRequestedSection);
 
     <section id="how-it-works" class="public-section" aria-labelledby="how-heading">
       <p class="eyebrow">How it works</p>
-      <h2 id="how-heading">Small surface, complete workflow</h2>
+      <h2 id="how-heading">A clear path from task to pull request</h2>
+      <figure class="workflow-illustration">
+        <img :src="workflowIllustration" width="960" height="280" loading="lazy" decoding="async" alt="Define a scoped task, inspect its changes, review checks and approve as a human, then publish a draft pull request." />
+        <figcaption>Illustrated workflow. Explore the fictional example in the demo.</figcaption>
+      </figure>
       <div class="feature-grid">
         <article class="card">
+          <img class="feature-icon" :src="taskIcon" width="24" height="24" alt="" aria-hidden="true" />
           <h3>Describe the change</h3>
           <p>Set acceptance criteria and approved files. Project defaults are shown once before you start.</p>
         </article>
         <article class="card">
+          <img class="feature-icon" :src="diffIcon" width="24" height="24" alt="" aria-hidden="true" />
           <h3>Inspect the exact change and checks</h3>
           <p>Review the diff and independent check evidence, with failed requirements explained in plain language.</p>
         </article>
         <article class="card">
+          <img class="feature-icon" :src="checksIcon" width="24" height="24" alt="" aria-hidden="true" />
           <h3>Approve as a human</h3>
           <p>Checks passing is not approval. A reviewer approves the exact candidate and its digest.</p>
         </article>
         <article class="card">
+          <img class="feature-icon" :src="pullRequestIcon" width="24" height="24" alt="" aria-hidden="true" />
           <h3>Publish one draft PR</h3>
           <p>An explicit action opens one draft pull request against a configured target branch. Merging stays manual.</p>
         </article>

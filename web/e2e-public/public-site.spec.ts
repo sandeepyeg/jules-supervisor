@@ -24,6 +24,60 @@ async function expectNoPageOverflow(page: Page) {
   expect(overflow).toBe(false);
 }
 
+async function expectBrandAndFavicon(page: Page, prefix: '/' | '/agent-supervisor/') {
+  const brand = page.locator('.brand-link img.brand-mark');
+  await expect(page.locator('.brand-link')).toContainText('Agent Supervisor');
+  await expect(brand).toHaveAttribute('alt', '');
+  await expect.poll(() => brand.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
+  const brandSrc = await brand.evaluate(image => (image as HTMLImageElement).currentSrc || (image as HTMLImageElement).src);
+  expect(new URL(brandSrc).pathname).toContain(`${prefix}assets/brand-mark-`);
+  const faviconHref = await page.locator('link[rel="icon"]').getAttribute('href');
+  expect(faviconHref).toBeTruthy();
+  const faviconUrl = new URL(faviconHref!, page.url()).toString();
+  expect(new URL(faviconUrl).pathname).toContain(`${prefix}assets/brand-mark-`);
+  const response = await page.request.get(faviconUrl);
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('image/svg+xml');
+  const faviconSvg = await response.text();
+  expect(faviconSvg).toContain('<svg');
+  expect(faviconSvg).toContain('fill="#214237"');
+  expect(faviconSvg).toContain('fill="#2F5D50"');
+  expect(faviconSvg).not.toContain('#B8E195');
+}
+
+async function expectLocalFonts(page: Page, prefix: '/' | '/agent-supervisor/') {
+  const fonts = await page.evaluate(async () => {
+    const poppins400 = await document.fonts.load('400 16px Poppins');
+    const poppins600 = await document.fonts.load('600 16px Poppins');
+    const mono400 = await document.fonts.load('400 16px "IBM Plex Mono"');
+    const code = document.createElement('code');
+    code.textContent = 'font sample';
+    document.body.appendChild(code);
+    const codeFamily = getComputedStyle(code).fontFamily;
+    code.remove();
+    return {
+      poppins400: poppins400.length,
+      poppins600: poppins600.length,
+      mono400: mono400.length,
+      bodyFamily: getComputedStyle(document.body).fontFamily,
+      codeFamily,
+      resources: performance.getEntriesByType('resource').map(entry => entry.name).filter(name => /\.woff2(?:\?|$)/.test(name))
+    };
+  });
+  expect(fonts.poppins400).toBeGreaterThan(0);
+  expect(fonts.poppins600).toBeGreaterThan(0);
+  expect(fonts.mono400).toBeGreaterThan(0);
+  expect(fonts.bodyFamily).toContain('Poppins');
+  expect(fonts.codeFamily).toContain('IBM Plex Mono');
+  expect(fonts.resources.length).toBeGreaterThan(0);
+  for (const resource of fonts.resources) {
+    expect(new URL(resource).pathname).toContain(`${prefix}assets/`);
+  }
+  const fontResponse = await page.request.get(fonts.resources[0]);
+  expect(fontResponse.status()).toBe(200);
+  expect(fontResponse.headers()['content-type']).toContain('font/woff2');
+}
+
 test.describe('Public static website and interactive demo', () => {
   test('home, docs and not-found render with public navigation, honest links and no network calls', async ({ page }) => {
     const network = trackNetwork(page);
@@ -37,6 +91,36 @@ test.describe('Public static website and interactive demo', () => {
     await expect(page.locator('a[href*="/app"]')).toHaveCount(0);
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await expect(page.getByText('Formerly Jules Supervisor')).toHaveCount(0);
+    await expectBrandAndFavicon(page, '/');
+
+    // Brand imagery: labelled workflow illustration on desktop, decorative icons, all images have alt attributes.
+    const workflow = page.locator('.workflow-illustration img');
+    await expect(workflow).toHaveAttribute('alt', /Define a scoped task.*review checks.*draft pull request/);
+    if (width > 600) {
+      await workflow.scrollIntoViewIfNeeded();
+      await expect(workflow).toBeVisible();
+      await expect.poll(() => workflow.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    } else {
+      await expect(workflow).toBeHidden();
+    }
+    const featureIcons = page.locator('.feature-icon');
+    await expect(featureIcons).toHaveCount(4);
+    for (let index = 0; index < 4; index += 1) {
+      const icon = featureIcons.nth(index);
+      await expect(icon).toHaveAttribute('alt', '');
+      await expect(icon).toHaveAttribute('aria-hidden', 'true');
+      await expect.poll(() => icon.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
+    }
+    const imageAudit = await page.evaluate(() => Array.from(document.querySelectorAll('img')).map(image => ({
+      hasAlt: image.hasAttribute('alt'),
+      alt: image.getAttribute('alt'),
+      src: image.getAttribute('src')
+    })));
+    expect(imageAudit.every(image => image.hasAlt && image.src)).toBe(true);
+    expect(imageAudit.filter(image => image.alt === '').length).toBeGreaterThanOrEqual(5);
+    await expectLocalFonts(page, '/');
+
     const selfHostLinks = page.getByRole('link', { name: 'Self-host on GitHub' });
     expect(await selfHostLinks.count()).toBeGreaterThan(0);
     for (let index = 0; index < await selfHostLinks.count(); index += 1) {
@@ -73,6 +157,40 @@ test.describe('Public static website and interactive demo', () => {
     await expect(page.getByRole('heading', { name: 'That page isn’t here' })).toBeVisible();
     await page.getByRole('link', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
+
+    // The footer license links are reachable by keyboard, visibly focused and serve complete bundled notices.
+    const licenseLink = page.getByRole('link', { name: 'Icon license' });
+    await expect(licenseLink).toBeVisible();
+    const licenseHref = await licenseLink.getAttribute('href');
+    expect(licenseHref).toContain('/assets/lucide-LICENSE-');
+    const fontLicenseLink = page.getByRole('link', { name: 'Font licenses' });
+    await expect(fontLicenseLink).toBeVisible();
+    const fontLicenseHref = await fontLicenseLink.getAttribute('href');
+    expect(fontLicenseHref).toContain('/assets/licenses-');
+    await page.getByRole('link', { name: 'Quickstart', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(licenseLink).toBeFocused();
+    const licenseOutline = await licenseLink.evaluate(element => getComputedStyle(element).outlineStyle);
+    expect(licenseOutline).not.toBe('none');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/assets\/lucide-LICENSE-[^/]+\.txt$/);
+    await expect(page.locator('body')).toContainText('ISC License');
+    await expect(page.locator('body')).toContainText('The MIT License (MIT)');
+    await expect(page.locator('body')).toContainText('Feather project');
+
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
+    await page.getByRole('link', { name: 'Quickstart', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Font licenses' })).toBeFocused();
+    const fontLicenseOutline = await page.getByRole('link', { name: 'Font licenses' }).evaluate(element => getComputedStyle(element).outlineStyle);
+    expect(fontLicenseOutline).not.toBe('none');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/assets\/licenses-[^/]+\.txt$/);
+    await expect(page.locator('body')).toContainText('SIL OPEN FONT LICENSE Version 1.1');
+    await expect(page.locator('body')).toContainText('POPPINS');
+    await expect(page.locator('body')).toContainText('IBM PLEX MONO');
 
     expect(network.apiRequests).toEqual([]);
     expect(network.externalRequests).toEqual([]);
@@ -183,6 +301,13 @@ test.describe('Public static website and interactive demo', () => {
         }
       }
     });
+    let trackSubpath = false;
+    const subpathRequests: string[] = [];
+    page.on('request', request => {
+      if (!trackSubpath) return;
+      const url = new URL(request.url());
+      if (['127.0.0.1', 'localhost'].includes(url.hostname)) subpathRequests.push(url.pathname + url.search);
+    });
 
     await page.goto('/#/docs/');
     await expect(page.getByRole('heading', { name: 'Run Agent Supervisor on your own infrastructure', level: 1 })).toBeVisible();
@@ -203,13 +328,41 @@ test.describe('Public static website and interactive demo', () => {
 
     // The same relative-base artifact also works when mounted under a repository subpath.
     const subpathUrl = new URL('/agent-supervisor/', page.url()).toString();
+    trackSubpath = true;
     await page.goto(subpathUrl);
     await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
+    await expectBrandAndFavicon(page, '/agent-supervisor/');
+    await expectLocalFonts(page, '/agent-supervisor/');
+    const width = page.viewportSize()!.width;
+    if (width > 600) {
+      const workflow = page.locator('.workflow-illustration img');
+      await workflow.scrollIntoViewIfNeeded();
+      await expect.poll(() => workflow.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    const subpathFeatureIcons = page.locator('.feature-icon');
+    await expect(subpathFeatureIcons).toHaveCount(4);
+    for (let index = 0; index < 4; index += 1) {
+      const icon = subpathFeatureIcons.nth(index);
+      await expect.poll(() => icon.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
+    }
+    const licenseLink = page.getByRole('link', { name: 'Icon license' });
+    const licenseHref = await licenseLink.getAttribute('href');
+    expect(licenseHref).toContain('/agent-supervisor/assets/lucide-LICENSE-');
+    const licenseResponse = await page.request.get(licenseHref!);
+    expect(licenseResponse.status()).toBe(200);
+    expect(await licenseResponse.text()).toContain('ISC License');
+    const fontLicenseHref = await page.getByRole('link', { name: 'Font licenses' }).getAttribute('href');
+    expect(fontLicenseHref).toContain('/agent-supervisor/assets/licenses-');
+    const fontLicenseResponse = await page.request.get(fontLicenseHref!);
+    expect(fontLicenseResponse.status()).toBe(200);
+    expect(await fontLicenseResponse.text()).toContain('SIL OPEN FONT LICENSE Version 1.1');
     const assetPaths = await page.evaluate(() => [
       ...Array.from(document.querySelectorAll('script[src]')).map(element => (element as HTMLScriptElement).getAttribute('src') || ''),
-      ...Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(element => (element as HTMLLinkElement).getAttribute('href') || '')
+      ...Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(element => (element as HTMLLinkElement).getAttribute('href') || ''),
+      ...Array.from(document.querySelectorAll('link[rel="icon"]')).map(element => (element as HTMLLinkElement).getAttribute('href') || '')
     ]);
-    expect(assetPaths.length).toBeGreaterThanOrEqual(2);
+    expect(assetPaths.length).toBeGreaterThanOrEqual(3);
     expect(assetPaths.every(path => path.startsWith('./assets/'))).toBe(true);
     const loadedResources = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
     expect(loadedResources.length).toBeGreaterThanOrEqual(2);
@@ -223,6 +376,8 @@ test.describe('Public static website and interactive demo', () => {
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Add contact preference to a synthetic permit response', level: 1 })).toBeVisible();
     await expectNoPageOverflow(page);
+    expect(subpathRequests.length).toBeGreaterThan(0);
+    expect(subpathRequests.every(path => path.startsWith('/agent-supervisor/'))).toBe(true);
 
     expect(network.apiRequests).toEqual([]);
     expect(network.externalRequests).toEqual([]);

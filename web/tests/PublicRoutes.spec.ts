@@ -38,6 +38,10 @@ describe('Private operator shell separation and sign-in gate', () => {
     expect(wrapper.text()).not.toContain('Formerly Jules Supervisor');
     expect(wrapper.find('nav[aria-label="Public navigation"]').exists()).toBe(false);
     expect(wrapper.findAll('a').some(link => /Try interactive demo|Self-host on GitHub/.test(link.text()))).toBe(false);
+    const brandImage = wrapper.find('.brand-link img.brand-mark');
+    expect(brandImage.attributes('alt')).toBe('');
+    expect(brandImage.attributes('src')).toMatch(/^(?:data:image\/svg\+xml|.*brand-mark.*)/);
+    expect(wrapper.find('.brand-link').text()).toContain('Agent Supervisor');
     expect(wrapper.find('#main-content').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Run #');
     expect(router.currentRoute.value.fullPath).toBe('/projects/acme%2Fpermits/runs/42');

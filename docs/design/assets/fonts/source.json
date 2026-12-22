@@ -1,0 +1,79 @@
+{
+  "distribution": "Locally served WOFF2, no runtime CDN",
+  "files": [
+    {
+      "file": "poppins-latin-ext-400-normal.woff2",
+      "bytes": 5644,
+      "sha256": "0b1fcab42c18b69bcfe9ce4799fcbff5af1621c53ffcfdc4723c6f5ec4ee3ffb"
+    },
+    {
+      "file": "poppins-latin-400-normal.woff2",
+      "bytes": 7884,
+      "sha256": "7d93459d86585bfcdbb7e0376056226adb25821ee54b96236fe2123e9560929f"
+    },
+    {
+      "file": "poppins-latin-ext-500-normal.woff2",
+      "bytes": 5484,
+      "sha256": "af5fda16a19169e029a132374616728e1bf326d90bef5a552395c5053e21cd0f"
+    },
+    {
+      "file": "poppins-latin-500-normal.woff2",
+      "bytes": 7748,
+      "sha256": "cd36de204aca2d5fa263a731f7c20009b5e3d754ba1f1e03c33e93a48f3e7446"
+    },
+    {
+      "file": "poppins-latin-ext-600-normal.woff2",
+      "bytes": 5524,
+      "sha256": "bb1f2d582e7fba586ab70c91ef062d3becaf78b887654953863521b73665d171"
+    },
+    {
+      "file": "poppins-latin-600-normal.woff2",
+      "bytes": 8000,
+      "sha256": "f4e80d9dfd374d02989b87a27b5ed4cb78fbb177c27f1478e9a8b0afb7513149"
+    },
+    {
+      "file": "poppins-latin-ext-700-normal.woff2",
+      "bytes": 5432,
+      "sha256": "ccfd87f69ef00d811da3d06488cec4e79ec99d289cfbcbe4be42031cecae775a"
+    },
+    {
+      "file": "poppins-latin-700-normal.woff2",
+      "bytes": 7816,
+      "sha256": "9338e65fc077355c7a87ae0d64cc101e23b9bf8ad78ae65f0f319c857311b526"
+    },
+    {
+      "file": "poppins-latin-ext-400-italic.woff2",
+      "bytes": 5964,
+      "sha256": "1e91b430ebe5aa347934e70dcd76ca3c594e34d41d14ba3e2f1a7e1dcbc0cfc6"
+    },
+    {
+      "file": "poppins-latin-400-italic.woff2",
+      "bytes": 8668,
+      "sha256": "50d0c1742d80ac71f4cde20e8c04d41a24806af342831f479938b527fbff0972"
+    },
+    {
+      "file": "ibm-plex-mono-latin-ext-400-normal.woff2",
+      "bytes": 13356,
+      "sha256": "7ba7a2b0f611cda114878d9412ed356481ee5232c7b188ac2fad4d01dd6c4263"
+    },
+    {
+      "file": "ibm-plex-mono-latin-400-normal.woff2",
+      "bytes": 14648,
+      "sha256": "7ced53420784c93cecccb7c27237594f0e41e5a7990581565f0aef8eda9e9d2f"
+    }
+  ],
+  "packages": [
+    {
+      "name": "@fontsource/poppins",
+      "version": "5.3.1",
+      "source": "https://unpkg.com/@fontsource/poppins@5.3.1/",
+      "license": "Poppins-OFL.txt"
+    },
+    {
+      "name": "@fontsource/ibm-plex-mono",
+      "version": "5.3.2",
+      "source": "https://unpkg.com/@fontsource/ibm-plex-mono@5.3.2/",
+      "license": "IBM-Plex-Mono-OFL.txt"
+    }
+  ]
+}

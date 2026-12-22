@@ -12,7 +12,18 @@ export const inMemoryDb = {
   phases: [],
   tasks: [],
   qa_log: [],
-  telegram_pending: []
+  telegram_pending: [],
+  agent_runs: [],
+  agent_run_events: [],
+  agent_check_results: [],
+  agent_review_approvals: [],
+  agent_publications: [],
+  repository_policies: [],
+  repository_routing_policies: [],
+  repository_runner_configs: [],
+  planning_epics: [],
+  planning_items: [],
+  planning_dependencies: []
 };
 
 let db_id_counter = 1;
@@ -23,6 +34,17 @@ export function resetInMemoryDb() {
   inMemoryDb.tasks = [];
   inMemoryDb.qa_log = [];
   inMemoryDb.telegram_pending = [];
+  inMemoryDb.agent_runs = [];
+  inMemoryDb.agent_run_events = [];
+  inMemoryDb.agent_check_results = [];
+  inMemoryDb.agent_review_approvals = [];
+  inMemoryDb.agent_publications = [];
+  inMemoryDb.repository_policies = [];
+  inMemoryDb.repository_routing_policies = [];
+  inMemoryDb.repository_runner_configs = [];
+  inMemoryDb.planning_epics = [];
+  inMemoryDb.planning_items = [];
+  inMemoryDb.planning_dependencies = [];
   db_id_counter = 1;
 }
 
@@ -85,9 +107,484 @@ export function mockQuery(sql, params = []) {
       newRecord.resolved = 0;
       newRecord.created_at = new Date();
       inMemoryDb.telegram_pending.push(newRecord);
+    } else if (table === 'agent_runs') {
+      const duplicate = inMemoryDb.agent_runs.some(run =>
+        (run.repository_id === newRecord.repository_id
+          && run.task_ref === newRecord.task_ref
+          && Number(run.attempt) === Number(newRecord.attempt))
+        || (newRecord.launch_key && run.launch_key === newRecord.launch_key)
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate entry for agent_runs launch');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.parent_run_id = newRecord.parent_run_id ?? null;
+      newRecord.runner_version = newRecord.runner_version ?? null;
+      newRecord.routing_policy_version = newRecord.routing_policy_version ?? null;
+      newRecord.routing_reason = newRecord.routing_reason ?? null;
+      newRecord.routing_recommendation = newRecord.routing_recommendation ?? null;
+      newRecord.review_rework_count = newRecord.review_rework_count ?? 0;
+      newRecord.base_commit = newRecord.base_commit ?? null;
+      newRecord.result_commit = newRecord.result_commit ?? null;
+      newRecord.patch_digest = newRecord.patch_digest ?? null;
+      newRecord.terminal_reason = newRecord.terminal_reason ?? null;
+      newRecord.outcome_summary = newRecord.outcome_summary ?? null;
+      newRecord.question = newRecord.question ?? null;
+      newRecord.launch_key = newRecord.launch_key ?? null;
+      newRecord.claimed_by = newRecord.claimed_by ?? null;
+      newRecord.heartbeat_at = newRecord.heartbeat_at ?? null;
+      newRecord.lease_expires_at = newRecord.lease_expires_at ?? null;
+      newRecord.cancel_requested_at = newRecord.cancel_requested_at ?? null;
+      newRecord.reconciled_by = newRecord.reconciled_by ?? null;
+      newRecord.reconciled_at = newRecord.reconciled_at ?? null;
+      newRecord.reconciliation_note = newRecord.reconciliation_note ?? null;
+      newRecord.queued_at = newRecord.queued_at ?? null;
+      newRecord.started_at = newRecord.started_at ?? null;
+      newRecord.verifying_at = newRecord.verifying_at ?? null;
+      newRecord.completed_at = newRecord.completed_at ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.agent_runs.push(newRecord);
+    } else if (table === 'agent_run_events') {
+      const duplicate = inMemoryDb.agent_run_events.some(event =>
+        Number(event.run_id) === Number(newRecord.run_id)
+        && (Number(event.seq) === Number(newRecord.seq)
+          || (newRecord.dedupe_key && event.dedupe_key === newRecord.dedupe_key))
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate entry for agent_run_events');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.dedupe_key = newRecord.dedupe_key ?? null;
+      newRecord.payload = newRecord.payload ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      inMemoryDb.agent_run_events.push(newRecord);
+    } else if (table === 'agent_check_results') {
+      newRecord.created_at = newRecord.created_at || new Date();
+      inMemoryDb.agent_check_results.push(newRecord);
+    } else if (table === 'agent_review_approvals') {
+      newRecord.candidate_revision = newRecord.candidate_revision ?? null;
+      newRecord.candidate_patch_digest = newRecord.candidate_patch_digest ?? null;
+      newRecord.approved_at = newRecord.approved_at || new Date();
+      newRecord.invalidated_at = null;
+      newRecord.invalidation_reason = null;
+      inMemoryDb.agent_review_approvals.push(newRecord);
+    } else if (table === 'agent_publications') {
+      const duplicate = inMemoryDb.agent_publications.some(pub =>
+        Number(pub.run_id) === Number(newRecord.run_id) && pub.head_branch === newRecord.head_branch
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate entry for agent_publications');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.status = newRecord.status ?? 'pending';
+      newRecord.pr_number = newRecord.pr_number ?? null;
+      newRecord.pr_url = newRecord.pr_url ?? null;
+      newRecord.head_sha = newRecord.head_sha ?? null;
+      newRecord.candidate_revision = newRecord.candidate_revision ?? null;
+      newRecord.candidate_patch_digest = newRecord.candidate_patch_digest ?? null;
+      newRecord.approved_by = newRecord.approved_by ?? null;
+      newRecord.published_by = newRecord.published_by ?? null;
+      newRecord.last_error = newRecord.last_error ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.agent_publications.push(newRecord);
+    } else if (table === 'repository_policies') {
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.repository_policies.push(newRecord);
+    } else if (table === 'repository_routing_policies') {
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.repository_routing_policies.push(newRecord);
+    } else if (table === 'repository_runner_configs') {
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.repository_runner_configs.push(newRecord);
+    } else if (table === 'planning_epics') {
+      newRecord.status = newRecord.status ?? 'open';
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.planning_epics.push(newRecord);
+    } else if (table === 'planning_items') {
+      newRecord.type = newRecord.type ?? 'task';
+      newRecord.status = newRecord.status ?? 'planned';
+      newRecord.issue_mode = newRecord.issue_mode ?? 'internal';
+      newRecord.issue_reference = newRecord.issue_reference ?? null;
+      newRecord.issue_url = newRecord.issue_url ?? null;
+      newRecord.issue_snapshot = newRecord.issue_snapshot ?? null;
+      newRecord.task_reference = newRecord.task_reference ?? null;
+      newRecord.acceptance_criteria = newRecord.acceptance_criteria ?? null;
+      newRecord.approved_scope = newRecord.approved_scope ?? null;
+      newRecord.check_profile = newRecord.check_profile ?? null;
+      newRecord.base_commit = newRecord.base_commit ?? null;
+      newRecord.instructions = newRecord.instructions ?? null;
+      newRecord.current_run_id = newRecord.current_run_id ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.planning_items.push(newRecord);
+    } else if (table === 'planning_dependencies') {
+      const duplicate = inMemoryDb.planning_dependencies.some(dep =>
+        Number(dep.item_id) === Number(newRecord.item_id)
+        && Number(dep.depends_on_item_id) === Number(newRecord.depends_on_item_id)
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate planning dependency');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.created_at = newRecord.created_at || new Date();
+      inMemoryDb.planning_dependencies.push(newRecord);
     }
     
-    return [{ insertId: id }];
+    return [{ insertId: id, affectedRows: 1 }];
+  }
+
+  // Agent Supervisor run queries
+  if (sqlNormalized.startsWith('SELECT * FROM agent_runs WHERE id = ?')) {
+    const run = inMemoryDb.agent_runs.find(r => Number(r.id) === Number(params[0]));
+    return [run ? [run] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_runs WHERE repository_id = ? AND task_ref = ? AND attempt = ?')) {
+    const run = inMemoryDb.agent_runs.find(r =>
+      r.repository_id === params[0] && r.task_ref === params[1] && Number(r.attempt) === Number(params[2])
+    );
+    return [run ? [run] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_runs WHERE repository_id = ? AND task_ref = ? ORDER BY attempt DESC')) {
+    const matches = inMemoryDb.agent_runs
+      .filter(r => r.repository_id === params[0] && r.task_ref === params[1])
+      .sort((a, b) => Number(b.attempt) - Number(a.attempt));
+    return [matches.length ? [matches[0]] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_runs WHERE repository_id = ? AND task_ref = ? ORDER BY attempt ASC')) {
+    const matches = inMemoryDb.agent_runs
+      .filter(r => r.repository_id === params[0] && r.task_ref === params[1])
+      .sort((a, b) => Number(a.attempt) - Number(b.attempt));
+    return [matches];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_runs WHERE repository_id = ? AND status = ? ORDER BY id DESC LIMIT ? OFFSET ?')) {
+    const limit = Number(params[2]) || 50;
+    const offset = Number(params[3]) || 0;
+    const matches = inMemoryDb.agent_runs
+      .filter(r => r.repository_id === params[0] && r.status === params[1])
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(offset, offset + limit);
+    return [matches];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_runs WHERE repository_id = ? ORDER BY id DESC LIMIT ? OFFSET ?')) {
+    const limit = Number(params[1]) || 50;
+    const offset = Number(params[2]) || 0;
+    const matches = inMemoryDb.agent_runs
+      .filter(r => r.repository_id === params[0])
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(offset, offset + limit);
+    return [matches];
+  }
+
+  if (sqlNormalized.startsWith('SELECT COUNT(*) as count FROM agent_runs WHERE repository_id = ? AND status = ?')) {
+    const count = inMemoryDb.agent_runs.filter(r => r.repository_id === params[0] && r.status === params[1]).length;
+    return [[{ count }]];
+  }
+
+  if (sqlNormalized.startsWith('SELECT COUNT(*) as count FROM agent_runs WHERE repository_id = ?')) {
+    const count = inMemoryDb.agent_runs.filter(r => r.repository_id === params[0]).length;
+    return [[{ count }]];
+  }
+
+  if (sqlNormalized.startsWith("SELECT * FROM agent_runs WHERE status IN ('running', 'verifying')")) {
+    return [inMemoryDb.agent_runs.filter(r => ['running', 'verifying'].includes(r.status))];
+  }
+
+  if (sqlNormalized.startsWith("SELECT * FROM agent_runs WHERE status = 'queued' ORDER BY id ASC LIMIT 1")) {
+    const matches = inMemoryDb.agent_runs
+      .filter(r => r.status === 'queued')
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    return [matches.length ? [matches[0]] : []];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE agent_runs SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    let cursor = setMatches.length;
+    const conditions = [];
+    for (const match of whereMatches) {
+      conditions.push({ column: match[1], value: params[cursor] });
+      cursor += 1;
+    }
+    const idCondition = conditions.find(c => c.column === 'id');
+    const runId = idCondition?.value;
+    const run = inMemoryDb.agent_runs.find(r => Number(r.id) === Number(runId));
+    let affectedRows = 0;
+    if (run) {
+      const whereOk = conditions.every(c => String(run[c.column]) === String(c.value));
+      if (whereOk) {
+        setMatches.forEach((match, idx) => {
+          run[match[1]] = params[idx];
+        });
+        affectedRows = 1;
+      }
+    }
+    return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_run_events WHERE run_id = ? AND dedupe_key = ?')) {
+    const event = inMemoryDb.agent_run_events.find(e =>
+      Number(e.run_id) === Number(params[0]) && e.dedupe_key === params[1]
+    );
+    return [event ? [event] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT MAX(seq) as maxSeq FROM agent_run_events WHERE run_id = ?')) {
+    const seqs = inMemoryDb.agent_run_events
+      .filter(e => Number(e.run_id) === Number(params[0]))
+      .map(e => Number(e.seq));
+    const maxSeq = seqs.length ? Math.max(...seqs) : null;
+    return [[{ maxSeq }]];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_run_events WHERE id = ?')) {
+    const event = inMemoryDb.agent_run_events.find(e => Number(e.id) === Number(params[0]));
+    return [event ? [event] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_run_events WHERE run_id = ? ORDER BY seq ASC LIMIT ? OFFSET ?')) {
+    const limit = Number(params[1]) || 100;
+    const offset = Number(params[2]) || 0;
+    const events = inMemoryDb.agent_run_events
+      .filter(e => Number(e.run_id) === Number(params[0]))
+      .sort((a, b) => Number(a.seq) - Number(b.seq))
+      .slice(offset, offset + limit);
+    return [events];
+  }
+
+  if (sqlNormalized.startsWith('SELECT COUNT(*) as count FROM agent_run_events WHERE run_id = ?')) {
+    const count = inMemoryDb.agent_run_events.filter(e => Number(e.run_id) === Number(params[0])).length;
+    return [[{ count }]];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_check_results WHERE id = ?')) {
+    const result = inMemoryDb.agent_check_results.find(r => Number(r.id) === Number(params[0]));
+    return [result ? [result] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_check_results WHERE run_id = ? ORDER BY id ASC')) {
+    const rows = inMemoryDb.agent_check_results
+      .filter(r => Number(r.run_id) === Number(params[0]))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    return [rows];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_review_approvals WHERE run_id = ? AND invalidated_at IS NULL ORDER BY id DESC LIMIT 1')) {
+    const matches = inMemoryDb.agent_review_approvals
+      .filter(a => Number(a.run_id) === Number(params[0]) && !a.invalidated_at)
+      .sort((a, b) => Number(b.id) - Number(a.id));
+    return [matches.length ? [matches[0]] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_review_approvals WHERE id = ?')) {
+    const approval = inMemoryDb.agent_review_approvals.find(a => Number(a.id) === Number(params[0]));
+    return [approval ? [approval] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_review_approvals WHERE run_id = ? ORDER BY id ASC')) {
+    const rows = inMemoryDb.agent_review_approvals
+      .filter(a => Number(a.run_id) === Number(params[0]))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    return [rows];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE agent_review_approvals SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    let cursor = setMatches.length;
+    const conditions = [];
+    for (const match of whereMatches) {
+      conditions.push({ column: match[1], value: params[cursor] });
+      cursor += 1;
+    }
+    let affectedRows = 0;
+    for (const approval of inMemoryDb.agent_review_approvals) {
+      const matchesInvalidatedNull = /invalidated_at\s+IS\s+NULL/i.test(wherePart || '');
+      let whereOk = conditions.every(c => String(approval[c.column]) === String(c.value));
+      if (matchesInvalidatedNull && approval.invalidated_at) whereOk = false;
+      if (!whereOk) continue;
+      setMatches.forEach((match, idx) => {
+        approval[match[1]] = params[idx];
+      });
+      affectedRows += 1;
+    }
+    return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE id = ?')) {
+    const pub = inMemoryDb.agent_publications.find(p => Number(p.id) === Number(params[0]));
+    return [pub ? [pub] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE run_id = ? AND head_branch = ? LIMIT 1')) {
+    const pub = inMemoryDb.agent_publications.find(p =>
+      Number(p.run_id) === Number(params[0]) && p.head_branch === params[1]
+    );
+    return [pub ? [pub] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE run_id = ? ORDER BY id DESC LIMIT 1')) {
+    const matches = inMemoryDb.agent_publications
+      .filter(p => Number(p.run_id) === Number(params[0]))
+      .sort((a, b) => Number(b.id) - Number(a.id));
+    return [matches.length ? [matches[0]] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE run_id = ? ORDER BY id ASC')) {
+    const rows = inMemoryDb.agent_publications
+      .filter(p => Number(p.run_id) === Number(params[0]))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    return [rows];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE agent_publications SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    let cursor = setMatches.length;
+    const conditions = [];
+    for (const match of whereMatches) {
+      conditions.push({ column: match[1], value: params[cursor] });
+      cursor += 1;
+    }
+    let affectedRows = 0;
+    for (const pub of inMemoryDb.agent_publications) {
+      const whereOk = conditions.every(c => String(pub[c.column]) === String(c.value));
+      if (!whereOk) continue;
+      setMatches.forEach((match, idx) => {
+        pub[match[1]] = params[idx];
+      });
+      affectedRows += 1;
+    }
+    return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM planning_epics WHERE repository_id = ?')) {
+    return [inMemoryDb.planning_epics.filter(e => e.repository_id === params[0]).sort((a, b) => Number(a.id) - Number(b.id))];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_epics WHERE id = ?')) {
+    const epic = inMemoryDb.planning_epics.find(e => Number(e.id) === Number(params[0]));
+    return [epic ? [epic] : []];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_items WHERE repository_id = ?')) {
+    return [inMemoryDb.planning_items.filter(i => i.repository_id === params[0]).sort((a, b) => Number(a.id) - Number(b.id))];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_items WHERE epic_id = ?')) {
+    return [inMemoryDb.planning_items.filter(i => Number(i.epic_id) === Number(params[0])).sort((a, b) => Number(a.id) - Number(b.id))];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_items WHERE id = ?')) {
+    const item = inMemoryDb.planning_items.find(i => Number(i.id) === Number(params[0]));
+    return [item ? [item] : []];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_dependencies WHERE item_id = ? AND depends_on_item_id = ?')) {
+    const dep = inMemoryDb.planning_dependencies.find(d =>
+      Number(d.item_id) === Number(params[0]) && Number(d.depends_on_item_id) === Number(params[1])
+    );
+    return [dep ? [dep] : []];
+  }
+  if (sqlNormalized.startsWith('SELECT * FROM planning_dependencies WHERE item_id = ?')) {
+    return [inMemoryDb.planning_dependencies.filter(d => Number(d.item_id) === Number(params[0]))];
+  }
+  if (sqlNormalized.startsWith('DELETE FROM planning_dependencies WHERE item_id = ? AND depends_on_item_id = ?')) {
+    const before = inMemoryDb.planning_dependencies.length;
+    inMemoryDb.planning_dependencies = inMemoryDb.planning_dependencies.filter(d =>
+      !(Number(d.item_id) === Number(params[0]) && Number(d.depends_on_item_id) === Number(params[1]))
+    );
+    return [{ affectedRows: before - inMemoryDb.planning_dependencies.length }];
+  }
+  if (sqlNormalized.startsWith('UPDATE planning_epics SET') || sqlNormalized.startsWith('UPDATE planning_items SET')) {
+    const isEpic = sqlNormalized.startsWith('UPDATE planning_epics SET');
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    let cursor = setMatches.length;
+    const conditions = [];
+    for (const match of whereMatches) {
+      conditions.push({ column: match[1], value: params[cursor] });
+      cursor += 1;
+    }
+    const collection = isEpic ? inMemoryDb.planning_epics : inMemoryDb.planning_items;
+    let affectedRows = 0;
+    for (const row of collection) {
+      if (!conditions.every(c => String(row[c.column]) === String(c.value))) continue;
+      setMatches.forEach((match, idx) => { row[match[1]] = params[idx]; });
+      affectedRows += 1;
+    }
+    return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM repository_routing_policies WHERE repository_id = ?')) {
+    const policy = inMemoryDb.repository_routing_policies.find(p => p.repository_id === params[0]);
+    return [policy ? [policy] : []];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE repository_routing_policies SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const repositoryId = params[params.length - 1];
+    const policy = inMemoryDb.repository_routing_policies.find(p => p.repository_id === repositoryId);
+    if (policy) {
+      setMatches.forEach((match, idx) => {
+        policy[match[1]] = params[idx];
+      });
+      return [{ affectedRows: 1 }];
+    }
+    return [{ affectedRows: 0 }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM repository_policies WHERE repository_id = ?')) {
+    const policy = inMemoryDb.repository_policies.find(p => p.repository_id === params[0]);
+    return [policy ? [policy] : []];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE repository_policies SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const repositoryId = params[params.length - 1];
+    const policy = inMemoryDb.repository_policies.find(p => p.repository_id === repositoryId);
+    if (policy) {
+      setMatches.forEach((match, idx) => {
+        policy[match[1]] = params[idx];
+      });
+      return [{ affectedRows: 1 }];
+    }
+    return [{ affectedRows: 0 }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM repository_runner_configs WHERE repository_id = ?')) {
+    const config = inMemoryDb.repository_runner_configs.find(c => c.repository_id === params[0]);
+    return [config ? [config] : []];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE repository_runner_configs SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const repositoryId = params[params.length - 1];
+    const config = inMemoryDb.repository_runner_configs.find(c => c.repository_id === repositoryId);
+    if (config) {
+      setMatches.forEach((match, idx) => {
+        config[match[1]] = params[idx];
+      });
+      return [{ affectedRows: 1 }];
+    }
+    return [{ affectedRows: 0 }];
   }
 
   // SELECT * FROM epics WHERE id = ?

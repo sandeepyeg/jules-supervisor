@@ -100,6 +100,10 @@ export function resetLaunchThrottlesForTests() {
 }
 
 export async function startReadyTasks(phaseId, explicitBranch = null) {
+  if (process.env.AGENT_LEGACY_JULES_ENABLED === 'false') {
+    console.log(`[TaskManager] Legacy Jules launches are disabled (AGENT_LEGACY_JULES_ENABLED=false); not launching tasks for Phase #${phaseId}.`);
+    return 0;
+  }
   const now = Date.now();
   if (now < rateLimitBackoffUntil) {
     console.log(`[TaskManager] Skipping task launch for Phase #${phaseId}; Jules launch backoff active until ${new Date(rateLimitBackoffUntil).toLocaleTimeString()}. Queued tasks will retry automatically.`);

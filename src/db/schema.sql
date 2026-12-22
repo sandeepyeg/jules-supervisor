@@ -83,3 +83,188 @@ ALTER TABLE tasks ADD COLUMN last_review_verdict TEXT COMMENT 'Cached JSON aggre
 ALTER TABLE tasks ADD COLUMN pr_revision_count INT DEFAULT 0 COMMENT 'Auto revision requests sent to Jules for the current PR';
 ALTER TABLE tasks ADD COLUMN nudge_sent BOOLEAN DEFAULT FALSE COMMENT 'Whether the 20-45min in-progress nudge has already been sent';
 ALTER TABLE tasks ADD COLUMN escalated BOOLEAN DEFAULT FALSE COMMENT 'True once the auto-revision cap is reached and a human needs to take over';
+
+CREATE TABLE IF NOT EXISTS repository_runner_configs (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  enabled_runners JSON NOT NULL,
+  default_runner VARCHAR(64) NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  task_ref VARCHAR(255) NOT NULL,
+  repository_id VARCHAR(191) NOT NULL,
+  attempt INT NOT NULL DEFAULT 1,
+  parent_run_id BIGINT NULL,
+  runner_id VARCHAR(64) NOT NULL,
+  runner_version VARCHAR(128) NULL,
+  runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL,
+  status ENUM('created','queued','running','verifying','review_ready','blocked','needs_input','failed','cancelled','interrupted') NOT NULL DEFAULT 'created',
+  task_contract JSON NOT NULL,
+  base_commit VARCHAR(64) NOT NULL,
+  result_commit VARCHAR(64) NULL,
+  patch_digest VARCHAR(128) NULL,
+  patch_text MEDIUMTEXT NULL,
+  changed_files JSON NULL,
+  cost_usd DECIMAL(12,6) NULL,
+  follow_up_context JSON NULL,
+  routing_policy_version INT NULL,
+  routing_reason TEXT NULL,
+  routing_recommendation VARCHAR(64) NULL,
+  review_rework_count INT DEFAULT 0,
+  terminal_reason VARCHAR(255) NULL,
+  outcome_summary TEXT NULL,
+  question TEXT NULL,
+  launch_key VARCHAR(255) NULL,
+  claimed_by VARCHAR(255) NULL,
+  heartbeat_at TIMESTAMP NULL,
+  lease_expires_at TIMESTAMP NULL,
+  cancel_requested_at TIMESTAMP NULL,
+  reconciled_by VARCHAR(255) NULL,
+  reconciled_at TIMESTAMP NULL,
+  reconciliation_note TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  queued_at TIMESTAMP NULL,
+  started_at TIMESTAMP NULL,
+  verifying_at TIMESTAMP NULL,
+  completed_at TIMESTAMP NULL,
+  UNIQUE KEY uq_agent_runs_repo_task_attempt (repository_id, task_ref, attempt),
+  UNIQUE KEY uq_agent_runs_launch_key (launch_key),
+  INDEX idx_agent_runs_repo_status (repository_id, status),
+  INDEX idx_agent_runs_status (status)
+);
+
+CREATE TABLE IF NOT EXISTS agent_run_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  seq INT NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  payload JSON NULL,
+  dedupe_key VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_agent_run_events_seq (run_id, seq),
+  UNIQUE KEY uq_agent_run_events_dedupe (run_id, dedupe_key),
+  INDEX idx_agent_run_events_run (run_id, seq),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS agent_review_approvals (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  actor VARCHAR(255) NOT NULL,
+  candidate_revision VARCHAR(64) NULL,
+  candidate_patch_digest VARCHAR(128) NULL,
+  approved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  invalidated_at TIMESTAMP NULL,
+  invalidation_reason VARCHAR(255) NULL,
+  INDEX idx_agent_review_approvals_run (run_id),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS repository_policies (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  allowed_base_branches JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS planning_epics (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  repository_id VARCHAR(191) NOT NULL,
+  title VARCHAR(500) NOT NULL,
+  description TEXT,
+  status VARCHAR(32) NOT NULL DEFAULT 'open',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_planning_epics_repo (repository_id)
+);
+
+CREATE TABLE IF NOT EXISTS planning_items (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  epic_id BIGINT NOT NULL,
+  repository_id VARCHAR(191) NOT NULL,
+  type VARCHAR(32) NOT NULL DEFAULT 'task',
+  title VARCHAR(500) NOT NULL,
+  description TEXT,
+  status VARCHAR(32) NOT NULL DEFAULT 'planned',
+  issue_mode VARCHAR(32) NOT NULL DEFAULT 'internal',
+  issue_reference VARCHAR(255) NULL,
+  issue_url VARCHAR(500) NULL,
+  issue_snapshot JSON NULL,
+  task_reference VARCHAR(255) NULL,
+  acceptance_criteria JSON NULL,
+  approved_scope JSON NULL,
+  check_profile JSON NULL,
+  base_commit VARCHAR(64) NULL,
+  instructions TEXT NULL,
+  current_run_id BIGINT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_planning_items_repo (repository_id),
+  INDEX idx_planning_items_epic (epic_id),
+  FOREIGN KEY (epic_id) REFERENCES planning_epics(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS planning_dependencies (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  item_id BIGINT NOT NULL,
+  depends_on_item_id BIGINT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_planning_dep (item_id, depends_on_item_id),
+  FOREIGN KEY (item_id) REFERENCES planning_items(id) ON DELETE CASCADE,
+  FOREIGN KEY (depends_on_item_id) REFERENCES planning_items(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS repository_routing_policies (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  mode VARCHAR(32) NOT NULL DEFAULT 'off',
+  policy JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE agent_runs ADD COLUMN routing_policy_version INT NULL;
+ALTER TABLE agent_runs ADD COLUMN routing_reason TEXT NULL;
+ALTER TABLE agent_runs ADD COLUMN routing_recommendation VARCHAR(64) NULL;
+ALTER TABLE agent_runs ADD COLUMN review_rework_count INT DEFAULT 0;
+ALTER TABLE agent_runs MODIFY COLUMN runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL;
+
+CREATE TABLE IF NOT EXISTS agent_publications (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  repository_id VARCHAR(191) NOT NULL,
+  head_branch VARCHAR(255) NOT NULL,
+  base_branch VARCHAR(255) NOT NULL,
+  title VARCHAR(500) NOT NULL,
+  body TEXT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  pr_number INT NULL,
+  pr_url VARCHAR(500) NULL,
+  head_sha VARCHAR(64) NULL,
+  candidate_revision VARCHAR(64) NULL,
+  candidate_patch_digest VARCHAR(128) NULL,
+  approved_by VARCHAR(255) NULL,
+  published_by VARCHAR(255) NULL,
+  last_error TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_agent_publications_run_head (run_id, head_branch),
+  INDEX idx_agent_publications_run (run_id),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS agent_check_results (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  check_key VARCHAR(191) NOT NULL,
+  required TINYINT(1) DEFAULT 1,
+  status ENUM('passed','failed','error','skipped') NOT NULL,
+  exit_code INT NULL,
+  log_excerpt TEXT NULL,
+  duration_ms INT NULL,
+  candidate_revision VARCHAR(64) NULL,
+  candidate_patch_digest VARCHAR(128) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_agent_check_results_run (run_id),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);

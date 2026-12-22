@@ -1,0 +1,131 @@
+# Runner setup and release operations
+
+Agent Supervisor supports self-hosted **Claude Code**, **Codex**, and **OpenCode** runners behind one internal contract. The public task contract never contains runner/provider IDs.
+
+## Install prerequisites
+
+- Node.js 20+ (tested on Node 24), npm
+- MySQL 8 (or mock DB for tests)
+- At least one pinned runner CLI installed in the dedicated worker account/container
+- GitHub repository configured as described in [`github-setup.md`](./github-setup.md)
+
+```bash
+npm install
+cp .env.example .env
+npm run web:build          # builds Vue app into web/dist, served at /app
+npm run agent:preflight    # validates runner settings, pinned versions and isolation config
+npm run agent:isolation-check  # live sentinel boundary probe (must pass before private code)
+```
+
+## Worker runtime isolation
+
+Settings checks are not runtime isolation. Before running against private code:
+
+- Use a dedicated worker account or container with filesystem isolation.
+- Keep `AGENT_WORKER_HOME` and `AGENT_WORKSPACE_ROOT` under a dedicated `AGENT_WORKER_ROOT` (both `chmod 700`), outside the interactive user home and source repository.
+- On macOS, enable the built-in OS sandbox boundary with `AGENT_SANDBOX_ENABLED=true`, `AGENT_SANDBOX_BACKEND=sandbox-exec`, and `AGENT_WORKER_ROOT`/`AGENT_WORKER_HOME`/`AGENT_WORKSPACE_ROOT` (`chmod 700`). The generated Sandbox profile denies reads of the operator home, temp roots, sibling repositories and keychain/config files, denies writes outside the worker root, and re-allows only the worker root, Node runtime and resolved CLI install paths. On Linux use a dedicated account/container or equivalent sandbox. When the outer sandbox is active, the Codex adapter uses `--dangerously-bypass-approvals-and-sandbox` because Codex's nested Seatbelt sandbox cannot initialize inside the outer sandbox; the outer boundary remains authoritative.
+- Run `node scripts/agent-isolation-check.js` (or `npm run agent:isolation-check`) with the actual worker env. It plants harmless sentinel files in a host location and a sibling repo, then probes from the worker environment that both are unreadable, git/GitHub credentials (including `gh auth`) are unavailable, and the intended workspace is writable/readable. If it fails, fix the boundary before running private code. Without a sandbox/dedicated account the probe is expected to fail and reports `ok: false`.
+- Runner adapters receive a sanitized environment (`buildWorkerEnv`): host `GITHUB_TOKEN`, `GH_TOKEN`, `SSH_AUTH_SOCK`, `PORTAL_SECRET`, `JULES_API_KEY` and unrelated secrets are removed. Only explicit provider variables are passed.
+- The disposable checkout is a fresh clone detached at the run's `baseCommit`, with `origin` removed and git hooks disabled. The supervisor stores the exact candidate patch artifact/digest; verification and publication use fresh workspaces built from that artifact.
+
+## Pinned runners and required variables
+
+Record the exact tested versions in deployment config. Tested versions include `claude 2.1.295`, `codex-cli 0.150.1`, and `opencode v2.5.1`.
+
+### Claude Code (`claude_code`)
+
+Non-interactive entry point: `claude --bare --no-session-persistence -p <prompt> --output-format stream-json --verbose --model <model> --allowedTools <tools> --permission-mode dontAsk --permission-prompts none`. Bare mode skips hooks/skills/MCP discovery and does not use subscription login.
+
+```bash
+AGENT_CLAUDE_CODE_VERSION=2.1.295
+AGENT_CLAUDE_CODE_MODEL=<approved-model>
+AGENT_CLAUDE_ALLOWED_TOOLS=Read,Edit,Bash   # explicit reviewed tool allowlist
+AGENT_CLAUDE_NETWORK_POLICY=provider-only   # documented boundary for worker
+ANTHROPIC_API_KEY=<provider-key>
+# optional: ANTHROPIC_BASE_URL, AGENT_CLAUDE_CODE_BIN, AGENT_CLAUDE_PERMISSION_MODE
+# optional: AGENT_CLAUDE_MAX_BUDGET_USD, AGENT_CLAUDE_TIMEOUT_MS
+# alternative to ANTHROPIC_API_KEY: reviewed bare-mode apiKeyHelper command passed via --settings JSON
+# AGENT_CLAUDE_API_KEY_HELPER=/absolute/path/to/reviewed-credential-helper
+```
+
+### Codex (`codex`)
+
+Non-interactive entry point: `codex exec --json --ephemeral --color never --sandbox <read-only|workspace-write> --cd <workspace> --model <model> --output-last-message <tmp> -` with the task prompt on stdin.
+
+```bash
+AGENT_CODEX_VERSION=0.150.1
+AGENT_CODEX_MODEL=<approved-model>
+AGENT_CODEX_SANDBOX=workspace-write      # danger-full-access is rejected by preflight
+CODEX_HOME=/path/under/AGENT_WORKER_ROOT/codex-home  # dedicated worker Codex home
+# or OPENAI_API_KEY=<provider-key>
+# optional: AGENT_CODEX_BIN
+```
+
+### OpenCode (`opencode`)
+
+Non-interactive entry point: `opencode --standalone run --archived --format json --model <provider/model> <prompt>`. Standalone mode prevents attaching to the operator's shared service/personal sessions.
+
+```bash
+AGENT_OPENCODE_VERSION=2.5.1
+AGENT_OPENCODE_MODEL=<provider>/<model>       # explicit provider/model required
+AGENT_OPENCODE_STANDALONE=true
+OPENCODE_CONFIG_DIR=/path/under/AGENT_WORKER_ROOT/opencode-config
+# provider credential matching the provider prefix, e.g. OPENAI_API_KEY/ANTHROPIC_API_KEY/OPENROUTER_API_KEY/GEMINI_API_KEY
+# optional: AGENT_OPENCODE_BIN
+```
+
+## Worker loop and logging
+
+```bash
+AGENT_WORKER_ENABLED=true
+AGENT_WORKER_ID=supervisor-1
+AGENT_WORKER_LEASE_MS=30000
+AGENT_WORKER_POLL_INTERVAL_MS=2000
+AGENT_AUTO_VERIFY=true
+AGENT_LEGACY_JULES_ENABLED=false          # cutover: disable duplicate legacy poller
+```
+
+- Server stdout/stderr is the primary process log (preflight results, worker start, poller/GitHub messages).
+- Each run has an ordered auditable event log: `GET /api/runs/:id/events?repositoryId=...`.
+- Run details/check evidence: `GET /api/runs/:id?repositoryId=...`; publication/PR status: `GET /api/runs/:id/publication?repositoryId=...`.
+- Expired worker leases become `interrupted` on startup/poll and require explicit operator reconciliation before retry.
+
+## Check profiles
+
+The verification workspace runs the repository's configured `tests` command plus the `api-contract` response-vs-OpenAPI check. Defaults:
+
+```bash
+AGENT_CHECK_TEST_COMMAND=npm
+AGENT_CHECK_TEST_ARGS=test
+AGENT_OPENAPI_SPEC=openapi.json
+AGENT_OPENAPI_FIXTURES=fixtures/api-responses.json
+```
+
+Or configure profiles through `AGENT_CHECK_PROFILES_JSON` / registered definitions. Fixture format:
+
+```json
+{
+  "responses": [
+    { "method": "post", "path": "/permits", "status": 201, "body": { "permitType": "residential" } }
+  ]
+}
+```
+
+## Per-repo defaults and choosing another runner
+
+- Runner settings are stored per repository through `GET/PUT /api/repositories/:repositoryId/runner-settings` or the operator UI. A default is required and must be in the enabled set. Secrets are rejected and never returned.
+- At launch: explicit operator selection overrides the repo default; otherwise the repo default is used. The resolved runner/version/source is persisted before queueing, and shown in the run timeline.
+- Changing the repo default affects **future runs only**.
+- If the selected runner is disabled, unconfigured, or not ready, launch returns a clear error and requires a new deliberate choice. There is no silent fallback or switching within an attempt. Choose a different runner by starting a new attempt/follow-up.
+- All three runners normalize progress to the same event types and the same review/publication gate.
+
+## Implementing another runner
+
+See [`runner-contract.md`](./runner-contract.md). In short: implement an adapter object `{ id, version, start(context) -> { result(), cancel() } }`, emit normalized progress through `context.emitProgress`, return one of `completed|needs_input|blocked|failed|cancelled`, add a preflight spec/readiness entry, register it in `src/agent/adapters/initialize.js`, and test success/malformed/missing-result/failure/cancellation with a mock CLI plus the shared verification/publication gate.
+
+## Follow-ups
+
+- Cloud-agent support (outside first release)
+- Dedicated GitHub App installation onboarding
+- Signed deduplicated GitHub webhooks if PR polling becomes a constraint
+- Hosted multi-tenancy, terminal streaming, automatic merges (out of scope)

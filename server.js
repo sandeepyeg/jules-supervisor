@@ -15,23 +15,53 @@ import phasesRouter from './src/api/phases.js';
 import statusRouter from './src/api/status.js';
 import webhookRouter from './src/api/webhook.js';
 import tasksRouter from './src/api/tasks.js';
+import runsRouter from './src/api/runs.js';
+import repositoriesRouter from './src/api/repositories.js';
+import planningRouter from './src/api/planning.js';
 import { setupWebhook } from './src/services/telegram.js';
 import { securityBlocker } from './src/api/securityBlocker.js';
+import { recoverInterruptedRuns } from './src/agent/runEngine.js';
+import { initializeRunners } from './src/agent/adapters/initialize.js';
+import { RunWorker } from './src/agent/runWorker.js';
+import { prepareDisposableWorkspace } from './src/agent/workspace.js';
+import { verifyRunCandidate } from './src/agent/verification.js';
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const webDistDir = path.join(__dirname, 'web', 'dist');
+
+// Built Vue assets are static files with source-map-safe names; serve only the
+// dedicated /app/assets prefix before the sensitive-path blocker.
+if (fs.existsSync(path.join(webDistDir, 'assets'))) {
+  app.use('/app/assets', express.static(path.join(webDistDir, 'assets'), {
+    maxAge: '1h',
+    immutable: true
+  }));
+}
+
 // Strict Express-level request blocker to prevent sensitive/config file exposure and directory traversal
 app.use(securityBlocker);
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Serve web portal (with no-cache headers to ensure immediate UI updates)
+// Serve legacy web portal at / (kept until the new flow is verified/cut over)
 app.get('/', (req, res) => {
   res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.sendFile(path.join(__dirname, 'src/portal/index.html'));
+});
+
+// Serve the new Vue app under /app, including client-side routes and public
+// homepage/demo. Account onboarding does not exist yet, so it stays separate
+// from the legacy root UI until cutover.
+app.get(['/app', '/app/*'], (req, res) => {
+  const indexPath = path.join(webDistDir, 'index.html');
+  if (!fs.existsSync(indexPath)) {
+    return res.status(503).send('Agent Supervisor Vue app is not built. Run npm run build in web/.');
+  }
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(indexPath);
 });
 
 app.get('/health', async (req, res) => {
@@ -64,6 +94,9 @@ app.use('/api/phases', phasesRouter);
 app.use('/api/status', statusRouter);
 app.use('/api/webhook', webhookRouter);
 app.use('/api/tasks', tasksRouter);
+app.use('/api/runs', runsRouter);
+app.use('/api/repositories', repositoriesRouter);
+app.use('/api/planning', planningRouter);
 
 // Global error handler
 app.use((err, req, res, next) => {
@@ -74,17 +107,82 @@ app.use((err, req, res, next) => {
 // Run DB table initialization
 await runSchema();
 
-// Auto-resume active pollers on start
+// Surface any Agent Supervisor runs whose worker lease expired while the server was down.
 try {
-  const [activePhases] = await pool.query("SELECT id FROM phases WHERE status = 'active'");
-  for (const phase of activePhases) {
-    startPoller(phase.id);
-    console.log(`Resumed background supervisor poller for phase #${phase.id}`);
+  const interruptedRuns = await recoverInterruptedRuns();
+  if (interruptedRuns.length > 0) {
+    console.warn(`Marked ${interruptedRuns.length} Agent Supervisor run(s) as interrupted for reconciliation.`);
   }
-  // Immediately scan GitHub for open PRs on running tasks (catches PRs opened while server was down)
-  startupGitHubScan().then(() => console.log('[StartupScan] GitHub PR scan complete.')).catch(e => console.warn('[StartupScan] Error:', e.message));
 } catch (error) {
-  console.error('Failed to resume active pollers on startup:', error);
+  console.warn('Failed to recover expired Agent Supervisor runs:', error.message);
+}
+
+// Discover pinned runner CLIs and publish non-secret readiness for settings/launch.
+try {
+  const { report } = initializeRunners({ env: process.env });
+  const ready = Object.values(report.runners).filter(runner => runner.ready).map(runner => runner.runnerId);
+  console.log(`Agent Supervisor runner preflight complete. Ready runners: ${ready.length ? ready.join(', ') : 'none'}`);
+} catch (error) {
+  console.warn('Agent Supervisor runner preflight failed:', error.message);
+}
+
+// Optional self-hosted worker loop that claims queued runs and executes the selected adapter.
+let agentWorker = null;
+if (process.env.AGENT_WORKER_ENABLED === 'true') {
+  try {
+    const sourceRepoPath = process.env.AGENT_REPOSITORY_SOURCE_DIR;
+    const workspaceRoot = process.env.AGENT_WORKSPACE_ROOT;
+    const autoVerify = process.env.AGENT_AUTO_VERIFY === 'true';
+    const leaseMs = parseInt(process.env.AGENT_WORKER_LEASE_MS || '30000', 10);
+    agentWorker = new RunWorker({
+      workerId: process.env.AGENT_WORKER_ID || `supervisor-${process.pid}`,
+      leaseMs,
+      workspaceFactory: run => {
+        if (!sourceRepoPath) {
+          throw new Error('AGENT_REPOSITORY_SOURCE_DIR is required when the Agent Supervisor worker is enabled');
+        }
+        return prepareDisposableWorkspace({
+          sourceRepoPath,
+          baseCommit: run.base_commit,
+          workspaceRoot,
+          runId: run.id,
+          env: process.env
+        });
+      },
+      verifier: autoVerify
+        ? async (runId) => verifyRunCandidate({
+            runId,
+            sourceRepoPath,
+            workspaceRoot,
+            env: process.env
+          })
+        : null
+    });
+    await agentWorker.recoverExpiredRuns();
+    agentWorker.start({
+      pollIntervalMs: parseInt(process.env.AGENT_WORKER_POLL_INTERVAL_MS || '2000', 10)
+    });
+    console.log(`Agent Supervisor worker started (${agentWorker.workerId}).`);
+  } catch (error) {
+    console.error('Failed to start Agent Supervisor worker:', error.message);
+  }
+}
+
+// Auto-resume legacy Jules pollers on start unless cutover disabled them.
+if (process.env.AGENT_LEGACY_JULES_ENABLED === 'false') {
+  console.log('Legacy Jules pollers disabled by AGENT_LEGACY_JULES_ENABLED=false. Historical records remain readable.');
+} else {
+  try {
+    const [activePhases] = await pool.query("SELECT id FROM phases WHERE status = 'active'");
+    for (const phase of activePhases) {
+      startPoller(phase.id);
+      console.log(`Resumed background supervisor poller for phase #${phase.id}`);
+    }
+    // Immediately scan GitHub for open PRs on running tasks (catches PRs opened while server was down)
+    startupGitHubScan().then(() => console.log('[StartupScan] GitHub PR scan complete.')).catch(e => console.warn('[StartupScan] Error:', e.message));
+  } catch (error) {
+    console.error('Failed to resume active pollers on startup:', error);
+  }
 }
 
 const PORT = process.env.PORT || 3000;
@@ -119,6 +217,18 @@ if (USE_HTTPS) {
 } else {
   server = http.createServer(app);
 }
+
+async function shutdownAgentWorker() {
+  if (agentWorker) {
+    try {
+      await agentWorker.stop();
+    } catch {
+      // ignore worker shutdown errors
+    }
+  }
+}
+process.on('SIGTERM', () => { shutdownAgentWorker().finally(() => process.exit(0)); });
+process.on('SIGINT', () => { shutdownAgentWorker().finally(() => process.exit(0)); });
 
 server.listen(PORT, async () => {
   console.log(`Supervisor online and listening on port ${PORT} (${USE_HTTPS ? 'HTTPS' : 'HTTP'})`);

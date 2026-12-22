@@ -1,5 +1,7 @@
 # Case study: safety stabilization and Jules migration
 
+> Corrective review update (2026-12-22): after independent review of commit `78f9925`, R1 (exact case-sensitive branch identity for merge/reconciliation) and R2 (verification lease renewal, per-invocation ownership tokens, and atomic stale-writer fencing) were implemented with the regression scenarios in `tests/mergeSafetyPolicy.test.js`, `tests/verificationLeaseFencing.test.js`, and `tests/integration/mysql.test.js`. See `stabilization-results.md` section "Corrective review gate (R1/R2)" for evidence and limits. M5 remains blocked/unattempted.
+
 ## Trigger
 
 Google's Jules service became read-only after November 11, 2026 and listed December 31, 2026 as its wind-down date. The existing project combined legacy Jules orchestration with a newer self-hosted runner workflow, but inspection against `AGENTS.md` and the Government of Alberta Intermediate Harness Engineer readiness plan found safety and demonstration gaps:

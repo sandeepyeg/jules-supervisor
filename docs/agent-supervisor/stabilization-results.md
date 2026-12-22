@@ -144,7 +144,7 @@ Completed after the M0–M3 handoff:
   - starts a disposable `mysql:8.0` container with a random local port and unique `jules_supervisor_it_<suffix>` database, then removes it;
   - `DB_INTEGRATION_TEST=true` disables mock mode and the automatic ECONNREFUSED mock fallback in `src/db/connection.js`;
   - verifies real MySQL 8 `SELECT DATABASE()`/`VERSION()`, schema initialization/reinitialization, legacy row preservation, persisted run/ordered events/check result/approval round-trip, concurrent claim contention, stale conditional update rejection, and `src/db/schema.sql`/`scripts/schema.sql` consistency.
-  - Result locally: **5 tests, 5 pass, 0 fail**.
+  - Result locally after R2 correction: **6 tests, 6 pass, 0 fail** (includes R2.11 ownership contention/fencing).
 - **Schema consistency:** `scripts/schema.sql` now matches `src/db/schema.sql`; additive legacy tables/IDs are preserved and verified by real DB integration, not only text assertions.
 - **CI workflow:** added `.github/workflows/ci.yml` with minimal `contents: read` permissions and jobs for backend/frontend/browser checks, MySQL 8 integration (`-- --external` with a disposable MySQL 8 service), and container packaging smoke. No real provider keys are used. Remote GitHub Actions execution was not triggered in this local session (no push/PR was created), so remote CI pass status is unverified.
 - **Packaging alignment:** `Dockerfile` is now a multi-stage Node 24 Alpine build that installs/builds the Vue app and serves the API + built `/app/` assets, with `PORT=3000` and a `/health` healthcheck. `docker-compose.yml` maps `8084:3000`, waits for MySQL health, injects DB service host/port, and no longer mounts `.env` over container environment variables. `dotenv` no longer overrides real process environment variables.
@@ -152,25 +152,85 @@ Completed after the M0–M3 handoff:
 - **Runtime docs:** README/runner docs updated to Node 24 / frontend engine requirements; container scope explicitly separated from worker readiness; Linux/Windows live verification boundary limitation documented.
 - **Docs added:** [`deployment.md`](./deployment.md), [`trust-boundary.md`](./trust-boundary.md), [`evaluation-plan.md`](./evaluation-plan.md), [`case-study.md`](./case-study.md), [`demo-walkthrough.md`](./demo-walkthrough.md); README updated with new-workflow entry point, legacy/new behaviour table, evidence links, commands, and CI reference.
 
+## Corrective review gate (R1/R2, section 13 of GOA_READINESS_PLAN.md)
+
+Review target commit: `78f9925` on branch `codex/goa-readiness-plan`.
+
+### R1 — Exact branch identity
+
+- **Root cause reproduced:** `branchesMatch()` and `mergePR()` case-folded branch names, so `feature/phase-1` accepted a fresh PR targeting `feature/Phase-1` and issued a merge PUT. Added deterministic failing reproductions first, then fixed shared and inline branch comparisons.
+- **Implementation:**
+  - `src/core/branchPolicy.js`: `branchesMatch()` now requires exact non-empty case-sensitive equality; `isProtectedBranch()` remains case-insensitive.
+  - `src/services/github.js:mergePR()` compares fresh PR base against expected base exactly (no lowercase folding) while preserving protected-target validation, head-SHA pinning, and confirmed-merge requirements.
+  - `src/agent/publication.js`: head/base distinct-branch check is exact/case-sensitive; protected checks and allowed-branch policy membership remain exact/case-insensitive where appropriate.
+  - Audited `branchesMatch()` callers (`prReviewer.js`, `sessionHandler.js`, `api/tasks.js`) and remaining branch comparisons (`planning.js`, `phaseLifecycle.js`, publication policy); no inline case-folded branch identity equality remains.
+- **Regression evidence (all passing):**
+  - R1.1 shared helper exact both orders + protected mixed-case classification (`tests/mergeSafetyPolicy.test.js`).
+  - R1.2 mergePR case-only base mismatch rejects before PUT; mixed-case protected targets reject before any fetch.
+  - R1.3 reviewer blocks case-only wrong phase target: no approval/merge writes, correction sent, dependent stays queued.
+  - R1.4 automatic reconciliation ignores human-merged PR on case-different phase target and does not release dependent; exact phase target reconciles.
+  - R1.5 manual `mark-merged` returns 400 for case-different target with no merged state/dependent launch.
+  - R1.6 mixed-case protected names stay blocked under permissive legacy env values.
+  - R1.7 exact low-risk phase target with affirmative CI and reviewed head succeeds once and sends the SHA precondition.
+  - `git diff --check` clean after edits.
+
+### R2 — Verification lease renewal and stale-owner fencing
+
+- **Root cause:** manual/API verification acquired a five-minute lease without renewal, and check inserts/final transition did not atomically enforce ownership/lease. Added deterministic barriers/ownership-loss reproductions first (observed stale/fencing failures), then implemented the fix.
+- **Schema addition (additive, both schema sources):** `agent_runs.claim_token VARCHAR(64) NULL` (per worker-claim generation) and `agent_runs.verification_token VARCHAR(64) NULL` (per verification-invocation identity; prevents a reused worker ID from authorizing stale writes or overlap). `src/db/schema.sql` and `scripts/schema.sql` are identical; `runSchema()` reinitialization preserves legacy rows.
+- **Implementation:**
+  - `src/agent/verification.js`: per-invocation `verification_token` acquisition (`requireNoVerificationClaim` + exact owner/claim token for worker-owned runs or atomic unclaimed manual claim); bounded lease validation; non-overlapping renewal timer (interval < lease) that renews during long commands and async workspace/git preparation; abort controller + cancellation signal propagation to child CLI; stop/wait renewal cleanup on every exit; conditional error release of only the same invocation token; `manageLease=false` coordination for worker-driven verification while worker heartbeat uses the claim token.
+  - `src/agent/runRepository.js`: extended conditional updates with owner/claim token/verification token/status/live-lease/attempt/candidate guards; atomic `INSERT ... SELECT` fenced check evidence; `renewVerificationLease()` and `releaseVerificationClaim()` token-fenced operations.
+  - `src/agent/runEngine.js`: worker claims mint `claim_token`; `heartbeatRun()` requires the claim token and live lease; `recordCheckResult()` now requires verification ownership context, status/lease/attempt/candidate fencing and writes event only after accepted insert; `transitionRun()` supports guarded transitions with conflict codes; `recoverInterruptedRuns()` atomically requires expired lease snapshot + matching claim generation so stale recovery cannot interrupt renewed verifier; submit clears claim/verification tokens on terminal outcomes.
+  - `src/agent/reviewGate.js:finalizeVerification()` requires ownership context and performs passing and blocking final transitions with atomic guards; clears all claim/verification tokens only on accepted transition.
+  - `src/agent/runWorker.js` and `server.js`: forward worker claim token, `manageLease=false`, and cancellation signal to the verifier, preserving worker cancellation/lost-claim handling.
+  - `src/agent/workspace.js`: added async disposable checkout/patch collection for verification so Node lease renewal timers remain active during git commands.
+  - `src/agent/checks.js`: passes abort signal into command execution; aborted commands return non-passing status and child process is terminated by the existing CLI runner.
+  - `src/db/connection.js`: mock DB supports the new conditional predicates and atomic fenced check insert for unit tests; real atomicity is verified separately in MySQL 8.
+- **Regression evidence (all passing, `tests/verificationLeaseFencing.test.js`):**
+  - R2.1 manual check longer than initial lease: lease advances during command, recovery does not interrupt, one review_ready finalization.
+  - R2.2 two checks total duration > initial lease: renewal spans both, two passing evidence rows, one final state.
+  - R2.3 lease expiry during in-flight check: aborts command, rejects `VERIFICATION_OWNERSHIP_LOST`, zero accepted checks/finalization/events, owned manual claim released.
+  - R2.4 A loses ownership, B acquires new claim, A delayed result returns: A rejected, B claim/lease unchanged, A inserts no evidence/events, B finalizes once.
+  - R2.5 same stable worker ID reused across invocations: old invocation token remains fenced; new claim generation token required; B succeeds once.
+  - R2.6 ownership change injected between validation and check INSERT / final transition UPDATE: both conditional writes reject with zero mutation/events.
+  - R2.7 stale recovery snapshot races heartbeat renewal: recovery sees snapshot but atomic lease condition rejects interruption; live claim remains.
+  - R2.8 ownership lost before candidate-integrity/file-scope blocking result: stale verifier cannot block new owner or clear its claim; both modes tested.
+  - R2.9 success, failed check, thrown setup/profile error, and external cancellation: timers/listeners cleaned, only owned claims released, no writes/events after return, cancelled command does not complete.
+  - R2.10 normal worker-driven verification: claim/verification identity forwarded, review_ready, one check result and one final event, no duplicate finalization.
+- **MySQL 8 evidence (`tests/integration/mysql.test.js`, `npm run test:mysql`):**
+  - R2.11 concurrent ownership acquisition on real MySQL yields exactly one winner; stale token evidence INSERT affects zero rows; stale finalization (passing and blocking) rejected; heap/connection remains usable after fenced attempts; schema reinitialization verified. Result: **6 tests, 6 pass, 0 fail**.
+- **Timer/ownership limits:** renewal intervals are bounded (2ms minimum lease for tests, interval < lease, capped 30s interval); manual renewal timer is process-local (a process crash leaves the lease to expire and be recovered; no background renewal across processes). Worker-driven verification relies on the worker heartbeats with `manageLease=false` to avoid double renewers. Cancellation kills child process via existing CLI runner; commands that ignore SIGTERM are SIGKILLed after grace period, and fencing ensures late results cannot be accepted.
+
+### Corrective validation summary
+
+- Focused commands run while implementing:
+  - `npm test -- tests/mergeSafetyPolicy.test.js tests/safety.test.js` → pass (including R1.1–R1.7).
+  - `npm test -- tests/verificationLeaseFencing.test.js` → 11 tests, 11 pass.
+  - `npm test -- tests/agentVerificationGate.test.js tests/agentRunLifecycle.test.js` → pass/skip only pre-existing macOS sandbox boundary test skipped on Windows.
+- Final aggregate (run after fixes): **`npm run test:all` passed**; backend **223 tests, 222 pass, 0 fail, 1 skipped** (pre-existing macOS `sandbox-exec` boundary test on Windows); frontend type-check passed; component tests **5 files / 16 tests pass**; production build passed; Chromium E2E **10 passed**.
+- `npm run test:mysql`: **6 tests, 6 pass, 0 fail** on disposable MySQL 8; `git diff --check` clean.
+- No live external mutations, real provider calls, Telegram sends, or production credentials were used. Remote GitHub Actions was not executed; M5 remains unauthorized/blocked.
+
 ## Known boundaries and deferred work
 
 - **M4 CI remote status:** workflow is committed locally but not executed on GitHub (no push/PR). Local equivalents (backend, frontend, browser, MySQL integration, container packaging, Compose smoke) passed.
-- **M5 deferred/blocked:** no live authorized synthetic GitHub repository, pinned real runner CLI/provider configuration, or reviewed worker isolation environment was provided. No real runner, external issue/PR, Telegram, or production mutation was attempted; live workflow and redacted run evidence remain unproven.
+- **M5 blocked:** R1/R2 and local M4 readiness gates are satisfied, but no live authorized synthetic GitHub repository, pinned real runner CLI/provider configuration, or reviewed worker isolation environment was provided. No real runner, external issue/PR, Telegram, or production mutation was attempted; live workflow and redacted run evidence remain unproven.
 - **M6 partially complete:** deterministic evaluation task matrix, trust-boundary/data-flow documentation, fixture-OpenAPI limits, and operator recovery guidance are complete; live real-model quality trials depend on M5 and were not run. No comparative model claims are made.
 - **M7 partially complete:** README entry point/architecture/evidence table, synthetic demo walkthrough, and safety/migration case study are complete. Authentic applicant personal examples, education/employment claims, and live evidence remain for the applicant and depend on genuine records/M5.
 - **Fixture-based OpenAPI checks** validate supplied response samples, not every runtime behavior; checks run in a disposable checkout but test/fixture files modified by a candidate remain part of the verified artifact.
 - **Some legacy test modules leave timers/handles open**; `--test-force-exit` is retained and resource-clean natural shutdown is not proven. On Windows test files run serially to avoid the Node 24/libuv parallel teardown assertion.
-- **`git status` also contains the untracked `GOA_READINESS_PLAN.md`** supplied as the implementation specification; it was not deleted or modified.
+- **`GOA_READINESS_PLAN.md`** is included in the repository handoff alongside the implementation and evidence (no longer omitted as an untracked file).
 
 ## Checkpoint table
 
 | Milestone | State | Evidence | Blocker/next action |
 | --- | --- | --- | --- |
 | M0 baseline | Complete | Environment recorded; baseline 194 tests/167 pass/26 fail/1 skip; focused baseline 40/36/4 | None |
-| M1 safety | Complete | S1–S5 fixes + regression tests; final backend 207/206/0/1 skip | None for stabilization |
-| M2 tests | Complete | Portable launcher, test-mode fetch guard, Windows fixture fixes, Chromium Playwright config, full `test:all` pass | `--test-force-exit` limitation documented |
-| M3 stabilization | Complete | Docs updated (`.env.example`, README, cutover, runner-setup); this evidence file; `git diff --check` clean | Stop per plan; do not claim deployment readiness |
-| M4 CI/persistence/deployment | Complete locally (remote CI run unverified) | CI workflow added; MySQL 8 integration 5/5 pass; multi-stage Docker build; standalone + Compose MySQL smoke passed; deployment docs | Push/PR run of GitHub Actions unverified (not performed) |
-| M5 live workflow | Deferred/blocked | None; tests are fake-CLI/HTTP-intercepted plus local MySQL integration only | Requires explicitly authorized synthetic GitHub repo, runner/provider credentials, and reviewed isolation environment |
+| M1 safety | Implemented; R1/R2 corrective gate passed | Section 13 fixes + R1.1–R1.7 and R2.1–R2.11 regressions pass; no unresolved branch-isolation/verifier-ownership defect | None |
+| M2 tests | Verified passing after corrective tests | Backend 223 tests/222 pass/1 macOS-only skip; frontend 16 pass; browser 10 pass; type-check/build pass; `git diff --check` clean | `--test-force-exit` limitation documented |
+| M3 stabilization | Complete with corrective evidence | Implementation `78f9925` + R1/R2 corrective commit; docs/evidence updated; aggregate passed | Keep evidence current |
+| M4 CI/persistence/deployment | Implemented locally; remote CI unverified | MySQL 8 integration 6/6 pass; packaging/Compose smoke passed locally; CI workflow present | Remote workflow execution not independently observed |
+| M5 live workflow | Blocked | R1/R2 acceptance and local M4 readiness satisfied; no authorized live workflow observed | Explicit authorization/scope for synthetic repo, runner/provider, and isolation environment required |
 | M6 evaluation/operations | Partially complete | Deterministic evaluation matrix, trust-boundary doc, operator recovery, OpenAPI/fixture limits documented | Live real-model quality trials require M5 authorised environment |
 | M7 portfolio | Partially complete | README entry point/behaviour table, demo walkthrough, case study, evidence links | Applicant's genuine personal/application examples and live M5 evidence still required |

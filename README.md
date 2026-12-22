@@ -1,6 +1,12 @@
-# Jules Supervisor
+# Agent Supervisor
 
-Jules Supervisor is a Node.js orchestration dashboard for supervising Google Jules coding sessions. It coordinates task execution, handles task dependencies, monitors session state, routes Jules questions to AI models or a human developer, and keeps pull-request automation inside a safer phase-branch workflow.
+*Formerly Jules Supervisor.*
+
+Agent Supervisor is evolving from a Google Jules orchestration dashboard into a self-hosted developer tool for taking a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human PR review. The existing Jules workflow and dashboard remain in place until the new flow is verified.
+
+Agent Supervisor foundation docs: [`docs/agent-supervisor/`](./docs/agent-supervisor/).
+
+The original Jules Supervisor is a Node.js orchestration dashboard for supervising Google Jules coding sessions. It coordinates task execution, handles task dependencies, monitors session state, routes Jules questions to AI models or a human developer, and keeps pull-request automation inside a safer phase-branch workflow.
 
 The project is a portfolio-grade automation system for exploring how AI coding agents can be supervised with explicit boundaries instead of being left to run unattended.
 

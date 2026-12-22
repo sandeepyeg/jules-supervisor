@@ -70,3 +70,91 @@ CREATE INDEX idx_phases_epic_id ON phases(epic_id);
 CREATE INDEX idx_tasks_phase_id ON tasks(phase_id);
 CREATE INDEX idx_tasks_status ON tasks(status);
 CREATE INDEX idx_tasks_session ON tasks(jules_session_id);
+
+CREATE TABLE IF NOT EXISTS repository_runner_configs (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  enabled_runners JSON NOT NULL,
+  default_runner VARCHAR(64) NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  task_ref VARCHAR(255) NOT NULL,
+  repository_id VARCHAR(191) NOT NULL,
+  attempt INT NOT NULL DEFAULT 1,
+  parent_run_id BIGINT,
+  runner_id VARCHAR(64) NOT NULL,
+  runner_version VARCHAR(128),
+  runner_selection_source VARCHAR(32) NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'created',
+  task_contract JSON NOT NULL,
+  base_commit VARCHAR(64) NOT NULL,
+  result_commit VARCHAR(64),
+  patch_digest VARCHAR(128),
+  patch_text TEXT,
+  changed_files JSON,
+  cost_usd DECIMAL(12,6),
+  follow_up_context JSON,
+  terminal_reason VARCHAR(255),
+  outcome_summary TEXT,
+  question TEXT,
+  launch_key VARCHAR(255),
+  claimed_by VARCHAR(255),
+  heartbeat_at TIMESTAMP NULL,
+  lease_expires_at TIMESTAMP NULL,
+  cancel_requested_at TIMESTAMP NULL,
+  reconciled_by VARCHAR(255),
+  reconciled_at TIMESTAMP NULL,
+  reconciliation_note TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  queued_at TIMESTAMP NULL,
+  started_at TIMESTAMP NULL,
+  verifying_at TIMESTAMP NULL,
+  completed_at TIMESTAMP NULL,
+  UNIQUE (repository_id, task_ref, attempt),
+  UNIQUE (launch_key)
+);
+
+CREATE INDEX idx_agent_runs_repo_status ON agent_runs(repository_id, status);
+
+CREATE TABLE IF NOT EXISTS agent_run_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  seq INT NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  payload JSON,
+  dedupe_key VARCHAR(255),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (run_id, seq),
+  UNIQUE (run_id, dedupe_key),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS agent_review_approvals (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  actor VARCHAR(255) NOT NULL,
+  candidate_revision VARCHAR(64),
+  candidate_patch_digest VARCHAR(128),
+  approved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  invalidated_at TIMESTAMP NULL,
+  invalidation_reason VARCHAR(255),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS agent_check_results (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  check_key VARCHAR(191) NOT NULL,
+  required TINYINT(1) DEFAULT 1,
+  status VARCHAR(32) NOT NULL,
+  exit_code INT,
+  log_excerpt TEXT,
+  duration_ms INT,
+  candidate_revision VARCHAR(64),
+  candidate_patch_digest VARCHAR(128),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);

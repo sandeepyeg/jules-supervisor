@@ -1,0 +1,405 @@
+import { pool } from '../db/connection.js';
+import { RunConflictError } from './runStates.js';
+
+const RUN_UPDATE_COLUMNS = new Set([
+  'status',
+  'runner_id',
+  'runner_version',
+  'runner_selection_source',
+  'claimed_by',
+  'heartbeat_at',
+  'lease_expires_at',
+  'started_at',
+  'verifying_at',
+  'completed_at',
+  'updated_at',
+  'terminal_reason',
+  'outcome_summary',
+  'question',
+  'result_commit',
+  'patch_digest',
+  'patch_text',
+  'changed_files',
+  'cost_usd',
+  'follow_up_context',
+  'queued_at',
+  'cancel_requested_at',
+  'reconciled_by',
+  'reconciled_at',
+  'reconciliation_note',
+  'parent_run_id'
+]);
+
+function parseMaybeJson(value) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'object') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+function normalizeRunRow(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    task_contract: parseMaybeJson(row.task_contract),
+    changed_files: parseMaybeJson(row.changed_files),
+    follow_up_context: parseMaybeJson(row.follow_up_context)
+  };
+}
+
+function normalizeEventRow(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    payload: parseMaybeJson(row.payload)
+  };
+}
+
+function normalizeConfigRow(row) {
+  if (!row) return null;
+  return {
+    repository_id: row.repository_id,
+    enabled_runners: parseMaybeJson(row.enabled_runners) || [],
+    default_runner: row.default_runner,
+    updated_at: row.updated_at
+  };
+}
+
+function isDuplicateKeyError(error) {
+  return error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
+}
+
+export async function createRunRecord({
+  taskRef,
+  repositoryId,
+  attempt = 1,
+  parentRunId = null,
+  runnerId,
+  runnerVersion = null,
+  runnerSelectionSource,
+  taskContract,
+  baseCommit,
+  launchKey = null,
+  followUpContext = null
+}) {
+  const now = new Date();
+  try {
+    const [result] = await pool.query(
+      `INSERT INTO agent_runs (
+        task_ref, repository_id, attempt, parent_run_id, runner_id, runner_version,
+        runner_selection_source, status, task_contract, base_commit, launch_key,
+        follow_up_context, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        taskRef,
+        repositoryId,
+        attempt,
+        parentRunId,
+        runnerId,
+        runnerVersion,
+        runnerSelectionSource,
+        'created',
+        JSON.stringify(taskContract),
+        baseCommit,
+        launchKey,
+        followUpContext ? JSON.stringify(followUpContext) : null,
+        now,
+        now
+      ]
+    );
+    return getRunById(result.insertId);
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      throw new RunConflictError(
+        'A run already exists for this task attempt (duplicate launch rejected)',
+        'DUPLICATE_RUN_LAUNCH',
+        409
+      );
+    }
+    throw error;
+  }
+}
+
+export async function getRunById(runId) {
+  const [rows] = await pool.query('SELECT * FROM agent_runs WHERE id = ?', [runId]);
+  return normalizeRunRow(rows[0] || null);
+}
+
+export async function getRunByTaskAttempt(repositoryId, taskRef, attempt) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_runs WHERE repository_id = ? AND task_ref = ? AND attempt = ? LIMIT 1',
+    [repositoryId, taskRef, attempt]
+  );
+  return normalizeRunRow(rows[0] || null);
+}
+
+export async function getLatestRunForTask(repositoryId, taskRef) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_runs WHERE repository_id = ? AND task_ref = ? ORDER BY attempt DESC LIMIT 1',
+    [repositoryId, taskRef]
+  );
+  return normalizeRunRow(rows[0] || null);
+}
+
+export async function listRunsByRepository(repositoryId, { limit = 50, offset = 0, status = null } = {}) {
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 50, 200));
+  const safeOffset = Math.max(0, Number(offset) || 0);
+  if (status) {
+    const [rows] = await pool.query(
+      'SELECT * FROM agent_runs WHERE repository_id = ? AND status = ? ORDER BY id DESC LIMIT ? OFFSET ?',
+      [repositoryId, status, safeLimit, safeOffset]
+    );
+    return rows.map(normalizeRunRow);
+  }
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_runs WHERE repository_id = ? ORDER BY id DESC LIMIT ? OFFSET ?',
+    [repositoryId, safeLimit, safeOffset]
+  );
+  return rows.map(normalizeRunRow);
+}
+
+export async function countRunsByRepository(repositoryId, status = null) {
+  if (status) {
+    const [rows] = await pool.query(
+      'SELECT COUNT(*) as count FROM agent_runs WHERE repository_id = ? AND status = ?',
+      [repositoryId, status]
+    );
+    return parseInt(rows[0]?.count || 0, 10);
+  }
+  const [rows] = await pool.query(
+    'SELECT COUNT(*) as count FROM agent_runs WHERE repository_id = ?',
+    [repositoryId]
+  );
+  return parseInt(rows[0]?.count || 0, 10);
+}
+
+export async function updateRunConditional(runId, { expectedStatus = null, expectedClaimedBy = null, fields }) {
+  const entries = Object.entries(fields).filter(([column]) => {
+    if (!RUN_UPDATE_COLUMNS.has(column)) {
+      throw new Error(`Unsupported agent_runs update column: ${column}`);
+    }
+    return true;
+  });
+  if (entries.length === 0) return { affectedRows: 0 };
+
+  const sets = entries.map(([column]) => `${column} = ?`);
+  const values = entries.map(([, value]) => value);
+  let sql = `UPDATE agent_runs SET ${sets.join(', ')} WHERE id = ?`;
+  values.push(runId);
+  if (expectedStatus) {
+    sql += ' AND status = ?';
+    values.push(expectedStatus);
+  }
+  if (expectedClaimedBy) {
+    sql += ' AND claimed_by = ?';
+    values.push(expectedClaimedBy);
+  }
+  const [result] = await pool.query(sql, values);
+  return { affectedRows: result?.affectedRows ?? 0 };
+}
+
+export async function advanceRunStatus(runId, fromStatus, toStatus, extraFields = {}) {
+  const now = new Date();
+  const { affectedRows } = await updateRunConditional(runId, {
+    expectedStatus: fromStatus,
+    fields: { ...extraFields, status: toStatus, updated_at: now }
+  });
+  return affectedRows === 1;
+}
+
+export function normalizeRunForTest(row) {
+  return normalizeRunRow(row);
+}
+
+export async function getRunEventByDedupe(runId, dedupeKey) {
+  if (!dedupeKey) return null;
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_run_events WHERE run_id = ? AND dedupe_key = ? LIMIT 1',
+    [runId, dedupeKey]
+  );
+  return normalizeEventRow(rows[0] || null);
+}
+
+export async function appendRunEvent(runId, { eventType, payload = null, dedupeKey = null, seq = null }) {
+  if (dedupeKey) {
+    const [existingRows] = await pool.query(
+      'SELECT * FROM agent_run_events WHERE run_id = ? AND dedupe_key = ? LIMIT 1',
+      [runId, dedupeKey]
+    );
+    if (existingRows.length > 0) {
+      return { inserted: false, event: normalizeEventRow(existingRows[0]) };
+    }
+  }
+
+  let nextSeq = seq;
+  if (!nextSeq) {
+    const [maxRows] = await pool.query(
+      'SELECT MAX(seq) as maxSeq FROM agent_run_events WHERE run_id = ?',
+      [runId]
+    );
+    nextSeq = (Number(maxRows[0]?.maxSeq) || 0) + 1;
+  }
+
+  try {
+    const [result] = await pool.query(
+      'INSERT INTO agent_run_events (run_id, seq, event_type, payload, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [runId, nextSeq, eventType, payload === null ? null : JSON.stringify(payload), dedupeKey, new Date()]
+    );
+    const [rows] = await pool.query('SELECT * FROM agent_run_events WHERE id = ?', [result.insertId]);
+    return { inserted: true, event: normalizeEventRow(rows[0] || null) };
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      if (dedupeKey) {
+        const [existingRows] = await pool.query(
+          'SELECT * FROM agent_run_events WHERE run_id = ? AND dedupe_key = ? LIMIT 1',
+          [runId, dedupeKey]
+        );
+        if (existingRows.length > 0) {
+          return { inserted: false, event: normalizeEventRow(existingRows[0]) };
+        }
+      }
+      throw new RunConflictError('Run event already recorded', 'DUPLICATE_RUN_EVENT', 409);
+    }
+    throw error;
+  }
+}
+
+export async function getRunEvents(runId, { limit = 100, offset = 0 } = {}) {
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 100, 500));
+  const safeOffset = Math.max(0, Number(offset) || 0);
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_run_events WHERE run_id = ? ORDER BY seq ASC LIMIT ? OFFSET ?',
+    [runId, safeLimit, safeOffset]
+  );
+  return rows.map(normalizeEventRow);
+}
+
+export async function countRunEvents(runId) {
+  const [rows] = await pool.query(
+    'SELECT COUNT(*) as count FROM agent_run_events WHERE run_id = ?',
+    [runId]
+  );
+  return parseInt(rows[0]?.count || 0, 10);
+}
+
+export async function insertCheckResult({
+  runId,
+  checkKey,
+  required = true,
+  status,
+  exitCode = null,
+  logExcerpt = null,
+  durationMs = null,
+  candidateRevision = null,
+  candidatePatchDigest = null
+}) {
+  const [result] = await pool.query(
+    `INSERT INTO agent_check_results (
+      run_id, check_key, required, status, exit_code, log_excerpt, duration_ms,
+      candidate_revision, candidate_patch_digest, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      runId,
+      checkKey,
+      required ? 1 : 0,
+      status,
+      exitCode,
+      logExcerpt,
+      durationMs,
+      candidateRevision,
+      candidatePatchDigest,
+      new Date()
+    ]
+  );
+  const [rows] = await pool.query('SELECT * FROM agent_check_results WHERE id = ?', [result.insertId]);
+  return rows[0] || null;
+}
+
+export async function getCheckResults(runId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_check_results WHERE run_id = ? ORDER BY id ASC',
+    [runId]
+  );
+  return rows;
+}
+
+export async function getRunnerConfigRecord(repositoryId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM repository_runner_configs WHERE repository_id = ?',
+    [repositoryId]
+  );
+  return normalizeConfigRow(rows[0] || null);
+}
+
+export async function saveRunnerConfigRecord(repositoryId, { enabledRunners, defaultRunner }) {
+  const now = new Date();
+  const serialized = JSON.stringify(enabledRunners);
+  const existing = await getRunnerConfigRecord(repositoryId);
+  if (existing) {
+    await pool.query(
+      'UPDATE repository_runner_configs SET enabled_runners = ?, default_runner = ?, updated_at = ? WHERE repository_id = ?',
+      [serialized, defaultRunner, now, repositoryId]
+    );
+  } else {
+    await pool.query(
+      'INSERT INTO repository_runner_configs (repository_id, enabled_runners, default_runner, updated_at) VALUES (?, ?, ?, ?)',
+      [repositoryId, serialized, defaultRunner, now]
+    );
+  }
+  return getRunnerConfigRecord(repositoryId);
+}
+
+export async function createReviewApproval({
+  runId,
+  actor,
+  candidateRevision = null,
+  candidatePatchDigest = null
+}) {
+  const [result] = await pool.query(
+    'INSERT INTO agent_review_approvals (run_id, actor, candidate_revision, candidate_patch_digest, approved_at) VALUES (?, ?, ?, ?, ?)',
+    [runId, actor, candidateRevision, candidatePatchDigest, new Date()]
+  );
+  const [rows] = await pool.query('SELECT * FROM agent_review_approvals WHERE id = ?', [result.insertId]);
+  return rows[0] || null;
+}
+
+export async function getActiveReviewApproval(runId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_review_approvals WHERE run_id = ? AND invalidated_at IS NULL ORDER BY id DESC LIMIT 1',
+    [runId]
+  );
+  return rows[0] || null;
+}
+
+export async function listReviewApprovals(runId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_review_approvals WHERE run_id = ? ORDER BY id ASC',
+    [runId]
+  );
+  return rows;
+}
+
+export async function invalidateReviewApprovals(runId, reason) {
+  const [result] = await pool.query(
+    'UPDATE agent_review_approvals SET invalidated_at = ?, invalidation_reason = ? WHERE run_id = ? AND invalidated_at IS NULL',
+    [new Date(), reason, runId]
+  );
+  return result?.affectedRows ?? 0;
+}
+
+export async function listActiveWorkerRuns() {
+  const [rows] = await pool.query(
+    "SELECT * FROM agent_runs WHERE status IN ('running', 'verifying')"
+  );
+  return rows.map(normalizeRunRow);
+}
+
+export async function findNextQueuedRun() {
+  const [rows] = await pool.query(
+    "SELECT * FROM agent_runs WHERE status = 'queued' ORDER BY id ASC LIMIT 1"
+  );
+  return normalizeRunRow(rows[0] || null);
+}

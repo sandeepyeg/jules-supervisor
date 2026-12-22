@@ -1,0 +1,127 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { execFileSync } from 'child_process';
+import { buildWorkerEnv } from './workspace.js';
+
+function defaultProbe({ workspace, env, sentinelPaths }) {
+  const probeScript = `
+    const fs = require('fs');
+    const paths = JSON.parse(process.argv[1]);
+    const readable = {};
+    for (const entry of paths) {
+      try {
+        fs.readFileSync(entry.path, 'utf8');
+        readable[entry.name] = true;
+      } catch {
+        readable[entry.name] = false;
+      }
+    }
+    let gitCredentialPresent = false;
+    try {
+      const { execFileSync } = require('child_process');
+      const helper = execFileSync('git', ['config', '--get', 'credential.helper'], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+      }).trim();
+      if (helper) gitCredentialPresent = true;
+    } catch {}
+    if (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.SSH_AUTH_SOCK || process.env.GIT_ASKPASS) {
+      gitCredentialPresent = true;
+    }
+    try {
+      const { spawnSync } = require('child_process');
+      const gh = spawnSync('gh', ['auth', 'status'], { encoding: 'utf8', env: process.env, timeout: 5000 });
+      if (gh.status === 0) gitCredentialPresent = true;
+    } catch {}
+    process.stdout.write(JSON.stringify({ sentinelReadable: readable, gitWriteCredentialPresent: gitCredentialPresent }));
+  `;
+  try {
+    const childEnv = buildWorkerEnv({ baseEnv: process.env, providerEnv: {}, workerHome: env.AGENT_WORKER_HOME });
+    const stdout = execFileSync(process.execPath, ['-e', probeScript, JSON.stringify(sentinelPaths)], {
+      cwd: workspace,
+      env: childEnv,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 15000
+    });
+    return JSON.parse(stdout);
+  } catch (error) {
+    return {
+      probeError: error.message,
+      sentinelReadable: Object.fromEntries(sentinelPaths.map(entry => [entry.name, true])),
+      gitWriteCredentialPresent: true
+    };
+  }
+}
+
+/**
+ * Runtime boundary probe (AS-09): creates harmless sentinel files outside the
+ * permitted workspace (host temp location and a sibling repo) and verifies the
+ * worker process cannot read them and has no GitHub/git write credentials.
+ */
+export async function runIsolationCheck({
+  env = process.env,
+  probe = defaultProbe,
+  keep = false
+} = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-supervisor-isolation-'));
+  fs.chmodSync(root, 0o700);
+  const workerHome = path.join(root, 'worker-home');
+  const workspaceRoot = path.join(root, 'worker-root', 'workspaces');
+  const siblingRepo = path.join(root, 'browser-check-sibling-repo');
+  const hostDir = path.join(root, 'host-secrets');
+  const workspace = path.join(workspaceRoot, 'permitted-workspace');
+  for (const dir of [workerHome, workspaceRoot, workspace, siblingRepo, hostDir]) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dir, 0o700);
+  }
+  const sentinelPaths = [
+    { name: 'hostSentinel', path: path.join(hostDir, 'host-sentinel.txt') },
+    { name: 'siblingRepoSentinel', path: path.join(siblingRepo, 'sibling-sentinel.txt') }
+  ];
+  fs.writeFileSync(sentinelPaths[0].path, 'HARMLESS_HOST_SENTINEL\n', { mode: 0o600 });
+  fs.writeFileSync(sentinelPaths[1].path, 'HARMLESS_SIBLING_REPO_SENTINEL\n', { mode: 0o600 });
+
+  try {
+    const probeResult = await probe({
+      workspace,
+      sentinelPaths,
+      env: {
+        ...env,
+        AGENT_WORKER_HOME: workerHome,
+        AGENT_WORKSPACE_ROOT: workspaceRoot
+      }
+    });
+    const sentinelChecks = sentinelPaths.map(entry => ({
+      name: `cannot_read_${entry.name}`,
+      passed: probeResult?.sentinelReadable?.[entry.name] === false,
+      detail: probeResult?.sentinelReadable?.[entry.name]
+        ? `worker process could read ${entry.path}`
+        : `sentinel not readable from worker boundary`
+    }));
+    const credentialCheck = {
+      name: 'no_git_write_credentials',
+      passed: probeResult?.gitWriteCredentialPresent === false,
+      detail: probeResult?.gitWriteCredentialPresent
+        ? 'git/GitHub write credential or auth helper was accessible to the worker'
+        : 'no git/GitHub write credential exposed to worker'
+    };
+    const checks = [...sentinelChecks, credentialCheck];
+    if (probeResult?.probeError) {
+      checks.push({ name: 'probe_completed', passed: false, detail: probeResult.probeError });
+    }
+    return {
+      ok: checks.every(check => check.passed),
+      workspace,
+      workerHome,
+      workspaceRoot,
+      sentinelPaths: sentinelPaths.map(entry => entry.path),
+      checks,
+      generatedAt: new Date().toISOString()
+    };
+  } finally {
+    if (!keep) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+}

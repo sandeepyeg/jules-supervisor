@@ -404,15 +404,20 @@ export async function startRunFromItem(itemId, {
   const task = assertTaskContract(taskInput);
 
   let attempt = 1;
+  let parentRunId = null;
   if (item.current_run_id) {
     const previous = await getRunById(item.current_run_id);
-    if (previous) attempt = Number(previous.attempt) + 1;
+    if (previous) {
+      attempt = Number(previous.attempt) + 1;
+      parentRunId = previous.id;
+    }
   }
 
   const run = await launchRun({
     task,
     runnerSelection,
-    attempt
+    attempt,
+    parentRunId
   });
   const updated = await updatePlanningItem(item.id, {
     status: 'in_progress',

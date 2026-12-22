@@ -260,7 +260,7 @@ The tests cover:
 Test boundaries and limitations:
 - Automated tests do not execute real agent CLIs or call real GitHub/AI/Jules/Telegram services.
 - The browser tests use intercepted API responses and the public synthetic replay; they are not live end-to-end proof.
-- On Windows, backend test files run serially to avoid a Node 24 libuv teardown assertion; the macOS `sandbox-exec` boundary test is skipped because that OS sandbox is unavailable. Live worker verification remains documented for macOS or an isolated Linux/container boundary, not Windows.
+- On Windows, backend test files run serially to avoid a Node 24 libuv teardown assertion; the macOS `sandbox-exec` boundary test is skipped because that OS sandbox is unavailable. Linux worker verification uses the built-in Docker `linux-container` boundary (`npm run test:linux-sandbox` on Linux+Docker with a local Node/npm image); Windows is not a supported live worker boundary.
 - See [`docs/agent-supervisor/stabilization-results.md`](./docs/agent-supervisor/stabilization-results.md) for the recorded commands, results, and limits.
 
 ## Public Release Notes

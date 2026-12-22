@@ -319,10 +319,10 @@ Use this checkpoint table in the results file:
 | --- | --- | --- | --- |
 | M0 baseline | Recorded by implementing agent | See stabilization results | Preserve historical baseline |
 | M1 safety | Corrective R1/R2 gate passed | Section 13 fixes + R1.1–R1.7 and R2.1–R2.11 regressions pass; no unresolved branch-isolation or verifier-ownership defect remains | None for M5 safety gate |
-| M2 tests | Verified passing with corrective tests | Backend 223 tests/222 pass/1 platform skip; frontend 16 pass; browser 10 pass; type-check/build pass; MySQL 6 pass; `git diff --check` clean | — |
+| M2 tests | Verified passing with corrective and M5 setup/Linux boundary tests | Backend 230 tests/229 pass/1 platform skip; frontend 16 pass; browser 10 pass; type-check/build pass; MySQL 6 pass; Linux container boundary integration 7 pass on Ubuntu host; `git diff --check` clean | — |
 | M3 stabilization | Complete including corrective evidence | Implementation `78f9925` + corrective R1/R2 commit; `docs/agent-supervisor/stabilization-results.md` updated | — |
 | M4 CI/persistence/deployment | Implemented locally; remote CI unverified | Independently rerun MySQL: 6 pass; packaging results recorded by implementing agent | Remote workflow execution not independently observed |
-| M5 live workflow | Blocked by authorization, not by R1/R2 code | R1/R2 acceptance, local M4 readiness, aggregate and MySQL suites pass; no authorized live workflow observed | Explicit synthetic repository, runner/provider credentials, and isolation scope required |
+| M5 live workflow | Blocked by authorization, not by R1/R2 code; setup fixes and Linux container boundary validated on Ubuntu Docker host | R1/R2 acceptance, local M4 readiness, aggregate/MySQL suites, setup fixture tests and Linux container boundary integration tests pass; no authorized live workflow observed | Explicit synthetic repository, pinned runner CLI/provider config with pinned local worker image, live server/MySQL, and write-call authorization required |
 | M6 evaluation/operations | Documentation partially implemented | Trust-boundary and evaluation-plan docs updated for ownership/leases | Requires M5 for real-model trials |
 | M7 portfolio | Documentation partially implemented | Case study and synthetic demo walkthrough updated | Live evidence and genuine applicant examples remain |
 

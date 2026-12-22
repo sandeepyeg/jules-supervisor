@@ -3,6 +3,15 @@ import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { setRunnerReadiness } from './runnerRegistry.js';
+import { buildWorkerEnv } from './workspace.js';
+import {
+  LINUX_CONTAINER_BACKEND,
+  buildLinuxContainerSandboxSpec,
+  getLinuxContainerConfig,
+  getSandboxBackend,
+  isSandboxEnabled,
+  withDockerClientEnv
+} from './sandbox.js';
 
 /**
  * Shared operator preflight for self-hosted runners (AS-09).
@@ -206,14 +215,136 @@ function checkRunnerProvider(runnerId, env, issues) {
   }
 }
 
+function inspectSandboxIsolation({ env, commandRunner, platform, issues }) {
+  const enabled = isSandboxEnabled(env);
+  if (!enabled) {
+    return { enabled: false, backend: 'none', runtimeVerified: true };
+  }
+  const backend = getSandboxBackend(env);
+  const details = { enabled: true, backend, runtimeVerified: false };
+  if (backend === 'sandbox-exec') {
+    if (platform !== 'darwin') {
+      issues.push('AGENT_SANDBOX_BACKEND=sandbox-exec requires a macOS worker host');
+    }
+    if (!fs.existsSync('/usr/bin/sandbox-exec')) {
+      issues.push('AGENT_SANDBOX_ENABLED=true with sandbox-exec backend but /usr/bin/sandbox-exec is not available');
+    }
+    details.runtimeVerified = platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec');
+    return details;
+  }
+  if (backend !== LINUX_CONTAINER_BACKEND) {
+    issues.push(`Unsupported AGENT_SANDBOX_BACKEND: ${backend}`);
+    return details;
+  }
+
+  let config = null;
+  try {
+    config = getLinuxContainerConfig(env);
+    details.image = config.image;
+    details.dockerBin = config.dockerBin;
+    details.runnerNetwork = config.runnerNetwork;
+  } catch (error) {
+    issues.push(error.message);
+    return details;
+  }
+  if (platform !== 'linux') {
+    issues.push('AGENT_SANDBOX_BACKEND=linux-container requires a Linux worker host');
+    return { ...details, config };
+  }
+
+  const version = commandRunner(config.dockerBin, ['version', '--format', '{{.Server.Os}}'], {
+    env,
+    timeoutMs: 10000
+  });
+  if (!version.ok) {
+    issues.push(`Docker runtime is unavailable for linux-container sandbox: ${String(version.stderr || version.stdout || 'docker version failed').trim().slice(0, 200)}`);
+    return { ...details, config };
+  }
+  const daemonOs = String(version.stdout || '').trim().toLowerCase();
+  if (daemonOs !== 'linux') {
+    issues.push(`Docker daemon must report OS linux for linux-container sandbox (got ${daemonOs || 'unknown'})`);
+    return { ...details, config };
+  }
+
+  const imageInspect = commandRunner(config.dockerBin, ['image', 'inspect', '--format', '{{.Id}}', config.image], {
+    env,
+    timeoutMs: 10000
+  });
+  const imageId = String(imageInspect.stdout || '').trim();
+  if (!imageInspect.ok || !imageId) {
+    issues.push(`AGENT_SANDBOX_CONTAINER_IMAGE is not available locally for linux-container sandbox: ${config.image} (runtime pulls are disabled)`);
+    return { ...details, config };
+  }
+  details.imageId = imageId;
+  details.runtimeVerified = true;
+  return { ...details, config };
+}
+
+function probeRunnerVersionInContainer({
+  binary,
+  env,
+  commandRunner,
+  platform,
+  config,
+  sandboxUid,
+  sandboxGid
+}) {
+  if (platform !== 'linux') {
+    return { ok: false, code: null, stdout: '', stderr: 'linux-container sandbox requires a Linux worker host' };
+  }
+  if (!config) {
+    return { ok: false, code: null, stdout: '', stderr: 'linux-container sandbox configuration is invalid' };
+  }
+  const probeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-supervisor-preflight-'));
+  fs.chmodSync(probeRoot, 0o700);
+  try {
+    // Cast a narrow probe: version checks run under the same container
+    // boundary (read-only root, no network, only this empty probe checkout
+    // mounted read-write) without provider credentials.
+    const probeEnv = buildWorkerEnv({ baseEnv: env, providerEnv: {}, workerHome: probeRoot });
+    const extraReadPaths = String(env.AGENT_SANDBOX_READ_PATHS || '')
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean);
+    const uid = Number.isInteger(sandboxUid)
+      ? sandboxUid
+      : (typeof process.getuid === 'function' ? process.getuid() : 1000);
+    const gid = Number.isInteger(sandboxGid)
+      ? sandboxGid
+      : (typeof process.getgid === 'function' ? process.getgid() : 1000);
+    const spec = buildLinuxContainerSandboxSpec({
+      command: binary,
+      args: ['--version'],
+      cwd: probeRoot,
+      env,
+      commandEnv: probeEnv,
+      workerRoot: probeRoot,
+      extraReadPaths,
+      verification: true,
+      uid,
+      gid
+    });
+    const spawnEnv = withDockerClientEnv(probeEnv, env);
+    return commandRunner(spec.command, spec.args, { env: spawnEnv, timeoutMs: 10000 });
+  } catch (error) {
+    return { ok: false, code: null, stdout: '', stderr: error.message };
+  } finally {
+    try { fs.rmSync(probeRoot, { recursive: true, force: true }); } catch { /* ignore cleanup error */ }
+  }
+}
+
 export function runOperatorPreflight({
   env = process.env,
   commandRunner = defaultCommandRunner,
-  runners = Object.keys(RUNNER_SPECS)
+  runners = Object.keys(RUNNER_SPECS),
+  platform = process.platform,
+  sandboxUid = undefined,
+  sandboxGid = undefined
 } = {}) {
   const globalIssues = [];
   const workerHome = checkWorkerHome(env, 'shared', globalIssues);
   const workspaceRoot = checkWorkspaceRoot(env, globalIssues);
+  const sandboxDetails = inspectSandboxIsolation({ env, commandRunner, platform, issues: globalIssues });
   const results = {};
 
   for (const runnerId of runners) {
@@ -224,10 +355,26 @@ export function runOperatorPreflight({
       issues.push(`${spec.versionEnv} must pin a tested CLI version`);
     }
     const binary = env[`${spec.versionEnv.replace(/_VERSION$/, '')}_BIN`] || spec.binary;
-    const versionResult = commandRunner(binary, ['--version'], { env, timeoutMs: 10000 });
+    let versionResult;
+    if (sandboxDetails.enabled && sandboxDetails.backend === LINUX_CONTAINER_BACKEND) {
+      versionResult = sandboxDetails.runtimeVerified
+        ? probeRunnerVersionInContainer({
+            binary,
+            env,
+            commandRunner,
+            platform,
+            config: sandboxDetails.config,
+            sandboxUid,
+            sandboxGid
+          })
+        : { ok: false, code: null, stdout: '', stderr: 'linux-container sandbox is not ready' };
+    } else {
+      versionResult = commandRunner(binary, ['--version'], { env, timeoutMs: 10000 });
+    }
     const installedVersion = versionResult.ok ? extractVersion(versionResult.stdout) : null;
     if (!versionResult.ok) {
-      issues.push(`${spec.displayName} CLI not available (${binary} --version failed)`);
+      const detail = String(versionResult.stderr || '').trim();
+      issues.push(`${spec.displayName} CLI not available (${binary} --version failed${detail ? `: ${detail.slice(0, 120)}` : ''})`);
     } else if (!installedVersion) {
       issues.push(`${spec.displayName} CLI returned an unrecognized version string`);
     } else if (pinnedVersion && installedVersion !== pinnedVersion) {
@@ -250,11 +397,15 @@ export function runOperatorPreflight({
     };
   }
 
-  const sandboxEnabled = env.AGENT_SANDBOX_ENABLED === 'true';
-  const sandboxBackend = sandboxEnabled ? (env.AGENT_SANDBOX_BACKEND || 'sandbox-exec') : 'none';
-  if (sandboxEnabled && sandboxBackend === 'sandbox-exec' && !fs.existsSync('/usr/bin/sandbox-exec')) {
-    globalIssues.push('AGENT_SANDBOX_ENABLED=true with sandbox-exec backend but /usr/bin/sandbox-exec is not available');
-  }
+  const sandboxReport = {
+    enabled: sandboxDetails.enabled,
+    backend: sandboxDetails.backend,
+    runtimeVerified: Boolean(sandboxDetails.runtimeVerified)
+  };
+  if (sandboxDetails.image) sandboxReport.image = sandboxDetails.image;
+  if (sandboxDetails.dockerBin) sandboxReport.dockerBin = sandboxDetails.dockerBin;
+  if (sandboxDetails.runnerNetwork) sandboxReport.runnerNetwork = sandboxDetails.runnerNetwork;
+  if (sandboxDetails.imageId) sandboxReport.imageId = sandboxDetails.imageId;
 
   return {
     ok: Object.values(results).every(result => result.ready),
@@ -263,7 +414,7 @@ export function runOperatorPreflight({
       workerHome: workerHome.workerHome,
       workspaceRoot: workspaceRoot.workspaceRoot,
       isolated: workerHome.isolated && workspaceRoot.isolated,
-      sandbox: { enabled: sandboxEnabled, backend: sandboxBackend },
+      sandbox: sandboxReport,
       issues: globalIssues
     },
     runners: results

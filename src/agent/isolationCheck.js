@@ -3,7 +3,13 @@ import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { buildWorkerEnv } from './workspace.js';
-import { isSandboxEnabled, wrapCommandWithSandbox } from './sandbox.js';
+import {
+  LINUX_CONTAINER_BACKEND,
+  getSandboxBackend,
+  isSandboxEnabled,
+  withDockerClientEnv,
+  wrapCommandWithSandbox
+} from './sandbox.js';
 
 function defaultProbe({ workspace, env, sentinelPaths }) {
   const probeScript = `
@@ -49,30 +55,40 @@ function defaultProbe({ workspace, env, sentinelPaths }) {
       workspaceUsable
     }));
   `;
+  let wrapped = null;
   try {
     const childEnv = buildWorkerEnv({ baseEnv: env, providerEnv: {}, workerHome: env.AGENT_WORKER_HOME });
-    let command = process.execPath;
+    const containerBackend = getSandboxBackend(env) === LINUX_CONTAINER_BACKEND;
+    // The container image provides Node inside the Linux sandbox; macOS uses
+    // the host Node binary that is re-allowed by the sandbox-exec profile.
+    let command = containerBackend ? 'node' : process.execPath;
     let args = ['-e', probeScript, JSON.stringify(sentinelPaths)];
     if (isSandboxEnabled(env)) {
-      const wrapped = wrapCommandWithSandbox({
+      wrapped = wrapCommandWithSandbox({
         command,
         args,
         env,
+        commandEnv: childEnv,
+        cwd: workspace,
         workerRoot: env.AGENT_WORKER_ROOT,
         extraReadPaths: String(env.AGENT_SANDBOX_READ_PATHS || '').split(',').map(item => item.trim()).filter(Boolean)
       });
       command = wrapped.command;
       args = wrapped.args;
     }
+    const probeEnv = wrapped?.backend === LINUX_CONTAINER_BACKEND
+      ? withDockerClientEnv(childEnv, env)
+      : childEnv;
     const stdout = execFileSync(command, args, {
       cwd: workspace,
-      env: childEnv,
+      env: probeEnv,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 15000
     });
     return JSON.parse(stdout);
   } catch (error) {
+    wrapped?.cleanup?.();
     return {
       probeError: error.message,
       sentinelReadable: Object.fromEntries(sentinelPaths.map(entry => [entry.name, true])),
@@ -94,12 +110,13 @@ export async function runIsolationCheck({
 } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-supervisor-isolation-'));
   fs.chmodSync(root, 0o700);
-  const workerHome = path.join(root, 'worker-home');
-  const workspaceRoot = path.join(root, 'worker-root', 'workspaces');
+  const workerRoot = path.join(root, 'worker-root');
+  const workerHome = path.join(workerRoot, 'worker-home');
+  const workspaceRoot = path.join(workerRoot, 'workspaces');
   const siblingRepo = path.join(root, 'browser-check-sibling-repo');
   const hostDir = path.join(root, 'host-secrets');
   const workspace = path.join(workspaceRoot, 'permitted-workspace');
-  for (const dir of [workerHome, workspaceRoot, workspace, siblingRepo, hostDir]) {
+  for (const dir of [workerRoot, workerHome, workspaceRoot, workspace, siblingRepo, hostDir]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(dir, 0o700);
   }
@@ -116,7 +133,7 @@ export async function runIsolationCheck({
       sentinelPaths,
       env: {
         ...env,
-        AGENT_WORKER_ROOT: path.join(root, 'worker-root'),
+        AGENT_WORKER_ROOT: workerRoot,
         AGENT_WORKER_HOME: workerHome,
         AGENT_WORKSPACE_ROOT: workspaceRoot
       }

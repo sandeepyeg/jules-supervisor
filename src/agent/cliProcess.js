@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { wrapCommandWithSandbox } from './sandbox.js';
+import { LINUX_CONTAINER_BACKEND, withDockerClientEnv, wrapCommandWithSandbox } from './sandbox.js';
 
 /**
  * Runs a CLI process with line-buffered stdout callbacks and SIGTERM/SIGKILL
@@ -31,6 +31,9 @@ export function runCliProcess({
 
     let spawnCommand = command;
     let spawnArgs = args;
+    let sandboxCleanup = null;
+    let sandboxed = false;
+    let spawnEnv = env;
     if (process.platform === 'win32' && typeof command === 'string' && /\.(?:c|m)?js$/i.test(command)) {
       // Windows cannot execute a .js/.cjs file directly via CreateProcess; run
       // it with the current Node binary instead (used by fixture CLIs).
@@ -42,22 +45,41 @@ export function runCliProcess({
         command,
         args,
         env: sandbox.env || process.env,
+        commandEnv: env || process.env,
+        cwd,
         workerRoot: sandbox.workerRoot,
         extraReadPaths: sandbox.extraReadPaths || [],
         verification: sandbox.verification === true
       });
       spawnCommand = wrapped.command;
       spawnArgs = wrapped.args;
+      sandboxCleanup = wrapped.cleanup || null;
+      sandboxed = wrapped.backend === LINUX_CONTAINER_BACKEND;
+      if (sandboxed) {
+        spawnEnv = withDockerClientEnv(env || process.env, sandbox.env || process.env);
+      }
     }
+
+    const cleanupSandbox = () => {
+      if (!sandboxCleanup) return;
+      const cleanup = sandboxCleanup;
+      sandboxCleanup = null;
+      try {
+        cleanup();
+      } catch {
+        // best-effort force-removal of the named sandbox container
+      }
+    };
 
     let child;
     try {
       child = spawn(spawnCommand, spawnArgs, {
         cwd,
-        env,
+        env: spawnEnv,
         stdio: ['pipe', 'pipe', 'pipe']
       });
     } catch (error) {
+      cleanupSandbox();
       resolve({ aborted: false, timedOut: false, stderr: '', code: null, signal: null, error });
       return;
     }
@@ -105,6 +127,7 @@ export function runCliProcess({
       if (aborted) return;
       aborted = true;
       killChild();
+      cleanupSandbox();
     };
 
     if (timeoutMs > 0) {
@@ -112,6 +135,7 @@ export function runCliProcess({
         if (settled || timedOut) return;
         timedOut = true;
         killChild();
+        cleanupSandbox();
       }, timeoutMs);
       timeoutTimer.unref?.();
     }
@@ -125,6 +149,7 @@ export function runCliProcess({
     }
 
     child.on('error', (error) => {
+      cleanupSandbox();
       finish({ code: null, signal: null, error });
     });
 
@@ -148,6 +173,7 @@ export function runCliProcess({
         handleLine(stdoutRemainder, onStdoutLine);
         stdoutRemainder = '';
       }
+      if (closeSignal || code === null) cleanupSandbox();
       finish({ code, signal: closeSignal, error: null });
     });
 

@@ -48,6 +48,6 @@ Google's Jules service became read-only after November 11, 2026 and listed Decem
 
 - Single shared `PORTAL_SECRET` with operator-supplied `actor` strings is not real per-user identity/RBAC; audit records depend on DB/host integrity.
 - Fixture-based OpenAPI validation covers supplied response samples, not every runtime behavior; candidate-edited tests/fixtures inside scope remain a human-review concern.
-- Built-in verification sandbox is macOS `sandbox-exec`; Linux requires a dedicated account/container; Windows is test/development only. A healthy web container does not prove worker readiness.
+- Built-in verification boundaries are macOS `sandbox-exec` profiles and the Linux Docker `linux-container` backend (validated on the Ubuntu host; read-only container root, dropped capabilities, host UID/GID, only worker root mounted read-write, verification `--network none`); Windows is test/development only. A healthy web container does not prove worker readiness.
 - Automated tests use fake CLIs/intercepted HTTP/in-memory DB (plus local real MySQL integration); no live real-model trial or production deployment has been verified (M5 still requires explicit authorization and environment).
 - Some legacy tests leave open handles; `--test-force-exit` is retained and clean natural exit is not proven. On Windows, test files execute serially to avoid a Node 24/libuv teardown assertion.

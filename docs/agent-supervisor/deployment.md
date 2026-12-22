@@ -39,8 +39,8 @@ A healthy container only proves the **web/API packaging** is serving routes. It 
 
 - a dedicated worker account/container with isolated home/workspace roots;
 - pinned runner CLI versions and explicit provider configuration;
-- the supported OS sandbox boundary (macOS `sandbox-exec`, or an equivalent isolated Linux account/container; Windows is not a supported live worker verification boundary);
-- `npm run agent:preflight` and `npm run agent:isolation-check` passing in the actual worker environment.
+- the tested worker boundary: on Linux, `AGENT_SANDBOX_BACKEND=linux-container` with a locally present pinned image containing Node/npm and the selected runner CLI (see [`runner-setup.md`](./runner-setup.md)); on macOS, `sandbox-exec`. Windows is not a supported live worker verification boundary. The app image above intentionally does not include Docker, runner CLIs, provider keys, or that worker boundary;
+- `npm run agent:preflight` and `npm run agent:isolation-check` passing in the actual worker environment; on Linux the boundary can also be exercised with `npm run test:linux-sandbox` against a locally present Node/npm image.
 
 ## Automated tests and CI
 

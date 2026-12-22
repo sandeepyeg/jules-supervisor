@@ -4,11 +4,22 @@ function toIso(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+export function taskDisplayTitle(taskContract, fallback = 'Untitled task') {
+  const title = typeof taskContract?.title === 'string' && taskContract.title.trim()
+    ? taskContract.title.trim()
+    : (typeof taskContract?.issueSnapshot?.title === 'string' && taskContract.issueSnapshot.title.trim()
+        ? taskContract.issueSnapshot.title.trim()
+        : null);
+  return title || fallback || 'Untitled task';
+}
+
 export function presentRun(run) {
   if (!run) return null;
   return {
     id: run.id,
     taskRef: run.task_ref,
+    title: taskDisplayTitle(run.task_contract, run.task_ref),
+    description: typeof run.task_contract?.description === 'string' ? run.task_contract.description : null,
     repositoryId: run.repository_id,
     attempt: run.attempt,
     parentRunId: run.parent_run_id ?? null,

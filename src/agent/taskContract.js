@@ -12,6 +12,8 @@ const TOP_LEVEL_KEYS = new Set([
   'contractVersion',
   'repositoryId',
   'taskReference',
+  'title',
+  'description',
   'issueReference',
   'issueSnapshot',
   'acceptanceCriteria',
@@ -155,6 +157,20 @@ export function validateTaskContract(input) {
   if (input.instructions !== undefined && typeof input.instructions !== 'string') {
     errors.push('instructions must be a string when provided');
   }
+  if (input.title !== undefined) {
+    if (typeof input.title !== 'string' || input.title.trim() === '') {
+      errors.push('title must be a non-empty string when provided');
+    } else if (input.title.trim().length > 160) {
+      errors.push('title must be 160 characters or fewer');
+    }
+  }
+  if (input.description !== undefined) {
+    if (typeof input.description !== 'string') {
+      errors.push('description must be a string when provided');
+    } else if (input.description.length > 4000) {
+      errors.push('description must be 4000 characters or fewer');
+    }
+  }
 
   if (errors.length > 0) {
     return { ok: false, errors, contract: null };
@@ -182,6 +198,12 @@ export function validateTaskContract(input) {
     baseCommit: input.baseCommit.toLowerCase()
   };
 
+  if (input.title !== undefined) {
+    contract.title = input.title.trim();
+  }
+  if (input.description !== undefined) {
+    contract.description = input.description.trim();
+  }
   if (input.issueSnapshot !== undefined) {
     contract.issueSnapshot = { ...input.issueSnapshot };
   }

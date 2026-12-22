@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import express from 'express';
 import { once } from 'node:events';
+import { createPublicationRecord, updatePublicationRecord } from '../src/agent/runRepository.js';
 import { resetInMemoryDb, inMemoryDb } from '../src/db/connection.js';
 import { getPortalSecret } from '../src/api/auth.js';
 import planningRouter from '../src/api/planning.js';
@@ -261,6 +262,61 @@ test('expanded planning screens API: epics, stories/tasks, issue options, depend
     assert.strictEqual(inMemoryDb.agent_runs.length, 1);
     assert.strictEqual(inMemoryDb.agent_runs[0].task_ref, 'plan-ui-task');
     assert.strictEqual(JSON.parse(inMemoryDb.agent_runs[0].task_contract).issueReference, null);
+  });
+
+  await t.test('pins a dependent run to the live base only if it contains the merged prerequisite', async () => {
+    const upstream = inMemoryDb.agent_runs[0];
+    const phaseBranch = 'feature/phase-10';
+    const publication = await createPublicationRecord({
+      runId: upstream.id,
+      repositoryId: REPO,
+      headBranch: 'feature/upstream',
+      baseBranch: phaseBranch,
+      title: 'Upstream',
+      status: 'open'
+    });
+    await updatePublicationRecord(publication.id, { pr_number: 55 });
+    const downstream = await server.api(`/api/planning/epics/${epicId}/items`, {
+      method: 'POST',
+      body: { type: 'task', title: 'Downstream', ...readyTaskFields({ taskReference: 'downstream-ref' }) }
+    });
+    const id = downstream.body.item.id;
+    await server.api(`/api/planning/items/${id}/dependencies`, {
+      method: 'POST',
+      body: { dependsOnItemId: uiTaskId }
+    });
+
+    const originalFetch = globalThis.__mockFetch;
+    const originalOwner = process.env.GITHUB_OWNER;
+    const originalRepo = process.env.GITHUB_REPO;
+    const mergeSha = 'a'.repeat(40);
+    const currentSha = 'b'.repeat(40);
+    let comparison = 'diverged';
+    process.env.GITHUB_OWNER = 'acme';
+    process.env.GITHUB_REPO = 'permits';
+    globalThis.__mockFetch = async url => {
+      if (url.endsWith('/git/ref/heads/feature/phase-10')) return new Response(JSON.stringify({ object: { sha: currentSha } }));
+      if (url.endsWith('/pulls/55')) return new Response(JSON.stringify({
+        number: 55, merged: true, merge_commit_sha: mergeSha, base: { ref: phaseBranch }
+      }));
+      if (url.endsWith(`/compare/${mergeSha}...${currentSha}`)) return new Response(JSON.stringify({ status: comparison }));
+      throw new Error(`Unexpected GitHub URL: ${url}`);
+    };
+    try {
+      const start = () => server.api(`/api/planning/items/${id}/start-run`, { method: 'POST', body: {} });
+      const blocked = await start();
+      assert.strictEqual(blocked.status, 409);
+      assert.strictEqual(blocked.body.code, 'DEPENDENCY_MERGE_NOT_IN_BASE');
+      comparison = 'ahead';
+      const started = await start();
+      assert.strictEqual(started.status, 201, JSON.stringify(started.body));
+      assert.strictEqual(started.body.item.baseCommit, currentSha);
+      assert.strictEqual(inMemoryDb.agent_runs.at(-1).base_commit, currentSha);
+    } finally {
+      globalThis.__mockFetch = originalFetch;
+      process.env.GITHUB_OWNER = originalOwner;
+      process.env.GITHUB_REPO = originalRepo;
+    }
   });
 
   await t.test('rejects start-run without criteria/fields and validates issue snapshot route shape', async () => {

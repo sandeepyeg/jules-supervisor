@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { outOfScopePaths } from './scope.js';
 import path from 'path';
 import {
   getRunById,
@@ -79,9 +80,8 @@ function requiredChecksForRun(run, env) {
 
 function safeChangedFilePath(relativePath) {
   if (!relativePath || path.isAbsolute(relativePath)) return null;
-  const normalized = path.posix.normalize(String(relativePath).replace(/\\/g, '/'));
-  if (normalized.startsWith('../') || normalized === '..' || normalized.startsWith('.git/')) return null;
-  return normalized;
+  if (relativePath.includes('\\') || relativePath.split('/').some(part => !part || part === '..' || part === '.' || part === '.git')) return null;
+  return relativePath;
 }
 
 function workspaceRootFromEnv(env) {
@@ -345,9 +345,14 @@ export async function publishRunToDraftPR({
         409
       );
     }
-    const changedFiles = (appliedChange.changedFiles.length > 0 ? appliedChange.changedFiles : run.changed_files || [])
-      .map(safeChangedFilePath)
-      .filter(Boolean);
+    const violations = outOfScopePaths(run.task_contract.approvedScope, appliedChange.changedFiles);
+    if (violations.length) {
+      throw new PublicationError('Candidate changes paths outside approved scope', 'FILE_SCOPE_VIOLATION', 409, { violations });
+    }
+    const changedFiles = appliedChange.changedFiles.map(safeChangedFilePath);
+    if (changedFiles.some(file => !file)) {
+      throw new PublicationError('Candidate contains an unsupported file path', 'UNSUPPORTED_FILE_PATH', 409);
+    }
     if (changedFiles.length === 0) {
       throw new PublicationError('Candidate patch has no changed files to publish', 'EMPTY_CANDIDATE_PATCH', 409);
     }
@@ -378,20 +383,28 @@ export async function publishRunToDraftPR({
       throw new PublicationError('Could not resolve base tree from GitHub', 'BASE_TREE_MISSING', 502);
     }
 
-    const treeEntries = [];
-    for (const file of changedFiles) {
-      const fullPath = path.join(workspace.path, file);
-      if (fs.existsSync(fullPath)) {
-        const contentBase64 = fs.readFileSync(fullPath).toString('base64');
-        const blob = await createGitHubBlob({
-          repositoryId: run.repository_id,
-          contentBase64,
-          env
-        });
-        treeEntries.push({ path: file, mode: '100644', type: 'blob', sha: blob.sha });
-      } else {
-        treeEntries.push({ path: file, mode: '100644', type: 'blob', sha: null });
+    const root = fs.realpathSync(workspace.path);
+    const candidateFiles = changedFiles.map(file => {
+      const fullPath = path.join(root, file);
+      const stat = fs.lstatSync(fullPath, { throwIfNoEntry: false });
+      if (!stat) return { file, contentBase64: null, mode: '100644' };
+      if (!stat.isFile() || !fs.realpathSync(fullPath).startsWith(root + path.sep)) {
+        throw new PublicationError('Only regular files inside the candidate workspace can be published', 'UNSUPPORTED_FILE_TYPE', 409, { file });
       }
+      return {
+        file,
+        contentBase64: fs.readFileSync(fullPath).toString('base64'),
+        mode: stat.mode & 0o111 ? '100755' : '100644'
+      };
+    });
+    const treeEntries = [];
+    for (const { file, contentBase64, mode } of candidateFiles) {
+      const blob = contentBase64 === null ? null : await createGitHubBlob({
+        repositoryId: run.repository_id,
+        contentBase64,
+        env
+      });
+      treeEntries.push({ path: file, mode, type: 'blob', sha: blob?.sha ?? null });
     }
 
     const tree = await createGitHubTree({

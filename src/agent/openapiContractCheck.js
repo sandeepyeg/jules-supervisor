@@ -141,14 +141,24 @@ function findOperation(spec, { method, path: requestPath }) {
  * Validates JSON response fixtures against an OpenAPI 3 / Swagger 2 JSON spec.
  * This is intentionally dependency-free and deterministic for publication gate checks.
  */
+function resolveWorkspaceFile(cwd, filename) {
+  try {
+    const root = fs.realpathSync(cwd);
+    const file = fs.realpathSync(path.resolve(root, filename));
+    return file.startsWith(root + path.sep) && fs.statSync(file).isFile() ? file : null;
+  } catch {
+    return null;
+  }
+}
+
 export function checkOpenApiResponseFixtures({
   specPath,
   fixturePaths,
   cwd
 }) {
   const errors = [];
-  const resolvedSpecPath = path.resolve(cwd, specPath);
-  if (!fs.existsSync(resolvedSpecPath)) {
+  const resolvedSpecPath = resolveWorkspaceFile(cwd, specPath);
+  if (!resolvedSpecPath) {
     return {
       ok: false,
       checkedResponses: 0,
@@ -176,8 +186,8 @@ export function checkOpenApiResponseFixtures({
   const paths = Array.isArray(fixturePaths) ? fixturePaths : [fixturePaths];
   let checkedResponses = 0;
   for (const fixturePath of paths) {
-    const resolvedFixturePath = path.resolve(cwd, fixturePath);
-    if (!fs.existsSync(resolvedFixturePath)) {
+    const resolvedFixturePath = resolveWorkspaceFile(cwd, fixturePath);
+    if (!resolvedFixturePath) {
       errors.push(`Response fixture not found: ${fixturePath}`);
       continue;
     }

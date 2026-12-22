@@ -1,6 +1,7 @@
 import { assertRepositoryAuthorized } from './repositoryAccess.js';
 import { assertTaskContract } from './taskContract.js';
 import { launchRun } from './runEngine.js';
+import { getGitHubPullRequest, getGitHubRef, isGitHubCommitAncestor } from './githubClient.js';
 import { getRunById, getLatestPublicationForRun } from './runRepository.js';
 import {
   listPlanningEpics,
@@ -303,14 +304,47 @@ export async function removeDependency(itemId, dependsOnItemId) {
   return itemWithDependencies(item);
 }
 
-async function isDependencySatisfied(depItem) {
-  if (!depItem) return false;
-  if (['done', 'merged'].includes(depItem.status)) return true;
+async function resolveDependency(depItem) {
+  if (!depItem) return { satisfied: false };
   if (depItem.current_run_id) {
     const publication = await getLatestPublicationForRun(depItem.current_run_id);
-    if (publication?.status === 'merged') return true;
+    if (publication) {
+      if (!publication.pr_number) return { satisfied: false };
+      const pr = await getGitHubPullRequest({
+        repositoryId: depItem.repository_id,
+        prNumber: publication.pr_number
+      });
+      return pr.merged ? { satisfied: true, publication: { ...publication, pr } } : { satisfied: false };
+    }
   }
-  return false;
+  return { satisfied: depItem.status === 'done' };
+}
+
+async function resolveDependentBase(item, publications) {
+  if (publications.length === 0) return item.base_commit;
+  const branches = new Set(publications.map(publication => publication.base_branch));
+  if (branches.size !== 1 || branches.has(null)) {
+    throw new PlanningError('Merged dependencies must share one base branch', 'DEPENDENCY_BASE_MISMATCH', 409);
+  }
+
+  const [branch] = branches;
+  const repositoryId = item.repository_id;
+  const current = await getGitHubRef({ repositoryId, branch });
+  if (!current?.sha) {
+    throw new PlanningError('Dependency base branch was not found on GitHub', 'DEPENDENCY_BASE_MISSING', 409);
+  }
+  for (const publication of publications) {
+    const { pr } = publication;
+    if (pr.base?.ref !== branch || !pr.mergeCommitSha
+        || !(await isGitHubCommitAncestor({ repositoryId, ancestor: pr.mergeCommitSha, descendant: current.sha }))) {
+      throw new PlanningError(
+        `The current ${branch} branch does not contain dependency PR #${publication.pr_number}`,
+        'DEPENDENCY_MERGE_NOT_IN_BASE',
+        409
+      );
+    }
+  }
+  return current.sha;
 }
 
 export async function startRunFromItem(itemId, {
@@ -323,14 +357,18 @@ export async function startRunFromItem(itemId, {
 
   const dependencies = await listPlanningDependencies(item.id);
   const blocking = [];
+  const mergedPublications = [];
   for (const dep of dependencies) {
     const depItem = await getPlanningItem(dep.depends_on_item_id);
-    if (!(await isDependencySatisfied(depItem))) {
+    const dependency = await resolveDependency(depItem);
+    if (!dependency.satisfied) {
       blocking.push({
         itemId: dep.depends_on_item_id,
         title: depItem?.title || null,
         status: depItem?.status || 'missing'
       });
+    } else if (dependency.publication) {
+      mergedPublications.push(dependency.publication);
     }
   }
   if (blocking.length > 0) {
@@ -350,6 +388,7 @@ export async function startRunFromItem(itemId, {
     throw new PlanningError('approvedScope, checkProfile and baseCommit are required to start a run', 'ITEM_RUN_FIELDS_REQUIRED', 422);
   }
 
+  const baseCommit = await resolveDependentBase(item, mergedPublications);
   const taskInput = {
     contractVersion: 1,
     repositoryId: item.repository_id,
@@ -358,7 +397,7 @@ export async function startRunFromItem(itemId, {
     acceptanceCriteria: criteria,
     approvedScope: item.approved_scope,
     checkProfile: item.check_profile,
-    baseCommit: item.base_commit
+    baseCommit
   };
   if (item.issue_snapshot) taskInput.issueSnapshot = item.issue_snapshot;
   if (item.instructions) taskInput.instructions = item.instructions;
@@ -377,6 +416,7 @@ export async function startRunFromItem(itemId, {
   });
   const updated = await updatePlanningItem(item.id, {
     status: 'in_progress',
+    base_commit: baseCommit,
     current_run_id: run.id,
     updated_at: new Date()
   });

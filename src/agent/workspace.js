@@ -185,9 +185,9 @@ export function collectWorkspaceChange(workspace, { baseCommit, env = process.en
   const patchDigest = patchText.length > 0
     ? computePatchDigest(patchText)
     : null;
-  const nameStatus = runGit(['diff', '--cached', '--name-only', base], { cwd: workspace, env: gitEnv });
+  const nameStatus = runGit(['diff', '--cached', '--name-only', '--no-renames', '-z', base], { cwd: workspace, env: gitEnv });
   const changedFiles = nameStatus.stdout
-    ? nameStatus.stdout.split('\n').map(line => line.trim()).filter(Boolean)
+    ? nameStatus.stdout.split('\0').filter(Boolean)
     : [];
   const head = runGit(['rev-parse', 'HEAD'], { cwd: workspace, env: gitEnv }).stdoutTrimmed;
   const resultRevision = head && head.toLowerCase() !== String(base).toLowerCase()

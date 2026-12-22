@@ -38,7 +38,8 @@ export function getSandboxBackend(env = process.env) {
 export function buildMacSandboxProfile({
   workerRoot,
   extraReadPaths = [],
-  extraWritePaths = []
+  extraWritePaths = [],
+  verification = false
 }) {
   const realWorkerRoot = realOrResolve(workerRoot);
   if (!realWorkerRoot) {
@@ -61,6 +62,10 @@ export function buildMacSandboxProfile({
   const lines = [
     '(version 1)',
     '(allow default)',
+    ...(verification ? [
+      '(deny network*)',
+      `(deny file-read* (subpath ${sbplString(path.dirname(realWorkerRoot))}))`
+    ] : []),
     `(deny file-read* (subpath ${sbplString(home)}))`,
     ...tempPaths.map(tempPath => `(deny file-read* (subpath ${sbplString(tempPath)}))`),
     `(allow file-read* ${readAllow.map(item => `(subpath ${sbplString(item)})`).join(' ')})`,
@@ -127,6 +132,7 @@ export function wrapCommandWithSandbox({
   env = process.env,
   workerRoot,
   extraReadPaths = [],
+  verification = false,
   spawnSyncImpl = spawnSync
 }) {
   const backend = getSandboxBackend(env);
@@ -153,7 +159,8 @@ export function wrapCommandWithSandbox({
   const resolvedCommand = resolveExecutable(command, env);
   const profile = buildMacSandboxProfile({
     workerRoot: resolvedWorkerRoot,
-    extraReadPaths: [...commandReadPaths(resolvedCommand, env), ...envReadPaths, ...extraReadPaths]
+    extraReadPaths: [...commandReadPaths(resolvedCommand, env), ...(verification ? [] : envReadPaths), ...extraReadPaths],
+    verification
   });
   return {
     command: '/usr/bin/sandbox-exec',

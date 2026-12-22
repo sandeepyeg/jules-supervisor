@@ -1,4 +1,5 @@
-import { spawn } from 'child_process';
+import { runCliProcess } from './cliProcess.js';
+import { isSandboxEnabled } from './sandbox.js';
 import { buildWorkerEnv } from './workspace.js';
 import { checkOpenApiResponseFixtures } from './openapiContractCheck.js';
 import { getCheckProfileDefinition } from './checkProfiles.js';
@@ -11,67 +12,43 @@ function truncateLog(stdout, stderr) {
   return `${combined.slice(0, MAX_LOG_CHARS)}\n...[truncated ${combined.length - MAX_LOG_CHARS} chars]`;
 }
 
-export function runCommandCheck({
+export async function runCommandCheck({
   command,
   args = [],
   cwd,
   env = process.env,
   timeoutMs = 120000
 }) {
-  return new Promise(resolve => {
-    const started = Date.now();
-    let stdout = '';
-    let stderr = '';
-    let timedOut = false;
-    let settled = false;
-
-    const child = spawn(command, args, {
-      cwd,
-      env: buildWorkerEnv({ baseEnv: env }),
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-    }, timeoutMs);
-    timer.unref?.();
-
-    const appendLimited = (current, chunk) => (current + chunk).slice(-20000);
-
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', chunk => { stdout = appendLimited(stdout, chunk); });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', chunk => { stderr = appendLimited(stderr, chunk); });
-
-    const finish = ({ code, error }) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      const durationMs = Date.now() - started;
-      const exitCode = typeof code === 'number' ? code : null;
-      let status = 'passed';
-      if (error) status = 'error';
-      else if (timedOut) status = 'failed';
-      else if (exitCode !== 0) status = 'failed';
-      if (timedOut) {
-        stderr = `${stderr}\nCommand timed out after ${timeoutMs}ms`.trim();
-      }
-      resolve({
-        status,
-        exitCode: timedOut ? 124 : exitCode,
-        logExcerpt: truncateLog(stdout, error ? `${stderr}\n${error.message}` : stderr),
-        durationMs
-      });
+  const started = Date.now();
+  const sandboxed = isSandboxEnabled(env);
+  const automatedTest = process.env.NODE_ENV === 'test' && process.env.JULES_SUPERVISOR_TEST === '1';
+  if (!sandboxed && !automatedTest) {
+    return {
+      status: 'error', exitCode: null, durationMs: 0,
+      logExcerpt: 'Command verification requires AGENT_SANDBOX_ENABLED=true.'
     };
+  }
 
-    child.on('error', error => finish({ code: null, error }));
-    child.on('close', code => finish({ code, error: null }));
-  });
+  let stdout = '';
+  const childEnv = buildWorkerEnv({ baseEnv: env, workerHome: cwd });
+  childEnv.TMPDIR = cwd;
+  // A checkout can change the code invoked by a test command. Run it without
+  // credentials, outside network access, and with only this checkout writable.
+  try {
+    const result = await runCliProcess({
+      command, args, cwd, timeoutMs, env: childEnv,
+      sandbox: sandboxed ? { env, workerRoot: cwd, verification: true } : null,
+      onStdoutLine: line => { stdout = (stdout + line + '\n').slice(-20000); }
+    });
+    return {
+      status: result.error ? 'error' : result.code === 0 && !result.timedOut ? 'passed' : 'failed',
+      exitCode: result.timedOut ? 124 : result.code,
+      durationMs: Date.now() - started,
+      logExcerpt: truncateLog(stdout, result.error?.message || result.stderr)
+    };
+  } catch (error) {
+    return { status: 'error', exitCode: null, durationMs: Date.now() - started, logExcerpt: error.message };
+  }
 }
 
 export async function runCheckDefinition(check, {

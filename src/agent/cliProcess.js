@@ -37,7 +37,8 @@ export function runCliProcess({
         args,
         env: sandbox.env || process.env,
         workerRoot: sandbox.workerRoot,
-        extraReadPaths: sandbox.extraReadPaths || []
+        extraReadPaths: sandbox.extraReadPaths || [],
+        verification: sandbox.verification === true
       });
       spawnCommand = wrapped.command;
       spawnArgs = wrapped.args;

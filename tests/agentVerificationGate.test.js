@@ -33,6 +33,7 @@ import {
   registerCheckProfileDefinition,
   clearCheckProfileDefinitions
 } from '../src/agent/checkProfiles.js';
+import { runCommandCheck } from '../src/agent/checks.js';
 import { checkOpenApiResponseFixtures } from '../src/agent/openapiContractCheck.js';
 import {
   verifyRunCandidate
@@ -250,6 +251,17 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     fs.rmSync(workspaceRoot, { recursive: true, force: true });
   });
 
+  await t.test('blocks an actual out-of-scope patch before executing checks', async () => {
+    const { run } = await createVerifyingRun({
+      repo, baseSha, workspaceRoot,
+      patchBuilder: workspace => fs.writeFileSync(path.join(workspace, 'outside.txt'), 'outside scope')
+    });
+    const result = await verifyRunCandidate({ runId: run.id, sourceRepoPath: repo.dir, workspaceRoot });
+    assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
+    assert.deepStrictEqual(result.checks.map(check => check.check_key), ['file-scope']);
+    assert.match(result.checks[0].log_excerpt, /outside\.txt/);
+  });
+
   await t.test('failing required contract check blocks publication even when agent reports success', async () => {
     const { run } = await createVerifyingRun({
       repo,
@@ -455,4 +467,53 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
       .map(event => event.event_type);
     assert.ok(childEvents.includes('follow_up.created'));
   });
+});
+
+test('OpenAPI verification rejects an input symlink leaving its workspace', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-boundary-'));
+  try {
+    const workspace = path.join(root, 'checkout');
+    fs.mkdirSync(workspace);
+    const sentinel = path.join(root, 'outside.json');
+    fs.writeFileSync(sentinel, JSON.stringify(OPENAPI));
+    fs.symlinkSync(sentinel, path.join(workspace, 'openapi.json'));
+    const result = checkOpenApiResponseFixtures({
+      cwd: workspace,
+      specPath: 'openapi.json',
+      fixturePaths: ['response.json']
+    });
+    assert.strictEqual(result.ok, false);
+    assert.match(result.errors[0], /OpenAPI spec not found/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verification commands cannot read a sentinel outside their checkout', {
+  skip: process.platform !== 'darwin' || !fs.existsSync('/usr/bin/sandbox-exec')
+}, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-boundary-'));
+  try {
+    const workspace = path.join(root, 'checkout');
+    fs.mkdirSync(workspace);
+    const sentinel = path.join(root, 'sibling-sentinel.txt');
+    fs.writeFileSync(sentinel, 'synthetic sentinel');
+    const result = await runCommandCheck({
+      command: process.execPath,
+      args: ['-e', `
+        const fs = require('node:fs');
+        if (fs.existsSync(process.argv[1])) {
+          try { fs.readFileSync(process.argv[1]); process.exit(2); }
+          catch (error) { if (!['EACCES','EPERM'].includes(error.code)) throw error; }
+        }
+        fs.writeFileSync('local-output.txt', 'ok');
+      `, sentinel],
+      cwd: workspace,
+      env: { PATH: process.env.PATH, AGENT_SANDBOX_ENABLED: 'true' }
+    });
+    assert.strictEqual(result.status, 'passed', JSON.stringify(result));
+    assert.strictEqual(fs.readFileSync(path.join(workspace, 'local-output.txt'), 'utf8'), 'ok');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

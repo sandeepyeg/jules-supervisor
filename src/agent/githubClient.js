@@ -251,6 +251,7 @@ function normalizePullRequest(data) {
     html_url: data.html_url || data.url || '',
     state: data.state || 'open',
     merged: Boolean(data.merged),
+    mergeCommitSha: data.merge_commit_sha || null,
     draft: Boolean(data.draft),
     mergeable: data.mergeable,
     base: { ref: data.base?.ref || null, sha: data.base?.sha || null },
@@ -361,6 +362,19 @@ export async function getGitHubRef({ repositoryId, branch, env = process.env, al
   if (!result.ok) return null;
   const data = result.data;
   return { ref: data.ref, sha: data.object?.sha || data.sha || null };
+}
+
+export async function isGitHubCommitAncestor({ repositoryId, ancestor, descendant, env = process.env }) {
+  if (![ancestor, descendant].every(sha => typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha))) {
+    throw new GitHubError('Comparing commits requires full Git commit SHAs', 'INVALID_COMMIT_SHA', 400);
+  }
+  if (ancestor.toLowerCase() === descendant.toLowerCase()) return true;
+  const { data } = await githubRequest({
+    path: `/compare/${ancestor}...${descendant}`,
+    env,
+    repositoryId
+  });
+  return data.status === 'ahead' || data.status === 'identical';
 }
 
 export async function getGitHubCommit({ repositoryId, sha, env = process.env }) {

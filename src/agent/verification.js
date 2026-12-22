@@ -3,6 +3,7 @@ import {
 } from './runRepository.js';
 import {
   prepareVerificationWorkspace,
+  collectWorkspaceChange,
   WorkspaceError
 } from './workspace.js';
 import {
@@ -17,6 +18,7 @@ import {
 import {
   finalizeVerification
 } from './reviewGate.js';
+import { outOfScopePaths } from './scope.js';
 import {
   RUN_STATES,
   RunConflictError
@@ -74,6 +76,26 @@ export async function verifyRunCandidate({
 
   const recordedChecks = [];
   try {
+    const candidate = collectWorkspaceChange(verificationWorkspace, { baseCommit: run.base_commit, env });
+    const violations = outOfScopePaths(run.task_contract.approvedScope, candidate.changedFiles);
+    const evidence = {
+      candidateRevision: run.result_commit,
+      candidatePatchDigest: run.patch_digest
+    };
+    const block = async (checkKey, logExcerpt) => {
+      const check = await recordCheckResult(runId, {
+        ...evidence, checkKey, required: true, status: 'failed', logExcerpt
+      });
+      const result = await finalizeVerification(runId, { expectedRequiredChecks: [checkKey], env });
+      return { ...result, checks: [...recordedChecks, check], definition };
+    };
+    if (!candidate.patchDigest || candidate.patchDigest !== run.patch_digest) {
+      return await block('candidate-integrity', 'The verification checkout does not match the candidate patch.');
+    }
+    if (violations.length) {
+      return await block('file-scope', `Changed files outside approved scope: ${violations.join(', ')}`);
+    }
+
     for (const check of definition.checks) {
       const result = await runCheckDefinition(check, { workspace: verificationWorkspace, env });
       const recorded = await recordCheckResult(runId, {
@@ -87,6 +109,11 @@ export async function verifyRunCandidate({
         candidatePatchDigest: run.patch_digest
       });
       recordedChecks.push(recorded);
+    }
+
+    const verified = collectWorkspaceChange(verificationWorkspace, { baseCommit: run.base_commit, env });
+    if (verified.patchDigest !== candidate.patchDigest) {
+      return await block('candidate-integrity', 'Verification commands modified the candidate checkout.');
     }
 
     const expectedRequiredChecks = definition.checks

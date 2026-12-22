@@ -1,0 +1,2389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Supervisor — Stage A Design Wireframes (Proposed, Not Implemented)</title>
+<style>
+  :root {
+    --ink: #18211c;
+    --muted: #5b665f;
+    --line: #d7dfd8;
+    --line-strong: #b7c4ba;
+    --bg: #f2f5f2;
+    --panel: #ffffff;
+    --green: #1f5a3d;
+    --green-dark: #17442f;
+    --green-soft: #eaf2ed;
+    --amber: #7c5608;
+    --amber-soft: #fff4dd;
+    --red: #8b2c2c;
+    --red-soft: #fceeee;
+    --blue: #28527a;
+    --blue-soft: #edf4fa;
+    --focus: #135ea8;
+    --radius: 12px;
+    --shadow: 0 10px 26px rgba(18, 38, 27, 0.09);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e7ece7; color: var(--ink); font-size: 14px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--green-dark); }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .skip-link { position: absolute; left: 12px; top: -50px; z-index: 100; background: #fff; color: #111; padding: 8px 12px; border-radius: 6px; }
+  .skip-link:focus { top: 12px; }
+  .design-banner { background: #203128; color: #f4fbf6; padding: 9px 18px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .design-banner strong { letter-spacing: .01em; }
+  .design-banner a { color: #cfe8d8; }
+  .design-banner .banner-warning { background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px 9px; }
+  .design-toolbar { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 18px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; box-shadow: 0 2px 10px rgba(18,38,27,.05); }
+  .toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .toolbar-group label { color: var(--muted); font-size: 13px; }
+  .design-toolbar select { padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; max-width: 320px; }
+  .toolbar-btn { border: 1px solid var(--line-strong); background: #fff; border-radius: 7px; padding: 6px 10px; color: var(--ink); }
+  .toolbar-btn[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  .toolbar-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .design-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; max-width: 1680px; margin: 0 auto; padding: 18px 20px 40px; }
+  .design-layout.annotations-off { grid-template-columns: minmax(0, 1fr); }
+  .design-layout.annotations-off .annotation-panel { display: none; }
+  .preview-column { min-width: 0; }
+  .viewport-caption { margin: 0 0 8px; color: #46554b; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .device-frame { margin: 0 auto; background: #fff; border: 1px solid var(--line-strong); border-radius: 14px; overflow: auto; max-height: calc(100vh - 165px); box-shadow: var(--shadow); }
+  .device-frame.desktop { width: min(1180px, 100%); min-height: 640px; }
+  .device-frame.mobile { width: 390px; max-width: 100%; min-height: 640px; border: 8px solid #1c2a22; border-radius: 30px; }
+  .annotation-panel { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; position: sticky; top: 78px; max-height: calc(100vh - 100px); overflow: auto; }
+  .annotation-panel h2 { margin: 0 0 6px; font-size: 16px; }
+  .annotation-meta { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+  .annotation-panel ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .annotation-panel li { border-top: 1px solid var(--line); padding-top: 10px; }
+  .annotation-panel li:first-child { border-top: 0; padding-top: 0; }
+  .ann-num { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 50%; background: var(--green); color: #fff; font-size: 11px; font-weight: 700; margin-right: 6px; }
+  .annotation-panel li strong { font-size: 13px; }
+  .annotation-panel li p { margin: 4px 0; color: #39463e; font-size: 12.5px; line-height: 1.45; }
+  .ann-refs { color: var(--green-dark); font-size: 11.5px; font-weight: 600; }
+  .annotation-help { margin: 14px 0 0; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+
+  /* Wireframe screen base */
+  .wireframe { background: #fff; color: var(--ink); font-size: 14px; line-height: 1.45; min-height: 100%; overflow-x: clip; }
+  .wireframe p { margin: 0 0 8px; }
+  .wireframe h1, .wireframe h2, .wireframe h3, .wireframe h4 { margin: 0; line-height: 1.2; letter-spacing: -0.01em; }
+  .wireframe h1 { font-size: 28px; }
+  .wireframe h2 { font-size: 20px; }
+  .wireframe h3 { font-size: 16px; }
+  .wireframe h4 { font-size: 14px; }
+  .wireframe .muted, .wireframe .subtle { color: var(--muted); }
+  .wireframe .eyebrow { margin: 0 0 4px; color: var(--green-dark); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
+  .wireframe code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; background: #f2f5f2; padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+  .wireframe .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 16px; }
+  .wireframe .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; color: var(--ink); padding: 8px 12px; font-weight: 600; line-height: 1.2; min-height: 36px; }
+  .wireframe .btn.primary { background: var(--green); border-color: var(--green); color: #fff; }
+  .wireframe .btn.primary:hover { background: var(--green-dark); }
+  .wireframe .btn.danger { color: var(--red); border-color: #d6aeae; background: #fff; }
+  .wireframe .btn.small { min-height: 30px; padding: 5px 9px; font-size: 12.5px; }
+  .wireframe .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .link-button { border: 0; background: transparent; padding: 4px 2px; color: var(--green-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .link-btn { cursor: default; }
+  .link { color: var(--green-dark); font-weight: 600; text-decoration: none; }
+  .link:hover { text-decoration: underline; }
+  .field-hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .field-error { color: var(--red); font-size: 12.5px; margin: 4px 0 0; font-weight: 600; }
+  .notice { border-radius: 9px; padding: 10px 12px; margin: 0 0 12px; border: 1px solid var(--line); background: #f8faf8; }
+  .notice.error { background: var(--red-soft); border-color: #e5bcbc; color: #5c1b1b; }
+  .notice.warning { background: var(--amber-soft); border-color: #e7d19d; color: #543b07; }
+  .notice.success { background: var(--green-soft); border-color: #bfd6c8; color: #173e2d; }
+  .prototype-note { background: #eef4fa; border: 1px solid #bdd2e6; color: #1d3c59; border-radius: 9px; padding: 9px 12px; margin: 10px 14px; display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; font-size: 12.5px; }
+  .prototype-note strong { display: block; }
+  .status-badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 3px 9px; border: 1px solid var(--line-strong); background: #fff; font-weight: 700; font-size: 12px; white-space: nowrap; }
+  .status-badge::before { content: "●"; font-size: 10px; }
+  .status-badge.blocked, .status-badge.failed { background: var(--red-soft); border-color: #e2b4b4; color: #6b1f1f; }
+  .status-badge.needs_input, .status-badge.interrupted { background: var(--amber-soft); border-color: #e7d19d; color: #573b06; }
+  .status-badge.running, .status-badge.verifying { background: var(--blue-soft); border-color: #bad0e5; color: #21466c; }
+  .status-badge.ready, .status-badge.approved { background: var(--green-soft); border-color: #b8d4c3; color: #16402c; }
+  .status-badge.published { background: #eaf5ee; border-color: #9dc9af; color: #144a2e; }
+  .status-badge.cancelled { background: #f1f2f1; color: #4e5852; }
+  .status-badge .badge-note { font-weight: 500; }
+
+  /* Shells */
+  .wf-header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--line); background: #fff; position: relative; }
+  .wf-brand { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: var(--ink); border: 0; background: transparent; padding: 0; font-weight: 800; }
+  .brand-mark { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--green); color: #fff; font-size: 12px; letter-spacing: .02em; }
+  .public-header .public-nav { display: flex; gap: 14px; align-items: center; margin-left: auto; }
+  .public-nav a, .public-nav button { color: #36443a; text-decoration: none; border: 0; background: transparent; padding: 5px 4px; font-weight: 600; }
+  .public-header .btn { margin-left: 4px; }
+  .workspace-header .header-left, .detail-header .header-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .workspace-header .header-right, .detail-header .header-right { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+  .workspace-nav { display: flex; align-items: center; gap: 4px; }
+  .nav-link { border: 1px solid transparent; background: transparent; border-radius: 7px; padding: 6px 9px; color: #334038; font-weight: 600; }
+  .nav-link.active { background: var(--green-soft); border-color: #c8dccf; color: var(--green-dark); }
+  .nav-link:disabled { color: #7b857e; cursor: not-allowed; }
+  .nav-note { font-size: 10px; background: #eef1ee; border-radius: 99px; padding: 1px 5px; font-weight: 600; }
+  .project-pill { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-strong); background: #f8faf8; border-radius: 7px; padding: 5px 8px; font-weight: 600; color: #2f3d34; max-width: 240px; }
+  .project-pill.muted { color: var(--muted); font-weight: 500; }
+  .account-wrap { position: relative; }
+  .account-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; background: #fff; border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px; min-width: 160px; box-shadow: var(--shadow); }
+  .account-menu p { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .account-menu button { width: 100%; text-align: left; border: 0; background: #fff; padding: 7px 6px; border-radius: 5px; }
+  .account-menu button:hover { background: #f2f5f2; }
+  .workspace-main, .detail-main, .setup-main { padding: 20px 22px 28px; }
+  .page-heading { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; margin-bottom: 14px; flex-wrap: wrap; }
+  .page-heading h1 { margin-bottom: 4px; }
+  .page-footer-links { display: flex; flex-wrap: wrap; gap: 8px 16px; border-top: 1px solid var(--line); margin-top: 20px; padding-top: 12px; font-size: 13px; }
+  .public-site { background: #fbfdfb; }
+  .public-hero { padding: 38px 28px 26px; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 28px; align-items: center; max-width: 1080px; margin: 0 auto; }
+  .public-hero h1 { font-size: 36px; max-width: 560px; margin-bottom: 10px; }
+  .public-hero .lead { font-size: 16px; color: #435047; max-width: 520px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  .hero-preview { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; box-shadow: var(--shadow); }
+  .mini-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; margin-bottom: 10px; }
+  .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mini-box { background: #f7faf7; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; }
+  .mini-box strong { display: block; margin-bottom: 3px; }
+  .mini-diff { margin-top: 10px; background: #f5f8f5; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; white-space: pre-wrap; }
+  .public-section { padding: 22px 28px; max-width: 1080px; margin: 0 auto; border-top: 1px solid var(--line); }
+  .public-section h2 { margin-bottom: 6px; }
+  .features-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .feature-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .feature-card h3 { margin-bottom: 5px; }
+  .feature-card p { margin: 0; color: #47554b; font-size: 13px; }
+  .example-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .example-step { border-left: 3px solid var(--line-strong); padding: 2px 0 2px 10px; }
+  .example-step.active { border-left-color: var(--green); }
+  .example-step strong { display: block; margin-bottom: 3px; }
+  .example-step p { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .public-footer { background: #f2f5f2; border-top: 1px solid var(--line); padding: 16px 28px; display: flex; flex-wrap: wrap; gap: 10px 18px; color: var(--muted); font-size: 12.5px; }
+  .public-footer .footer-spacer { margin-left: auto; }
+  .auth-page { min-height: 480px; display: flex; align-items: center; justify-content: center; padding: 28px 20px; background: #f7faf7; }
+  .auth-card { width: min(460px, 100%); }
+
+  /* Work */
+  .work-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 12px; align-items: flex-end; }
+  .filter-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filter-btn { border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; }
+  .filter-btn[aria-pressed="true"] { background: var(--green-soft); border-color: #a9c8b5; color: var(--green-dark); }
+  .search-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 220px; flex: 0 1 280px; }
+  .search-wrap label { font-size: 12px; color: var(--muted); }
+  .search-wrap input, .field input, .field select, .field textarea { border: 1px solid var(--line-strong); border-radius: 7px; padding: 8px 9px; background: #fff; width: 100%; }
+  .work-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+  .work-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(130px, 1fr) minmax(150px, 1fr) auto; gap: 10px; align-items: center; padding: 12px; border-top: 1px solid var(--line); }
+  .work-row:first-child { border-top: 0; }
+  .work-row:hover { background: #f9fbf9; }
+  .task-title-btn { border: 0; background: transparent; padding: 0; text-align: left; font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-size: 14px; }
+  .task-summary { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .work-row .state-cell { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+  .work-row .next-cell { color: #37453c; font-size: 12.5px; }
+  .work-row .row-action { justify-self: end; }
+  .secondary-links { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 14px; font-size: 13px; }
+  .skeleton { background: #eef2ee; border-radius: 6px; height: 14px; }
+  .skeleton.short { width: 40%; } .skeleton.med { width: 65%; } .skeleton.long { width: 88%; }
+  .skeleton-row { display: grid; gap: 8px; padding: 14px; border-top: 1px solid var(--line); }
+  .skeleton-row:first-child { border-top: 0; }
+  .empty-state { text-align: center; padding: 38px 18px; border: 1px dashed var(--line-strong); border-radius: 12px; background: #fbfdfb; }
+  .empty-state h2 { margin-bottom: 6px; }
+
+  /* Composer */
+  .composer-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(240px, 0.8fr); gap: 18px; align-items: start; }
+  .composer-main { display: grid; gap: 14px; }
+  .field { display: grid; gap: 5px; }
+  .field label { font-weight: 700; font-size: 13px; }
+  .field textarea { min-height: 86px; resize: vertical; }
+  .defaults-card { display: grid; gap: 8px; background: #f8faf8; border: 1px solid var(--line); border-radius: 10px; padding: 13px; }
+  .defaults-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 14px; font-size: 13px; }
+  .defaults-grid dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .defaults-grid dd { margin: 1px 0 0; font-weight: 600; }
+  .composer-summary { position: sticky; top: 12px; display: grid; gap: 10px; }
+  .summary-dl { display: grid; gap: 7px; margin: 0; }
+  .summary-dl dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .summary-dl dd { margin: 1px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  .action-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .advanced-panel, .issue-panel { border: 1px solid var(--line); border-radius: 9px; padding: 12px; background: #fbfdfb; display: grid; gap: 10px; }
+
+  /* Setup/settings/planning */
+  .setup-main { max-width: 900px; }
+  .setup-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.75fr); gap: 16px; align-items: start; }
+  .checklist { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .checklist li { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  .checklist .item-copy { display: grid; gap: 3px; min-width: 200px; flex: 1; }
+  .checklist .item-title { font-weight: 700; }
+  .checklist .item-status { color: var(--muted); font-size: 12.5px; }
+  .status-mark { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex: 0 0 auto; margin-top: 1px; }
+  .status-mark.ok { background: var(--green-soft); color: var(--green-dark); border: 1px solid #b6d2c0; }
+  .status-mark.warn { background: var(--amber-soft); color: #65470a; border: 1px solid #e2cc96; }
+  .next-step-card { border-left: 4px solid var(--green); background: #f7fbf8; }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .settings-card h2 { margin-bottom: 6px; }
+  .settings-card .field { margin-top: 8px; }
+  .details-box { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .details-box summary { cursor: pointer; font-weight: 600; color: #3a4a40; }
+  .details-box pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f8f5; padding: 10px; border-radius: 7px; font-size: 12px; }
+
+  /* Task detail */
+  .detail-header .detail-title { font-weight: 800; overflow-wrap: anywhere; }
+  .divider { color: #93a096; }
+  .attempt-badge { background: #f1f4f1; border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px; font-size: 11.5px; color: #46534a; font-weight: 700; white-space: nowrap; }
+  .detail-action-strip { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .detail-action-copy { display: grid; gap: 3px; min-width: 240px; flex: 1 1 320px; }
+  .detail-action-copy .next-line { font-weight: 700; }
+  .detail-action-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin: 12px 0 14px; }
+  .tab-btn { border: 0; background: transparent; padding: 8px 10px; border-bottom: 3px solid transparent; margin-bottom: -1px; font-weight: 700; color: #4b5a50; }
+  .tab-btn[aria-selected="true"] { color: var(--green-dark); border-bottom-color: var(--green); }
+  .detail-grid { display: grid; gap: 14px; }
+  .overview-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.8fr); gap: 14px; align-items: start; }
+  .metadata-dl { display: grid; gap: 7px; margin: 0; }
+  .metadata-dl dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .metadata-dl dd { margin: 1px 0 0; overflow-wrap: anywhere; }
+  .changes-layout { display: grid; grid-template-columns: minmax(180px, 0.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .file-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  .file-list button { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 8px; font-weight: 600; overflow-wrap: anywhere; }
+  .file-list button[aria-current="true"] { background: var(--green-soft); border-color: #a9c8b5; }
+  .diff-toolbar { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+  .wireframe .changes-layout, .wireframe .detail-grid, .wireframe .overview-grid, .wireframe [role="tabpanel"],
+  .wireframe .overview-grid > *, .wireframe .changes-layout > *, .wireframe .composer-layout > *,
+  .wireframe .setup-grid > *, .wireframe .settings-grid > *, .wireframe .card { min-width: 0; }
+  .diff-scroll { width: 100%; max-width: 100%; }
+  .diff-scroll { border: 1px solid var(--line); border-radius: 9px; background: #fbfdfb; overflow-x: auto; max-width: 100%; }
+  .diff-pre { margin: 0; padding: 10px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; min-width: max-content; }
+  .diff-line { display: block; padding: 0 12px; white-space: pre; }
+  .diff-line.add { background: #e6f4ea; color: #17472d; }
+  .diff-line.del { background: #fce8e8; color: #681f1f; }
+  .diff-line.meta { color: #59665d; background: #f1f5f1; }
+  .check-list { display: grid; gap: 10px; }
+  .check-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+  .check-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .check-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-weight: 700; }
+  .check-icon { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; border: 1px solid var(--line-strong); background: #fff; }
+  .check-icon.passed { background: var(--green-soft); border-color: #b6d2c0; color: var(--green-dark); }
+  .check-icon.failed { background: var(--red-soft); border-color: #e0b4b4; color: #6c1f1f; }
+  .check-detail { margin: 0 0 6px; font-weight: 600; }
+  .check-meta { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+  .check-card details summary { cursor: pointer; font-weight: 600; color: #3e4c43; font-size: 12.5px; }
+  .check-card details pre { white-space: pre-wrap; background: #f5f8f5; padding: 9px; border-radius: 7px; font-size: 12px; overflow-wrap: anywhere; }
+  .required-tag { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: #f1f4f1; border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; color: #47564b; }
+  .timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 0; }
+  .timeline li { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .timeline li:first-child { border-top: 0; }
+  .timeline time { color: var(--muted); font-size: 12px; }
+  .timeline .event-label { font-weight: 600; overflow-wrap: anywhere; }
+  .timeline .event-technical { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .action-panel { margin: 12px 0; border: 1px solid var(--line-strong); border-radius: 10px; padding: 14px; background: #fbfdfb; display: grid; gap: 10px; }
+  .action-panel h3 { margin: 0; }
+  .action-panel .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .action-panel textarea { min-height: 82px; width: 100%; border: 1px solid var(--line-strong); border-radius: 7px; padding: 8px; }
+  .action-panel input, .action-panel select { width: 100%; border: 1px solid var(--line-strong); border-radius: 7px; padding: 8px; background: #fff; }
+  .panel-fields { display: grid; gap: 9px; }
+  .panel-fields .field { gap: 4px; }
+  .permission-note { background: #f7faf7; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 12.5px; color: #3f4d44; }
+
+  .annotations-on [data-note] { position: relative; outline: 1px dashed rgba(31, 90, 61, 0.5); outline-offset: 3px; }
+  .annotations-on [data-note]::after { content: attr(data-note); position: absolute; top: -9px; right: -8px; z-index: 5; display: flex; align-items: center; justify-content: center; width: 19px; height: 19px; border-radius: 50%; background: var(--green); color: #fff; border: 2px solid #fff; font-size: 10px; font-weight: 800; line-height: 1; pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+
+  /* Mobile frame overrides (explicit class so desktop browser can preview 390px) */
+  .device-frame.mobile .wireframe h1 { font-size: 24px; }
+  .device-frame.mobile .wf-header { padding: 10px 12px; gap: 8px; }
+  .device-frame.mobile .public-header .public-nav { order: 3; width: 100%; margin-left: 0; gap: 12px; flex-wrap: wrap; }
+  .device-frame.mobile .public-header .btn { margin-left: auto; }
+  .device-frame.mobile .workspace-header .header-right, .device-frame.mobile .detail-header .header-right { margin-left: 0; }
+  .device-frame.mobile .workspace-main, .device-frame.mobile .detail-main, .device-frame.mobile .setup-main { padding: 14px 12px 22px; }
+  .device-frame.mobile .public-hero { grid-template-columns: 1fr; padding: 22px 16px 18px; gap: 16px; }
+  .device-frame.mobile .public-hero h1 { font-size: 29px; }
+  .device-frame.mobile .public-section { padding: 18px 16px; }
+  .device-frame.mobile .features-grid, .device-frame.mobile .example-flow, .device-frame.mobile .mini-grid,
+  .device-frame.mobile .composer-layout, .device-frame.mobile .overview-grid, .device-frame.mobile .changes-layout,
+  .device-frame.mobile .setup-grid, .device-frame.mobile .settings-grid { grid-template-columns: 1fr; }
+  .device-frame.mobile .composer-summary { position: static; }
+  .device-frame.mobile .work-row { grid-template-columns: 1fr; gap: 6px; }
+  .device-frame.mobile .work-row .row-action { justify-self: start; }
+  .device-frame.mobile .work-row .state-cell { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .device-frame.mobile .detail-action-strip { flex-direction: column; gap: 8px; }
+  .device-frame.mobile .detail-action-copy { flex: 0 0 auto; min-width: 0; }
+  .device-frame.mobile .detail-action-buttons { width: 100%; }
+  .device-frame.mobile .detail-action-buttons .btn { flex: 1 1 auto; }
+  .device-frame.mobile .detail-header .header-left { gap: 6px; }
+  .device-frame.mobile .detail-title { flex: 1 1 100%; order: 3; font-size: 15px; }
+  .device-frame.mobile .tabs { gap: 0; }
+  .device-frame.mobile .tab-btn { padding: 8px 7px; font-size: 13px; }
+  .device-frame.mobile .timeline li { grid-template-columns: 72px minmax(0, 1fr); }
+  .device-frame.mobile .project-pill { max-width: 180px; }
+  .device-frame.mobile .hero-actions .btn, .device-frame.mobile .action-row .btn { flex: 1 1 auto; }
+
+  @media (max-width: 980px) {
+    .design-layout { grid-template-columns: 1fr; }
+    .annotation-panel { position: static; max-height: none; }
+  }
+  @media (max-width: 650px) {
+    .design-layout { padding: 10px; }
+    .device-frame.desktop { max-height: none; }
+    .toolbar-group select { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#preview-column">Skip to wireframe preview</a>
+<div class="design-banner" role="note">
+  <strong>Stage A design packet</strong>
+  <span class="banner-warning">Proposed wireframe — application UI code unchanged</span>
+  <span>Static fictional data · no API calls or network requests</span>
+  <a href="./README.md">Packet index</a>
+</div>
+<header class="design-toolbar" aria-label="Wireframe preview controls">
+  <div class="toolbar-group">
+    <label for="scenario-select">Scenario</label>
+    <select id="scenario-select"></select>
+  </div>
+  <div class="toolbar-group" role="group" aria-label="Preview width">
+    <button type="button" class="toolbar-btn" id="desktop-btn" aria-pressed="true">Desktop</button>
+    <button type="button" class="toolbar-btn" id="mobile-btn" aria-pressed="false">Mobile 390px</button>
+  </div>
+  <div class="toolbar-group">
+    <label><input type="checkbox" id="annotations-toggle" checked> Show annotations</label>
+    <button type="button" class="toolbar-btn" id="sample-fill-btn" hidden>Fill sample task</button>
+    <button type="button" class="toolbar-btn" id="reset-btn">Reset scenario</button>
+  </div>
+</header>
+<div class="design-layout annotations-on" id="design-layout">
+  <section class="preview-column" id="preview-column" aria-label="Wireframe preview">
+    <div class="viewport-caption">
+      <span id="viewport-caption">Desktop wireframe · 1280px intended layout · proposed, not implemented</span>
+      <span>Use the toolbar to switch screens or preview mobile.</span>
+    </div>
+    <div class="device-frame desktop" id="device-frame">
+      <div id="app-root" class="wireframe"></div>
+    </div>
+  </section>
+  <aside class="annotation-panel" id="annotation-panel" aria-label="Wireframe annotations">
+    <h2>Annotations</h2>
+    <p class="annotation-meta" id="annotation-meta"></p>
+    <ol id="annotation-list"></ol>
+    <p class="annotation-help">Numbered markers in the wireframe match these notes. Toggle annotations off to inspect the screen without markers. Acceptance criteria are defined in <code>docs/design/acceptance-criteria.md</code>.</p>
+  </aside>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  const $ = selector => document.querySelector(selector);
+  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[character]));
+
+  const SAMPLE_TASK = {
+    title: 'Add contact preference to permit response',
+    change: 'Update buildPermitResponse so it returns both permitType and contactPreference. Keep the change limited to the synthetic permit response and its fixture.',
+    criteria: 'buildPermitResponse returns permitType and contactPreference\nThe response fixture matches the actual function output\nThe ordinary unit test passes',
+    files: 'src/form.js, fixtures/api-responses.json'
+  };
+  const SAMPLE_BRANCH = 'feature/phase-10';
+  const PROTECTED_BRANCHES = ['main', 'master', 'develop'];
+  const DEFAULT_PUBLISH = {
+    head: 'agent-supervisor/run-42',
+    base: SAMPLE_BRANCH,
+    title: 'Add contact preference to permit response',
+    body: 'Adds contactPreference to the permit response and updates the response fixture. Merging remains manual.'
+  };
+  const CORRECTED_INSTRUCTIONS = 'The previous attempt was blocked because the api-contract check failed: fixtures/api-responses.json did not include the required contactPreference field. Update src/form.js so buildPermitResponse returns both permitType and contactPreference, and update fixtures/api-responses.json to match the actual corrected response. Keep the ordinary test passing.';
+
+  const diffBlocked = `diff --git a/src/form.js b/src/form.js
+--- a/src/form.js
++++ b/src/form.js
+@@ -1,3 +1,4 @@
+-export function buildPermitResponse(permitType = 'residential') {
+-  return { permitType };
++export function buildPermitResponse(permitType = 'residential', contactPreference = 'email') {
++  return { permitType };
+ }`;
+
+  const diffReady = `diff --git a/fixtures/api-responses.json b/fixtures/api-responses.json
+--- a/fixtures/api-responses.json
++++ b/fixtures/api-responses.json
+@@ -1,8 +1,8 @@
+ {
+   "responses": [
+     {
+       "method": "post",
+       "path": "/permits",
+       "status": 201,
+-      "body": { "permitType": "residential" }
++      "body": { "permitType": "residential", "contactPreference": "email" }
+     }
+   ]
+ }
+diff --git a/src/form.js b/src/form.js
+--- a/src/form.js
++++ b/src/form.js
+@@ -1,3 +1,4 @@
+-export function buildPermitResponse(permitType = 'residential') {
+-  return { permitType };
++export function buildPermitResponse(permitType = 'residential', contactPreference = 'email') {
++  return { permitType, contactPreference };
+ }`;
+
+  const failedChecks = [
+    {
+      key: 'tests',
+      name: 'Ordinary tests',
+      required: true,
+      status: 'passed',
+      statusLabel: 'Passed',
+      detail: 'npm test — synthetic permit unit test passed',
+      log: 'synthetic permit unit test passed',
+      digest: 'sha256:4b9f1c2d7a1e'
+    },
+    {
+      key: 'api-contract',
+      name: 'API contract',
+      required: true,
+      status: 'failed',
+      statusLabel: 'Failed',
+      detail: 'fixtures/api-responses.json — required property contactPreference is missing',
+      log: 'POST /permits 201\n- body.contactPreference: required property is missing\nOpenAPI: openapi.json',
+      digest: 'sha256:4b9f1c2d7a1e'
+    }
+  ];
+  const passedChecks = [
+    {
+      key: 'tests',
+      name: 'Ordinary tests',
+      required: true,
+      status: 'passed',
+      statusLabel: 'Passed',
+      detail: 'npm test — synthetic permit unit test passed',
+      log: 'synthetic permit unit test passed',
+      digest: 'sha256:9d2e5a1b6c3f'
+    },
+    {
+      key: 'api-contract',
+      name: 'API contract',
+      required: true,
+      status: 'passed',
+      statusLabel: 'Passed',
+      detail: '1 response fixture matched openapi.json (permitType and contactPreference)',
+      log: 'Validated 1 response fixture against openapi.json\nPOST /permits 201: schema valid',
+      digest: 'sha256:9d2e5a1b6c3f'
+    }
+  ];
+
+  const events = {
+    blocked: [
+      { t: '10:00', dt: '2026-12-22T10:00:00Z', label: 'Task queued (attempt 1)', tech: 'run.queued' },
+      { t: '10:01', dt: '2026-12-22T10:01:00Z', label: 'Agent started working', tech: 'run.running' },
+      { t: '10:03', dt: '2026-12-22T10:03:00Z', label: 'Ordinary tests passed', tech: 'check.passed · tests' },
+      { t: '10:03', dt: '2026-12-22T10:03:20Z', label: 'API contract failed: contactPreference is missing', tech: 'check.failed · api-contract' },
+      { t: '10:04', dt: '2026-12-22T10:04:00Z', label: 'Attempt marked as needing a correction', tech: 'run.blocked · checks_failed' }
+    ],
+    ready: [
+      { t: '10:10', dt: '2026-12-22T10:10:00Z', label: 'Corrected attempt queued (attempt 2)', tech: 'run.queued' },
+      { t: '10:11', dt: '2026-12-22T10:11:00Z', label: 'Agent started working', tech: 'run.running' },
+      { t: '10:15', dt: '2026-12-22T10:15:00Z', label: 'Candidate patch ready for checks', tech: 'run.verifying' },
+      { t: '10:16', dt: '2026-12-22T10:16:00Z', label: 'Ordinary tests passed', tech: 'check.passed · tests' },
+      { t: '10:16', dt: '2026-12-22T10:16:30Z', label: 'API contract passed for 1 response', tech: 'check.passed · api-contract' },
+      { t: '10:16', dt: '2026-12-22T10:16:45Z', label: 'Checks completed — ready for human review', tech: 'run.review_ready' }
+    ],
+    approved: [
+      { t: '10:10', dt: '2026-12-22T10:10:00Z', label: 'Corrected attempt queued (attempt 2)', tech: 'run.queued' },
+      { t: '10:16', dt: '2026-12-22T10:16:45Z', label: 'Checks completed — ready for human review', tech: 'run.review_ready' },
+      { t: '10:22', dt: '2026-12-22T10:22:00Z', label: 'Human reviewer approved the current candidate', tech: 'review.approved' }
+    ],
+    published: [
+      { t: '10:10', dt: '2026-12-22T10:10:00Z', label: 'Corrected attempt queued (attempt 2)', tech: 'run.queued' },
+      { t: '10:16', dt: '2026-12-22T10:16:45Z', label: 'Checks completed — ready for human review', tech: 'run.review_ready' },
+      { t: '10:22', dt: '2026-12-22T10:22:00Z', label: 'Human reviewer approved the current candidate', tech: 'review.approved' },
+      { t: '10:24', dt: '2026-12-22T10:24:00Z', label: 'Draft PR #128 opened against feature/phase-10', tech: 'publication.draft_created' }
+    ],
+    running: [
+      { t: '10:31', dt: '2026-12-22T10:31:00Z', label: 'Task queued (attempt 1)', tech: 'run.queued' },
+      { t: '10:32', dt: '2026-12-22T10:32:00Z', label: 'Agent started working', tech: 'run.running' }
+    ],
+    verifying: [
+      { t: '10:31', dt: '2026-12-22T10:31:00Z', label: 'Task queued (attempt 1)', tech: 'run.queued' },
+      { t: '10:32', dt: '2026-12-22T10:32:00Z', label: 'Agent completed its change', tech: 'run.verifying' },
+      { t: '10:33', dt: '2026-12-22T10:33:00Z', label: 'Independent checks started (worker heartbeat active)', tech: 'run.verifying' }
+    ],
+    needs_input: [
+      { t: '10:40', dt: '2026-12-22T10:40:00Z', label: 'Task queued (attempt 1)', tech: 'run.queued' },
+      { t: '10:41', dt: '2026-12-22T10:41:00Z', label: 'Agent started working', tech: 'run.running' },
+      { t: '10:43', dt: '2026-12-22T10:43:00Z', label: 'Agent asked a question and is waiting for an answer', tech: 'run.needs_input' }
+    ],
+    interrupted: [
+      { t: '10:50', dt: '2026-12-22T10:50:00Z', label: 'Task queued (attempt 1)', tech: 'run.queued' },
+      { t: '10:51', dt: '2026-12-22T10:51:00Z', label: 'Agent started working', tech: 'run.running' },
+      { t: '10:58', dt: '2026-12-22T10:58:00Z', label: 'Worker stopped reporting; lease expired', tech: 'run.interrupted · worker_exit_uncertain' }
+    ]
+  };
+
+  const detailData = {
+    'detail-running': {
+      title: 'Update error message wording',
+      attempt: 1,
+      parentRunId: null,
+      statusLabel: 'Agent working',
+      statusClass: 'running',
+      summary: 'The agent is editing the approved files in a disposable checkout.',
+      nextAction: 'No review action yet. Progress updates automatically while the attempt is active.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'pending',
+      resultCommit: 'not committed (patch artifact pending)',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Update the synthetic error message copy',
+      files: [],
+      binaryFiles: [],
+      diff: '',
+      diffTruncated: false,
+      checks: [],
+      events: events.running
+    },
+    'detail-verifying': {
+      title: 'Add contact preference to permit response',
+      attempt: 2,
+      parentRunId: 41,
+      statusLabel: 'Checking changes',
+      statusClass: 'verifying',
+      summary: 'Independent checks are running against the current candidate. A worker heartbeat owns the verification lease.',
+      nextAction: 'Wait for checks to finish. Manual verification is unavailable while verification is active.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:9d2e5a1b6c3f',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic and response fixture',
+      files: ['src/form.js', 'fixtures/api-responses.json'],
+      binaryFiles: [],
+      diff: diffReady,
+      diffTruncated: false,
+      checks: [],
+      checksRunning: true,
+      events: events.verifying
+    },
+    'detail-needs-input': {
+      title: 'Document scoring rules',
+      attempt: 1,
+      parentRunId: null,
+      statusLabel: 'Needs your answer',
+      statusClass: 'needs_input',
+      summary: 'The agent asked a question before making changes.',
+      nextAction: 'Answer the question to continue with a follow-up attempt.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'pending',
+      resultCommit: 'not committed (no patch yet)',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Document how synthetic scoring examples are explained',
+      files: [],
+      binaryFiles: [],
+      diff: '',
+      diffTruncated: false,
+      checks: [],
+      question: 'Which contact methods should the synthetic permit response accept: email, phone, or both?',
+      events: events.needs_input
+    },
+    'detail-blocked': {
+      title: 'Add contact preference to permit response',
+      attempt: 1,
+      parentRunId: null,
+      statusLabel: 'Needs a correction',
+      statusClass: 'blocked',
+      summary: 'The change is incomplete: the API response is missing contactPreference. Update the form and the response fixture, then rerun checks.',
+      nextAction: 'Create a corrected attempt. The blocked attempt remains in history.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:4b9f1c2d7a1e',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic and response fixture',
+      files: ['src/form.js'],
+      binaryFiles: [],
+      diff: diffBlocked,
+      diffTruncated: false,
+      checks: failedChecks,
+      events: events.blocked
+    },
+    'detail-review-ready': {
+      title: 'Add contact preference to permit response',
+      attempt: 2,
+      parentRunId: 41,
+      statusLabel: 'Ready for review',
+      statusClass: 'ready',
+      summary: 'Checks passed against the current candidate. A human reviewer must approve this exact change before publication.',
+      nextAction: 'Inspect the exact change and check evidence, then approve the candidate.',
+      defaultTab: 'changes',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:9d2e5a1b6c3f',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic and response fixture',
+      files: ['src/form.js', 'fixtures/api-responses.json'],
+      binaryFiles: [],
+      diff: diffReady,
+      diffTruncated: false,
+      checks: passedChecks,
+      events: events.ready
+    },
+    'detail-approved': {
+      title: 'Add contact preference to permit response',
+      attempt: 2,
+      parentRunId: 41,
+      statusLabel: 'Approved for draft publication',
+      statusClass: 'approved',
+      summary: 'Checks passed and a human reviewer approved this exact candidate. Publishing creates one draft PR; it does not merge.',
+      nextAction: 'Publish one draft PR against the configured target branch.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:9d2e5a1b6c3f',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic and response fixture',
+      files: ['src/form.js', 'fixtures/api-responses.json'],
+      binaryFiles: [],
+      diff: diffReady,
+      diffTruncated: false,
+      checks: passedChecks,
+      events: events.approved
+    },
+    'detail-published': {
+      title: 'Add contact preference to permit response',
+      attempt: 2,
+      parentRunId: 41,
+      statusLabel: 'Draft PR opened',
+      statusClass: 'published',
+      summary: 'Draft PR #128 targets feature/phase-10. Merging remains a manual repository action.',
+      nextAction: 'Review the draft PR on GitHub. Merging is not performed by Agent Supervisor.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:9d2e5a1b6c3f',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic and response fixture',
+      files: ['src/form.js', 'fixtures/api-responses.json'],
+      binaryFiles: [],
+      diff: diffReady,
+      diffTruncated: false,
+      checks: passedChecks,
+      events: events.published,
+      prNumber: 128
+    },
+    'detail-interrupted': {
+      title: 'Update error message wording',
+      attempt: 1,
+      parentRunId: null,
+      statusLabel: 'Worker stopped — confirm before retry',
+      statusClass: 'interrupted',
+      summary: 'The previous worker stopped reporting and its lease expired. Confirm it has stopped before retrying so two workers do not edit the same task.',
+      nextAction: 'Reconcile the interrupted run explicitly. No automatic retry is performed.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'unknown',
+      resultCommit: 'unknown',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Update the synthetic error message copy',
+      files: [],
+      binaryFiles: [],
+      diff: '',
+      diffTruncated: false,
+      checks: [],
+      events: events.interrupted
+    },
+    'detail-large-diff': {
+      title: 'Add contact preference to permit response',
+      attempt: 2,
+      parentRunId: 41,
+      statusLabel: 'Ready for review',
+      statusClass: 'ready',
+      summary: 'Checks passed against the current candidate. Inspect the bounded diff and binary-file notice before approval.',
+      nextAction: 'Inspect the available diff and approve or return to Work.',
+      defaultTab: 'changes',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:9d2e5a1b6c3f',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic, fixture and image asset',
+      files: ['src/form.js', 'fixtures/api-responses.json'],
+      binaryFiles: ['assets/synthetic-logo.png'],
+      diff: diffReady,
+      diffTruncated: true,
+      truncatedMessage: 'Showing the first 2,048 characters of 12,840. Download or inspect the stored patch for the full diff.',
+      checks: passedChecks,
+      events: events.ready
+    },
+    'detail-stale-error': {
+      title: 'Add contact preference to permit response',
+      attempt: 2,
+      parentRunId: 41,
+      statusLabel: 'Ready for review',
+      statusClass: 'ready',
+      summary: 'The candidate changed while you were reviewing it. The previous approval no longer applies.',
+      nextAction: 'Reload the current candidate and approve again after fresh checks.',
+      defaultTab: 'overview',
+      baseCommit: '9f3c2a1',
+      patchDigest: 'sha256:9d2e5a1b6c3f',
+      resultCommit: 'patch artifact stored',
+      runner: 'Claude Code 2.1.295',
+      scopeSummary: 'Synthetic permit application form logic and response fixture',
+      files: ['src/form.js', 'fixtures/api-responses.json'],
+      binaryFiles: [],
+      diff: diffReady,
+      diffTruncated: false,
+      checks: passedChecks,
+      events: events.ready,
+      staleError: true
+    }
+  };
+
+  const workTasks = [
+    {
+      id: 'task-contact',
+      title: 'Add contact preference to permit response',
+      state: 'Needs a correction',
+      statusClass: 'blocked',
+      detail: 'detail-blocked',
+      next: 'View failed check',
+      group: 'attention',
+      summary: 'Attempt 1 · API contract failed',
+      search: 'contact preference permit response fixture api contract'
+    },
+    {
+      id: 'task-errors',
+      title: 'Update error message wording',
+      state: 'Agent working',
+      statusClass: 'running',
+      detail: 'detail-running',
+      next: 'View progress',
+      group: 'running',
+      summary: 'Attempt 1 · running',
+      search: 'update error message wording'
+    },
+    {
+      id: 'task-question',
+      title: 'Document scoring rules',
+      state: 'Needs your answer',
+      statusClass: 'needs_input',
+      detail: 'detail-needs-input',
+      next: 'Answer question',
+      group: 'attention',
+      summary: 'Attempt 1 · question waiting',
+      search: 'document scoring rules question'
+    },
+    {
+      id: 'task-validate',
+      title: 'Validate permit response schema',
+      state: 'Ready for review',
+      statusClass: 'ready',
+      detail: 'detail-review-ready',
+      next: 'Review changes',
+      group: 'review',
+      summary: 'Attempt 2 · 2 checks passed',
+      search: 'validate permit response schema ready review checks'
+    },
+    {
+      id: 'task-license',
+      title: 'Add license header',
+      state: 'Draft PR opened',
+      statusClass: 'published',
+      detail: 'detail-published',
+      next: 'View delivery',
+      group: 'done',
+      summary: 'Attempt 1 · Draft PR #126',
+      search: 'add license header draft pr'
+    }
+  ];
+
+  const scenarios = {
+    'public-home': {
+      group: 'Public',
+      label: 'Public visitor — Home',
+      notes: [
+        { n: 1, title: 'Public shell only', text: 'Public visitors see product identity, Features, Demo, Docs and Try demo. No operator workspace, Planning or Settings navigation appears before sign-in.', refs: 'AC-01, AC-02, AC-15' },
+        { n: 2, title: 'Concrete product example', text: 'The hero preview shows the actual task-to-diff workflow with synthetic data. Copy avoids migration history and repeated safety slogans.', refs: 'AC-15, AC-19' },
+        { n: 3, title: 'Limits and privacy stay truthful', text: 'Self-hosted setup and provider/data-handling limits are stated once. Public routes make no private API calls; the operator sign-in link is in the footer only.', refs: 'AC-01, AC-15' }
+      ]
+    },
+    'demo': {
+      group: 'Public',
+      label: 'Public demo — Synthetic sample workspace',
+      notes: [
+        { n: 1, title: 'Explicit demo boundary', text: 'A persistent Synthetic sample workspace label and Exit demo action make it clear this is fictional static data, not a private project.', refs: 'AC-01, AC-15' },
+        { n: 2, title: 'Blocked outcome explained before logs', text: 'The failed API-contract requirement is written in plain language next to the result. Raw digest/log details are available inside collapsed disclosures.', refs: 'AC-14, AC-15' },
+        { n: 3, title: 'Corrected sample result', text: 'The corrected attempt shows exact diff, passed checks and coherent timestamps. A reviewer would approve next in a real configured project; the demo does not call private APIs.', refs: 'AC-07, AC-08, AC-15' }
+      ]
+    },
+    'signin': {
+      group: 'Access',
+      label: 'Sign in — Private deep link',
+      notes: [
+        { n: 1, title: 'Destination preserved without leaking data', text: 'The sign-in screen uses a minimal public shell and states that the user will return to the requested task after authentication. Private run details are not rendered before auth.', refs: 'AC-01, AC-03' },
+        { n: 2, title: 'Recoverable credential entry', text: 'The portal secret field is editable, labelled, and stored only for this self-hosted tab session. Submitting simulates loading and returns to the intended task.', refs: 'AC-03, AC-17' }
+      ]
+    },
+    'signin-error': {
+      group: 'Access',
+      label: 'Sign in — Rejected key (error)',
+      notes: [
+        { n: 1, title: 'Plain-language rejection', text: 'The 401 response becomes an actionable message and keeps an editable form with a preserved destination; the raw code stays under Details.', refs: 'AC-03, AC-14' },
+        { n: 2, title: 'No workspace leaked', text: 'No private workspace header, task title, repository selector or stale data is shown while authentication is rejected.', refs: 'AC-01, AC-03' }
+      ]
+    },
+    'setup-no-repo': {
+      group: 'Setup',
+      label: 'Setup — No configured repository',
+      notes: [
+        { n: 1, title: 'Focused setup shell', text: 'Signed-in state with no configured project shows only setup/help/session controls, not daily Work navigation or secret inputs.', refs: 'AC-01, AC-04' },
+        { n: 2, title: 'Server configuration stays outside task forms', text: 'Setup steps explain server-side repository/agent/checks configuration and point to docs. GitHub/provider credentials are not requested in ordinary task forms.', refs: 'AC-04, AC-15' }
+      ]
+    },
+    'setup': {
+      group: 'Setup',
+      label: 'Setup — Project readiness blockers (loading/error interactive)',
+      notes: [
+        { n: 1, title: 'Real blockers and one next action', text: 'The checklist separates configured from verified/ready and highlights the next unresolved action. Buttons simulate verification loading and success/failure; no request is sent.', refs: 'AC-04, AC-14' },
+        { n: 2, title: 'Work limited with reason', text: 'Work is not presented as ready until the checklist clears. The user is pointed to Project settings for publishing target configuration.', refs: 'AC-02, AC-04' }
+      ]
+    },
+    'settings': {
+      group: 'Setup',
+      label: 'Project settings — Secondary tool',
+      notes: [
+        { n: 1, title: 'Configuration out of daily flow', text: 'Project settings is reachable from the secondary link, not the daily task composer. It summarizes connection, default agent, checks and publishing target without displaying secrets.', refs: 'AC-04, U7' },
+        { n: 2, title: 'Protected branch guard', text: 'Saving a protected branch (main/master/develop) shows an inline error and does not pretend to accept it. Saving phase-10 simulates completing setup.', refs: 'AC-04, AC-14' }
+      ]
+    },
+    'work': {
+      group: 'Work',
+      label: 'Work — Attention-first task list',
+      notes: [
+        { n: 1, title: 'Work and New task lead', text: 'Work shows attention items first with readable state and next action; New task is the primary action. Planning and Project settings are secondary links.', refs: 'AC-02, AC-05, AC-06' },
+        { n: 2, title: 'Filters and search are real controls', text: 'Filters/search update the list; no-match results show a distinct message with Clear filters, not an empty workspace claim.', refs: 'AC-05, AC-10' },
+        { n: 3, title: 'State-driven row actions', text: 'Each row opens the matching task detail state (blocked, running, needs input, review-ready, published).', refs: 'AC-05, AC-09, AC-13' }
+      ]
+    },
+    'work-loading': {
+      group: 'Work',
+      label: 'Work — Loading state',
+      notes: [
+        { n: 1, title: 'Accessible loading, no fake data', text: 'Skeleton rows carry a loading status; no invented counts, tasks or actions appear while the request is pending.', refs: 'AC-05, AC-17' }
+      ]
+    },
+    'work-empty': {
+      group: 'Work',
+      label: 'Work — Empty workspace',
+      notes: [
+        { n: 1, title: 'Empty is not filtered-empty', text: 'A workspace with no tasks explains what to do next and offers New task; it is distinct from no search/filter matches.', refs: 'AC-05' }
+      ]
+    },
+    'work-error': {
+      group: 'Work',
+      label: 'Work — Load error',
+      notes: [
+        { n: 1, title: 'Recoverable error', text: 'The primary message says work could not load and offers Try again; the raw code is under Details. Retrying simulates loading and recovery.', refs: 'AC-05, AC-14' }
+      ]
+    },
+    'planning': {
+      group: 'Secondary',
+      label: 'Planning — Secondary tool',
+      notes: [
+        { n: 1, title: 'Planning stays available but secondary', text: 'Existing planning items/dependencies remain reachable without forcing users to understand epics or planning items to complete daily work.', refs: 'AC-12, U6, U8' },
+        { n: 2, title: 'Dependency reliability backlog', text: 'Per-item dependency selectors and partial-save recovery remain tracked in U6; backend dependence validation stays authoritative.', refs: 'AC-12, U6' }
+      ]
+    },
+    'new-task': {
+      group: 'Work',
+      label: 'New task — One reviewed composer',
+      notes: [
+        { n: 1, title: 'One scoped composer', text: 'Title, change, acceptance criteria and approved files are reviewed together with one Start task action; no separate Prepare then Queue steps.', refs: 'AC-06, U8' },
+        { n: 2, title: 'Visible defaults with source', text: 'Agent, resolved base revision and check profile are shown with sources. Unsupported branch/profile selectors are not invented; title/defaults depend on recommended API additions UD-01/02.', refs: 'AC-06, UD-01, UD-02' },
+        { n: 3, title: 'Validation preserves input', text: 'Submitting missing fields shows inline errors associated with fields and keeps values. The prototype toolbar can fill sample values for review.', refs: 'AC-06, AC-17' }
+      ]
+    },
+    'new-task-error': {
+      group: 'Work',
+      label: 'New task — Backend conflict (values preserved)',
+      notes: [
+        { n: 1, title: 'Conflict keeps the user in place', text: 'A runner-not-ready conflict explains the reason, offers recovery, preserves all entered fields and puts the raw code under Details. No silent retry or automatic agent switch.', refs: 'AC-06, AC-14' }
+      ]
+    },
+    'detail-running': {
+      group: 'Task detail',
+      label: 'Task detail — Running',
+      notes: [
+        { n: 1, title: 'Task context stays visible', text: 'Back to Work, task title, attempt and status remain in the contextual header; tabs are scoped to this task rather than global navigation.', refs: 'AC-02, AC-07' },
+        { n: 2, title: 'Progress without premature actions', text: 'Running shows progress and secondary Cancel only; review/approval actions are unavailable until checks and review readiness exist.', refs: 'AC-13' }
+      ]
+    },
+    'detail-verifying': {
+      group: 'Task detail',
+      label: 'Task detail — Checking changes (worker-owned)',
+      notes: [
+        { n: 1, title: 'No conflicting manual verify', text: 'While a worker/verifier owns the active lease, the screen explains background verification and does not offer a duplicate manual Run checks action.', refs: 'AC-13, R2 trust-boundary' },
+        { n: 2, title: 'Checks pending', text: 'The Checks tab reports that checks are running rather than showing passed evidence before it exists.', refs: 'AC-13, AC-14' }
+      ]
+    },
+    'detail-needs-input': {
+      group: 'Task detail',
+      label: 'Task detail — Needs input',
+      notes: [
+        { n: 1, title: 'Question and answer path', text: 'Needs input shows the agent question and an Answer question action using follow-up semantics, not blocked-attempt correction.', refs: 'AC-09, U5' },
+        { n: 2, title: 'Input validation and preserved context', text: 'Empty answers show an inline error; submitting simulates a follow-up attempt and explains what was recorded in the prototype.', refs: 'AC-09, AC-14' }
+      ]
+    },
+    'detail-blocked': {
+      group: 'Task detail',
+      label: 'Task detail — Blocked (create corrected attempt)',
+      notes: [
+        { n: 1, title: 'Plain-language failure before raw details', text: 'The failed API-contract requirement is explained in plain language next to Create corrected attempt; raw logs/digest stay in Checks/Details.', refs: 'AC-09, AC-14' },
+        { n: 2, title: 'Correct next-attempt path, not follow-up', text: 'Create corrected attempt opens instructions and starts attempt 2 with parentRunId retained. It does not call the needs_input-only follow-up endpoint and keeps the blocked attempt in history.', refs: 'AC-09, UD-10' },
+        { n: 3, title: 'Actual candidate evidence', text: 'Changes shows the diff that was checked (the form changed but fixture did not), bound to the candidate digest.', refs: 'AC-07, AC-09' }
+      ]
+    },
+    'detail-review-ready': {
+      group: 'Task detail',
+      label: 'Task detail — Ready for review',
+      notes: [
+        { n: 1, title: 'Exact diff is reviewable', text: 'Changes shows changed files and the exact escaped diff for the current candidate, with long lines scrolling only inside the code region.', refs: 'AC-07, AC-16' },
+        { n: 2, title: 'Checks passed is not approval', text: 'The action strip says checks passed and a human must approve this exact candidate; Checks tab exposes binding digest and logs.', refs: 'AC-08, AC-14' },
+        { n: 3, title: 'Authority before action', text: 'Approve candidate uses authoritative gate/approval state from API (UD-04); the confirmation records a reviewer label in audit history, not verified identity.', refs: 'AC-08, UD-04, UD-15' }
+      ]
+    },
+    'detail-approved': {
+      group: 'Task detail',
+      label: 'Task detail — Approved, ready to publish draft',
+      notes: [
+        { n: 1, title: 'Approval and publication are separate', text: 'Approval is shown as recorded for the exact candidate; Publish draft PR is a separate explicit next action with a publication review panel.', refs: 'AC-08, U2' },
+        { n: 2, title: 'Publication states external effect', text: 'The publish panel shows actual head branch, configured target, title/body and states: Creates one draft PR. Does not merge. No merge action exists.', refs: 'AC-08, AC-15' }
+      ]
+    },
+    'detail-published': {
+      group: 'Task detail',
+      label: 'Task detail — Draft PR opened',
+      notes: [
+        { n: 1, title: 'Delivery result, not a merge', text: 'Published state offers Open draft PR and refresh status; merging remains manual. No merge button is rendered.', refs: 'AC-08, AC-15' },
+        { n: 2, title: 'Evidence remains inspectable', text: 'Changes, Checks and Activity remain available after publication so the reviewed candidate and evidence stay auditable.', refs: 'AC-07, AC-08' }
+      ]
+    },
+    'detail-large-diff': {
+      group: 'Task detail',
+      label: 'Task detail — Large/binary diff notice',
+      notes: [
+        { n: 1, title: 'Bounded honest diff display', text: 'Truncated diff shows how much is displayed and points to the full stored patch; binary files are listed with a clear unsupported-preview message instead of pretending to show content.', refs: 'AC-07, AC-16' }
+      ]
+    },
+    'detail-stale-error': {
+      group: 'Task detail',
+      label: 'Task detail — Candidate changed (stale approval error)',
+      notes: [
+        { n: 1, title: 'Stale candidate blocks approval', text: 'A candidate change invalidates approval/evidence for the previous digest; the screen explains the change, disables approval until reload, and offers Reload candidate. Raw code stays under Details.', refs: 'AC-07, AC-08, AC-14' }
+      ]
+    },
+    'detail-interrupted': {
+      group: 'Task detail',
+      label: 'Task detail — Interrupted worker, reconcile',
+      notes: [
+        { n: 1, title: 'Explicit reconciliation before retry', text: 'Interrupted state explains the worker may still be stopping and requires explicit reconcile retry/fail/cancel with a note; no automatic retry.', refs: 'AC-09, U5' },
+        { n: 2, title: 'No stale checks or approval', text: 'No approval/publication controls appear and Checks remains empty until a reconciled attempt produces evidence.', refs: 'AC-08, AC-09' }
+      ]
+    },
+    'detail-loading': {
+      group: 'Task detail',
+      label: 'Task detail — Loading state',
+      notes: [
+        { n: 1, title: 'Stable loading shell', text: 'Loading keeps task context stable and shows accessible loading status/skeletons without fake outcome or action controls.', refs: 'AC-02, AC-17' }
+      ]
+    },
+    'detail-error': {
+      group: 'Task detail',
+      label: 'Task detail — Load error',
+      notes: [
+        { n: 1, title: 'Recoverable task load error', text: 'The error explains the task could not load, offers Try again/Back to Work, and keeps raw code in Details.', refs: 'AC-03, AC-05, AC-14' }
+      ]
+    }
+  };
+
+  const state = {
+    scenario: 'public-home',
+    viewport: 'desktop',
+    annotations: true,
+    activeTab: 'overview',
+    workFilter: 'all',
+    workSearch: '',
+    workTasks: workTasks.map(task => ({ ...task })),
+    demoAttempt: 'blocked',
+    prototypeNote: null,
+    accountOpen: false,
+    actor: 'reviewer-name',
+    detailPanel: null,
+    correctionOpen: false,
+    correctionText: '',
+    correctionError: '',
+    answerText: '',
+    answerError: '',
+    approvalError: '',
+    publishError: '',
+    publish: { ...DEFAULT_PUBLISH },
+    publication: { number: 128, head: DEFAULT_PUBLISH.head, base: DEFAULT_PUBLISH.base },
+    signinKey: '',
+    signinError: '',
+    signinSubmitting: false,
+    setup: { repoVerified: false, publisherConfigured: false, verifying: false, verifyError: false },
+    allowedBranchText: SAMPLE_BRANCH,
+    settingsError: '',
+    settingsSaved: false,
+    reconcileNote: '',
+    newTask: { title: '', change: '', criteria: '', files: '', advanced: false, issueOpen: false, errors: {}, submitting: false, submitError: null },
+    timer: null,
+    fileSelected: 0
+  };
+
+  function clearPrototypeTimer() {
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+  }
+
+  function defaultDetailTab(scenario) {
+    if (scenario === 'demo') return state.demoAttempt === 'blocked' ? 'overview' : 'changes';
+    return detailData[scenario]?.defaultTab || 'overview';
+  }
+
+  function setScenario(id, { notice = null } = {}) {
+    if (!scenarios[id]) return;
+    clearPrototypeTimer();
+    state.scenario = id;
+    state.workFilter = 'all';
+    state.workSearch = '';
+    state.accountOpen = false;
+    state.prototypeNote = notice;
+    state.detailPanel = null;
+    state.actionBusy = null;
+    state.correctionOpen = false;
+    state.correctionText = '';
+    state.correctionError = '';
+    state.answerText = '';
+    state.answerError = '';
+    state.approvalError = '';
+    state.publishError = '';
+    state.signinError = '';
+    state.signinSubmitting = false;
+    state.settingsError = '';
+    state.settingsSaved = false;
+    state.reconcileNote = '';
+    state.allowedBranchText = SAMPLE_BRANCH;
+    state.activeTab = defaultDetailTab(id);
+    state.fileSelected = 0;
+    state.publish = { ...DEFAULT_PUBLISH };
+    state.publication = { number: 128, head: DEFAULT_PUBLISH.head, base: DEFAULT_PUBLISH.base };
+    state.setup = { repoVerified: false, publisherConfigured: false, verifying: false, verifyError: false };
+    if (id === 'setup-verify-error') state.setup.verifyError = true;
+    if (id === 'demo') state.demoAttempt = 'blocked';
+    if (id === 'signin' || id === 'signin-error') state.signinKey = '';
+    if (id === 'new-task' || id === 'new-task-error') {
+      state.newTask = { title: '', change: '', criteria: '', files: '', advanced: false, issueOpen: false, errors: {}, submitting: false, submitError: null };
+      if (id === 'new-task-error') {
+        state.newTask = { ...SAMPLE_TASK, advanced: false, issueOpen: false, errors: {}, submitting: false, submitError: { message: 'Claude Code isn’t ready: the configured version is not available.', recovery: 'Choose an enabled agent in Project settings or fix readiness before starting.', code: 'RUNNER_NOT_READY' } };
+      }
+    }
+    render();
+  }
+
+  function showPrototypeNote(message) {
+    state.prototypeNote = message;
+    render();
+  }
+
+  function render(focusSelector = null) {
+    const frame = $('#device-frame');
+    frame.className = `device-frame ${state.viewport}`;
+    $('#viewport-caption').textContent = state.viewport === 'mobile'
+      ? 'Mobile wireframe · 390px frame · proposed, not implemented'
+      : 'Desktop wireframe · 1280px intended layout · proposed, not implemented';
+    $('#desktop-btn').setAttribute('aria-pressed', String(state.viewport === 'desktop'));
+    $('#mobile-btn').setAttribute('aria-pressed', String(state.viewport === 'mobile'));
+    $('#annotations-toggle').checked = state.annotations;
+    const layout = $('#design-layout');
+    layout.classList.toggle('annotations-on', state.annotations);
+    layout.classList.toggle('annotations-off', !state.annotations);
+    $('#sample-fill-btn').hidden = !['new-task', 'new-task-error'].includes(state.scenario);
+    $('#scenario-select').value = state.scenario;
+    renderAnnotations();
+    $('#app-root').innerHTML = renderScenario();
+    if (focusSelector) {
+      requestAnimationFrame(() => {
+        const target = document.querySelector(focusSelector);
+        if (!target) return;
+        target.focus();
+        if (target.tagName === 'INPUT' && typeof target.value === 'string') {
+          try { target.setSelectionRange(target.value.length, target.value.length); } catch { /* ignore input type restrictions */ }
+        }
+      });
+    }
+  }
+
+  function renderAnnotations() {
+    const definition = scenarios[state.scenario];
+    $('#annotation-meta').textContent = `${definition.label} · marker numbers correspond to the notes below.`;
+    $('#annotation-list').innerHTML = definition.notes.map(note => `
+      <li>
+        <span class="ann-num">${note.n}</span><strong>${escapeHtml(note.title)}</strong>
+        <p>${escapeHtml(note.text)}</p>
+        <span class="ann-refs">${escapeHtml(note.refs)}</span>
+      </li>`).join('');
+  }
+
+  function brandButton(action = 'home') {
+    return `<button type="button" class="wf-brand" data-action="${action}" aria-label="Agent Supervisor home">
+      <span class="brand-mark" aria-hidden="true">AS</span><span>Agent Supervisor</span>
+    </button>`;
+  }
+
+  function publicHeader() {
+    return `<header class="wf-header public-header">
+      ${brandButton('home')}
+      <nav class="public-nav" aria-label="Public" data-note="1">
+        <a href="#wf-features">Features</a>
+        <button type="button" data-action="try-demo">Demo</button>
+        <a href="#wf-docs">Docs</a>
+      </nav>
+      <button type="button" class="btn primary" data-action="try-demo">Try demo</button>
+    </header>`;
+  }
+
+  function publicFooter() {
+    return `<footer class="public-footer">
+      <span>Agent Supervisor</span>
+      <a href="#wf-docs">Docs</a>
+      <button type="button" class="link-button" data-action="docs">Self-hosted setup</button>
+      <span class="footer-spacer"></span>
+      <button type="button" class="link-button" data-action="open-signin">Operator sign in</button>
+    </footer>`;
+  }
+
+  function demoHeader() {
+    return `<header class="wf-header demo-header">
+      ${brandButton('exit-demo')}
+      <span class="status-badge" data-note="1">Synthetic sample workspace</span>
+      <div class="header-right" style="margin-left:auto"><button type="button" class="link-button" data-action="exit-demo">Exit demo</button></div>
+    </header>`;
+  }
+
+  function accountMenu() {
+    return `<div class="account-wrap">
+      <button type="button" class="nav-link" data-action="toggle-account" aria-expanded="${state.accountOpen}">Account <span aria-hidden="true">▾</span></button>
+      ${state.accountOpen ? `<div class="account-menu" role="menu">
+        <p>Signed in with portal key<br>Self-hosted operator session</p>
+        <button type="button" role="menuitem" data-action="signout">Sign out</button>
+      </div>` : ''}
+    </div>`;
+  }
+
+  function workspaceHeader({ active = 'work', setupIncomplete = false, noRepo = false } = {}) {
+    const projectLabel = noRepo ? 'No project selected' : 'sample/permits';
+    const nav = noRepo
+      ? `<nav class="workspace-nav" aria-label="Workspace"><button type="button" class="nav-link active" aria-current="page">Setup</button></nav>`
+      : setupIncomplete
+        ? `<nav class="workspace-nav" aria-label="Workspace">
+            <button type="button" class="nav-link" disabled title="Finish setup to use Work" aria-describedby="work-limited-note">Work <span class="nav-note">finish setup</span></button>
+            <button type="button" class="nav-link active" aria-current="page">Project settings</button>
+          </nav>`
+        : `<nav class="workspace-nav" aria-label="Workspace">
+            <button type="button" class="nav-link ${active === 'work' ? 'active' : ''}" ${active === 'work' ? 'aria-current="page"' : ''} data-action="work">Work</button>
+            ${active === 'planning' ? `<button type="button" class="nav-link active" aria-current="page">Planning</button>` : ''}
+            ${active === 'settings' ? `<button type="button" class="nav-link active" aria-current="page">Project settings</button>` : ''}
+          </nav>`;
+    return `<header class="wf-header workspace-header">
+      <div class="header-left">
+        ${brandButton(noRepo ? 'home' : 'back-work')}
+        <span class="project-pill ${noRepo ? 'muted' : ''}" aria-label="Current project">${escapeHtml(projectLabel)}</span>
+      </div>
+      ${nav}
+      <div class="header-right">
+        <button type="button" class="link-button" data-action="help">Help</button>
+        ${accountMenu()}
+      </div>
+    </header>`;
+  }
+
+  function prototypeNoteHtml() {
+    if (!state.prototypeNote) return '';
+    return `<div class="prototype-note" role="status"><div><strong>Prototype simulation · no request sent</strong>${escapeHtml(state.prototypeNote)}</div><button type="button" class="btn small" data-action="dismiss-note">Dismiss</button></div>`;
+  }
+
+  function renderScenario() {
+    switch (state.scenario) {
+      case 'public-home': return renderPublicHome();
+      case 'demo': return renderDemo();
+      case 'signin': return renderSignin(false);
+      case 'signin-error': return renderSignin(true);
+      case 'setup-no-repo': return renderSetupNoRepo();
+      case 'setup': return renderSetupReadiness();
+      case 'settings': return renderSettings();
+      case 'planning': return renderPlanning();
+      case 'work': return renderWork('normal');
+      case 'work-loading': return renderWork('loading');
+      case 'work-empty': return renderWork('empty');
+      case 'work-error': return renderWork('error');
+      case 'new-task': return renderNewTask();
+      case 'new-task-error': return renderNewTask();
+      case 'detail-loading': return renderDetailLoading();
+      case 'detail-error': return renderDetailError();
+      case 'detail-running':
+      case 'detail-verifying':
+      case 'detail-needs-input':
+      case 'detail-blocked':
+      case 'detail-review-ready':
+      case 'detail-large-diff':
+      case 'detail-stale-error':
+      case 'detail-approved':
+      case 'detail-published':
+      case 'detail-interrupted':
+        return renderTaskDetail(detailData[state.scenario], state.scenario);
+      default: return renderPublicHome();
+    }
+  }
+
+  function renderPublicHome() {
+    return `<div class="public-site">
+      <div>${publicHeader()}</div>
+      <main>
+        <section class="public-hero">
+          <div data-note="2">
+            <p class="eyebrow">Scoped coding tasks · inspectable changes</p>
+            <h1>From coding task to reviewed changes.</h1>
+            <p class="lead">Run a task with your configured coding agent, inspect the patch and check results, then open a draft pull request.</p>
+            <div class="hero-actions">
+              <button type="button" class="btn primary" data-action="try-demo">Try demo</button>
+              <button type="button" class="btn" data-action="docs">Self-hosted setup</button>
+            </div>
+          </div>
+          <div class="hero-preview" aria-label="Example task preview">
+            <div class="mini-head"><span>Add contact preference to permit response</span><span class="status-badge blocked">Needs a correction</span></div>
+            <div class="mini-grid">
+              <div class="mini-box"><strong>Scoped change</strong><code>src/form.js</code><br><code>fixtures/api-responses.json</code></div>
+              <div class="mini-box"><strong>Why blocked</strong>The API response is missing <code>contactPreference</code>.</div>
+            </div>
+            <div class="mini-diff">- "body": { "permitType": "residential" }
++ "body": { "permitType": "residential", "contactPreference": "email" }</div>
+          </div>
+        </section>
+        <section class="public-section" id="wf-features">
+          <h2>Small surface, complete workflow</h2>
+          <p class="muted">One task list, one composer and one task detail surface keep decisions visible without exposing implementation routes.</p>
+          <div class="features-grid">
+            <article class="feature-card"><h3>Describe the change</h3><p>Set acceptance criteria and approved files. Server-backed defaults are visible before you start.</p></article>
+            <article class="feature-card"><h3>Inspect the exact change and checks</h3><p>Review the diff and independent check evidence, with failed requirements explained in plain language.</p></article>
+            <article class="feature-card"><h3>Approve as a human</h3><p>Checks passing is not approval. A reviewer approves the exact candidate and its digest.</p></article>
+            <article class="feature-card"><h3>Publish one draft PR</h3><p>An explicit action opens one draft pull request against the configured target branch. Merging stays manual.</p></article>
+          </div>
+        </section>
+        <section class="public-section">
+          <h2>What happens after a failed check?</h2>
+          <p class="muted">A concrete example from the synthetic permit app: fix the real response, update the fixture, rerun independent checks, then review.</p>
+          <div class="example-flow">
+            <div class="example-step active"><strong>1. Checks fail</strong><p>Ordinary tests pass, but the response fixture lacks <code>contactPreference</code>.</p></div>
+            <div class="example-step"><strong>2. Correct and rerun</strong><p>A corrected attempt changes the function and fixture; fresh evidence is bound to the new candidate.</p></div>
+            <div class="example-step"><strong>3. Approve and publish</strong><p>A human approves the exact diff, then publishes a draft PR. Merging remains manual.</p></div>
+          </div>
+        </section>
+        <section class="public-section" id="wf-docs">
+          <h2 data-note="3">Run it on your own infrastructure.</h2>
+          <p>Agent Supervisor is a self-hosted operator workspace. Account onboarding and hosted multi-user services are not part of this release.</p>
+          <p class="muted">Task prompts and the files your agent reads may be sent to the model provider you configure. Review provider data-handling terms before using private information.</p>
+          <div class="hero-actions">
+            <button type="button" class="btn" data-action="docs">Read setup and limits</button>
+            <button type="button" class="btn" data-action="open-signin">Operator sign in</button>
+          </div>
+        </section>
+      </main>
+      ${publicFooter()}
+    </div>`;
+  }
+
+  function renderDiff(diffText) {
+    const lines = String(diffText || '').split('\n');
+    return lines.map(line => {
+      let cls = '';
+      if (line.startsWith('+') && !line.startsWith('+++')) cls = 'add';
+      else if (line.startsWith('-') && !line.startsWith('---')) cls = 'del';
+      else if (line.startsWith('@@') || line.startsWith('diff --git') || line.startsWith('---') || line.startsWith('+++')) cls = 'meta';
+      return `<span class="diff-line ${cls}">${escapeHtml(line)}</span>`;
+    }).join('');
+  }
+
+  function renderChecks(data, demo = false) {
+    if (data.checksRunning) {
+      return `<div class="card" role="status"><h2>Checking changes…</h2><p>Independent checks are running for the current candidate. A worker heartbeat owns this verification; manual re-run is unavailable while it is active.</p></div>`;
+    }
+    if (!data.checks || data.checks.length === 0) {
+      return `<div class="card"><h2>Checks haven’t run yet</h2><p class="muted">No check evidence exists for this attempt. Checks run independently after the agent finishes its change.</p></div>`;
+    }
+    const stale = Boolean(data.staleError);
+    return `<div class="detail-grid">
+      <div class="status-line"><h2>Required checks</h2><p class="muted">Evidence is bound to candidate <code>${escapeHtml(data.patchDigest)}</code>.</p></div>
+      ${stale ? `<div class="notice warning" role="alert"><strong>Stale evidence:</strong> this evidence was produced for an earlier candidate digest and cannot be approved. Reload the candidate and rerun checks.</div>` : ''}
+      <div class="check-list">${data.checks.map(check => `
+        <article class="check-card"${check.status === 'failed' ? ' data-note="1"' : ''}>
+          <div class="check-head">
+            <div class="check-title"><span class="check-icon ${check.status}" aria-hidden="true">${check.status === 'passed' ? '✓' : '!'}</span>${escapeHtml(check.name)} <span class="required-tag">Required</span></div>
+            <span class="status-badge ${check.status === 'passed' ? 'ready' : 'failed'}">${escapeHtml(check.statusLabel)}</span>
+          </div>
+          <p class="check-detail">${escapeHtml(check.detail)}</p>
+          <p class="check-meta">Candidate digest: <code>${escapeHtml(check.digest)}</code></p>
+          <details><summary>View log</summary><pre>${escapeHtml(check.log)}</pre></details>
+          ${check.status === 'failed' && !demo ? `<div class="action-row" style="margin-top:10px"><button type="button" class="btn primary" data-action="open-correction">Create corrected attempt</button></div>` : ''}
+        </article>`).join('')}
+      </div>
+    </div>`;
+  }
+
+  function renderActivity(data) {
+    return `<div class="card">
+      <h2>Activity</h2>
+      <p class="muted">Ordered durable events for this attempt. Raw event names and payloads stay under Details.</p>
+      <ol class="timeline">${data.events.map(event => `
+        <li>
+          <time datetime="${escapeHtml(event.dt)}">${escapeHtml(event.t)}</time>
+          <div>
+            <div class="event-label">${escapeHtml(event.label)}</div>
+            <details class="event-technical"><summary>Technical details</summary><code>${escapeHtml(event.tech)}</code></details>
+          </div>
+        </li>`).join('')}
+      </ol>
+    </div>`;
+  }
+
+  function renderChanges(data, demo = false) {
+    const files = data.files || [];
+    if (!data.diff && files.length === 0) {
+      return `<div class="card"><h2>No candidate changes to inspect yet</h2><p class="muted">There is no completed patch artifact for this attempt. Changes appear after the agent finishes and verification prepares the candidate.</p></div>`;
+    }
+    const selected = files[Math.min(state.fileSelected, Math.max(files.length - 1, 0))] || files[0] || '';
+    return `<div class="detail-grid">
+      ${data.diffTruncated ? `<div class="notice warning" role="note" data-note="1"><strong>Large change:</strong> ${escapeHtml(data.truncatedMessage || 'Showing a bounded portion of the stored patch.')}</div>` : ''}
+      <div class="changes-layout">
+        <div class="card">
+          <h3>Changed files</h3>
+          <ul class="file-list">${files.map((file, index) => `<li><button type="button" data-action="select-file" data-index="${index}" aria-current="${index === Math.min(state.fileSelected, Math.max(files.length - 1, 0))}">${escapeHtml(file)}</button></li>`).join('')}</ul>
+          ${data.binaryFiles?.length ? `<div class="field-hint" style="margin-top:8px">Binary / unsupported preview: ${data.binaryFiles.map(escapeHtml).join(', ')}</div>` : ''}
+        </div>
+        <div class="card">
+          <div class="diff-toolbar"><h3>${escapeHtml(selected || 'Candidate diff')}</h3><span class="muted">Candidate <code>${escapeHtml(data.patchDigest)}</code></span></div>
+          <div class="diff-scroll" tabindex="0" role="region" aria-label="Candidate diff for ${escapeHtml(selected || 'current file')}">
+            <pre class="diff-pre">${renderDiff(data.diff)}</pre>
+          </div>
+          <details class="details-box"><summary>Technical details</summary><pre>Attempt ${escapeHtml(data.attempt)} · base ${escapeHtml(data.baseCommit)} · patch ${escapeHtml(data.patchDigest)} · ${escapeHtml(data.resultCommit)}</pre></details>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderOverview(data, scenarioId, demo = false) {
+    const isNeedsInput = scenarioId === 'detail-needs-input';
+    const isInterrupted = scenarioId === 'detail-interrupted';
+    const isReviewable = ['detail-review-ready', 'detail-large-diff', 'detail-stale-error', 'detail-approved', 'detail-published'].includes(scenarioId);
+    return `<div class="overview-grid">
+      <div class="detail-grid">
+        <section class="card" data-note="${isNeedsInput ? '1' : isInterrupted ? '1' : '2'}">
+          <h2>Outcome</h2>
+          <p>${escapeHtml(data.summary)}</p>
+          <p class="muted"><strong>Next:</strong> ${escapeHtml(data.nextAction)}</p>
+          ${data.staleError ? `<div class="notice error" role="alert"><strong>This candidate changed while you were reviewing it.</strong> The previous approval no longer applies. Review the latest changes and approve again. <details class="details-box"><summary>Details</summary><code>REVIEW_APPROVAL_STALE</code></details></div>` : ''}
+          ${isReviewable && !demo ? `<div class="permission-note" style="margin-top:10px"><strong>Review decision:</strong> ${scenarioId === 'detail-approved' || scenarioId === 'detail-published' ? `Approved by ${escapeHtml(state.actor || 'reviewer-name')} for candidate <code>${escapeHtml(data.patchDigest)}</code>.` : 'Checks passed does not equal human approval. Approve this exact candidate in the action strip before publication.'}</div>` : ''}
+          ${isReviewable && demo ? `<details class="details-box"><summary>Sample walkthrough notes</summary><p>Blocked attempt 1 kept in history; attempt 2 has fresh checks on its candidate digest. In a configured project a reviewer would approve this candidate next.</p></details>` : ''}
+        </section>
+        ${isNeedsInput ? `<section class="card" role="region" aria-label="Answer the agent question">
+          <h3>Agent question</h3>
+          <p><strong>${escapeHtml(data.question)}</strong></p>
+          <div class="field"><label for="answer-text">Your answer</label>
+            <textarea id="answer-text" data-detailfield="answer" aria-describedby="answer-hint${state.answerError ? ' answer-error' : ''}">${escapeHtml(state.answerText)}</textarea>
+            <p class="field-hint" id="answer-hint">This records a new follow-up attempt for a needs-input run with the question context.</p>
+            ${state.answerError ? `<p class="field-error" id="answer-error" role="alert">${escapeHtml(state.answerError)}</p>` : ''}
+          </div>
+          <div class="action-row"><button type="button" class="btn primary" data-action="answer-submit" ${state.actionBusy ? 'disabled' : ''}>${state.actionBusy === 'answer' ? 'Sending…' : 'Send answer'}</button></div>
+        </section>` : ''}
+        ${isInterrupted ? `<section class="card" role="region" aria-label="Reconcile interrupted run" data-note="2">
+          <h3>Reconcile interrupted run</h3>
+          <p class="muted">The worker exit was uncertain. Confirm the old worker stopped before retrying. Actions are explicit and require a note.</p>
+          <div class="field"><label for="reconcile-note">Reconciliation note</label><input id="reconcile-note" data-detailfield="reconcile" value="${escapeHtml(state.reconcileNote)}" placeholder="What did you check before retrying?" /></div>
+          <div class="action-row">
+            <button type="button" class="btn primary" data-action="reconcile" data-choice="retry">Requeue after reconciliation</button>
+            <button type="button" class="btn" data-action="reconcile" data-choice="fail">Close as failed</button>
+            <button type="button" class="btn danger" data-action="reconcile" data-choice="cancel">Close as cancelled</button>
+          </div>
+        </section>` : ''}
+      </div>
+      <aside class="card">
+        <h3>Candidate</h3>
+        <dl class="metadata-dl">
+          <div><dt>Attempt</dt><dd>${escapeHtml(data.attempt)}${data.parentRunId ? ` · parent run #${escapeHtml(data.parentRunId)}` : ''}</dd></div>
+          <div><dt>Base revision</dt><dd><code>${escapeHtml(data.baseCommit)}</code></dd></div>
+          <div><dt>Candidate patch digest</dt><dd><code>${escapeHtml(data.patchDigest)}</code></dd></div>
+          <div><dt>Result artifact</dt><dd>${escapeHtml(data.resultCommit)}</dd></div>
+          <div><dt>Agent / version</dt><dd>${escapeHtml(data.runner)}</dd></div>
+          <div><dt>Approved scope</dt><dd>${escapeHtml(data.scopeSummary)}</dd></div>
+        </dl>
+      </aside>
+    </div>`;
+  }
+
+  function renderDetailActionStrip(data, scenarioId, demo) {
+    let actions = '';
+    let next = '';
+    if (scenarioId === 'demo') {
+      if (state.demoAttempt === 'blocked') {
+        actions = `<button type="button" class="btn primary" data-action="demo-corrected">View corrected attempt</button>
+          <button type="button" class="btn" data-action="exit-demo">Exit demo</button>`;
+      } else {
+        actions = `<button type="button" class="btn" data-action="demo-blocked">Back to blocked attempt</button>
+          <button type="button" class="btn primary" data-action="exit-demo">Exit demo</button>`;
+      }
+      next = state.demoAttempt === 'blocked'
+        ? 'Synthetic walkthrough · blocked by failed API contract; no private data or API calls.'
+        : 'Synthetic walkthrough · Checks passed; human approval would be next in a configured project.';
+    } else if (scenarioId === 'detail-running') {
+      actions = `<button type="button" class="btn danger" data-action="cancel-run">Cancel run</button>`;
+      next = 'Agent working · progress refreshes in the background while this attempt is active.';
+    } else if (scenarioId === 'detail-verifying') {
+      actions = `<button type="button" class="btn danger" data-action="cancel-run">Cancel run</button>`;
+      next = 'Checking changes · verification is worker-owned; no conflicting manual re-run is offered.';
+    } else if (scenarioId === 'detail-needs-input') {
+      actions = `<button type="button" class="btn primary" data-action="focus-answer">Answer question</button>
+        <button type="button" class="btn danger" data-action="cancel-run">Cancel run</button>`;
+      next = 'Needs your answer · answer the question to continue with a follow-up attempt.';
+    } else if (scenarioId === 'detail-blocked') {
+      actions = `<button type="button" class="btn primary" data-action="open-correction">Create corrected attempt</button>
+        <button type="button" class="btn" data-action="tab" data-tab="checks">View failed check</button>`;
+      next = 'Needs a correction · failed API contract on the current candidate.';
+    } else if (scenarioId === 'detail-review-ready' || scenarioId === 'detail-large-diff') {
+      actions = `<button type="button" class="btn primary" data-action="open-approve">Approve candidate</button>
+        <button type="button" class="btn" data-action="tab" data-tab="changes">Review changes</button>`;
+      next = 'Ready for review · Checks passed; human approval is still required.';
+    } else if (scenarioId === 'detail-stale-error') {
+      actions = `<button type="button" class="btn primary" data-action="reload-candidate">Reload candidate</button>
+        <button type="button" class="btn" disabled title="Reload the changed candidate before approving">Approve candidate</button>`;
+      next = 'Candidate changed · previous approval/evidence is stale; reload before approving.';
+    } else if (scenarioId === 'detail-approved') {
+      actions = `<button type="button" class="btn primary" data-action="open-publish">Publish draft PR</button>`;
+      next = `Approved by ${escapeHtml(state.actor || 'reviewer-name')} · publishing creates one draft PR and does not merge.`;
+    } else if (scenarioId === 'detail-published') {
+      actions = `<a href="#prototype" class="btn primary link-btn" data-action="open-pr">Open draft PR <span aria-hidden="true">↗</span></a>
+        <button type="button" class="btn" data-action="refresh-pr">Refresh PR status</button>`;
+      next = 'Draft PR #128 opened · merging remains manual.';
+    } else if (scenarioId === 'detail-interrupted') {
+      actions = `<button type="button" class="btn primary" data-action="tab" data-tab="overview">Review recovery</button>`;
+      next = 'Worker stopped — confirm it stopped before retrying; no automatic retry.';
+    }
+    return `<div class="detail-action-strip">
+      <div class="detail-action-copy"><span class="muted">Next action</span><span class="next-line">${next}</span></div>
+      <div class="detail-action-buttons">${actions}</div>
+    </div>`;
+  }
+
+  function renderDetailPanels(data, scenarioId) {
+    let html = '';
+    if (state.correctionOpen && scenarioId === 'detail-blocked') {
+      html += `<section class="action-panel" role="region" aria-label="Create corrected attempt" data-note="2">
+        <div class="panel-head"><h3>Create corrected attempt (attempt 2)</h3><button type="button" class="link-button" data-action="cancel-correction">Cancel</button></div>
+        <p class="muted">Uses the same task and base revision. The blocked attempt stays in history and remains the parent run.</p>
+        <div class="field"><label for="correction-text">Corrected instructions</label>
+          <textarea id="correction-text" data-detailfield="correction" aria-describedby="correction-hint${state.correctionError ? ' correction-error' : ''}">${escapeHtml(state.correctionText || CORRECTED_INSTRUCTIONS)}</textarea>
+          <p class="field-hint" id="correction-hint">This records the blocked run as the parent and starts attempt 2. It does not use the needs-input follow-up endpoint.</p>
+          ${state.correctionError ? `<p class="field-error" id="correction-error" role="alert">${escapeHtml(state.correctionError)}</p>` : ''}
+        </div>
+        <div class="action-row"><button type="button" class="btn primary" data-action="start-correction" ${state.actionBusy ? 'disabled' : ''}>${state.actionBusy === 'correction' ? 'Starting attempt…' : 'Start corrected attempt'}</button></div>
+      </section>`;
+    }
+    if (state.detailPanel === 'approve' && ['detail-review-ready', 'detail-large-diff'].includes(scenarioId)) {
+      html += `<section class="action-panel" role="region" aria-label="Approve candidate" data-note="3">
+        <div class="panel-head"><h3>Approve this exact candidate?</h3><button type="button" class="link-button" data-action="cancel-panel">Cancel</button></div>
+        <p class="muted">Approval is recorded with candidate digest <code>${escapeHtml(data.patchDigest)}</code>. Passing checks alone does not authorize publication.</p>
+        <div class="panel-fields">
+          <div class="field"><label for="approval-actor">Reviewer name</label>
+            <input id="approval-actor" data-detailfield="actor" value="${escapeHtml(state.actor)}" aria-describedby="approval-actor-hint${state.approvalError ? ' approval-error' : ''}" />
+            <p class="field-hint" id="approval-actor-hint">This operator-entered label is recorded in audit history. It is not a verified user account.</p>
+            ${state.approvalError ? `<p class="field-error" id="approval-error" role="alert">${escapeHtml(state.approvalError)}</p>` : ''}
+          </div>
+        </div>
+        <div class="action-row"><button type="button" class="btn primary" data-action="confirm-approve" ${state.actionBusy ? 'disabled' : ''}>${state.actionBusy === 'approve' ? 'Approving…' : 'Confirm approval'}</button></div>
+      </section>`;
+    }
+    if (state.detailPanel === 'publish' && scenarioId === 'detail-approved') {
+      html += `<section class="action-panel" role="region" aria-label="Publish draft PR" data-note="2">
+        <div class="panel-head"><h3>Publish draft PR</h3><button type="button" class="link-button" data-action="cancel-panel">Cancel</button></div>
+        <p class="permission-note"><strong>Creates one draft PR. Does not merge.</strong> The reviewer approved this exact candidate; merging remains a manual repository action.</p>
+        <div class="panel-fields">
+          <div class="field"><label for="publish-head">Head branch</label><input id="publish-head" data-publish="head" value="${escapeHtml(state.publish.head)}" aria-describedby="publish-head-hint" /><p class="field-hint" id="publish-head-hint">A dedicated non-protected branch distinct from the target branch.</p></div>
+          <div class="field"><label for="publish-base">Target branch</label><select id="publish-base" data-publish="base">${[SAMPLE_BRANCH].map(branch => `<option value="${escapeHtml(branch)}" ${state.publish.base === branch ? 'selected' : ''}>${escapeHtml(branch)}</option>`).join('')}</select><p class="field-hint">Only configured allowed non-protected branches are listed. main, master and develop are blocked.</p></div>
+          <div class="field"><label for="publish-title">PR title</label><input id="publish-title" data-publish="title" value="${escapeHtml(state.publish.title)}" /></div>
+          <div class="field"><label for="publish-body">PR body (optional)</label><textarea id="publish-body" data-publish="body">${escapeHtml(state.publish.body)}</textarea></div>
+        </div>
+        ${state.publishError ? `<p class="field-error" role="alert">${escapeHtml(state.publishError)}</p>` : ''}
+        <div class="action-row"><button type="button" class="btn primary" data-action="confirm-publish" ${state.actionBusy ? 'disabled' : ''}>${state.actionBusy === 'publish' ? 'Publishing…' : 'Publish draft PR'}</button></div>
+      </section>`;
+    }
+    return html;
+  }
+
+  function renderTabs(data, scenarioId, demo) {
+    const tabs = ['overview', 'changes', 'checks', 'activity'];
+    const active = tabs.includes(state.activeTab) ? state.activeTab : 'overview';
+    let content = '';
+    if (active === 'overview') content = renderOverview(data, scenarioId, demo);
+    else if (active === 'changes') content = renderChanges(data, demo);
+    else if (active === 'checks') content = renderChecks(data, demo);
+    else content = renderActivity(data);
+    return `<div class="tabs" role="tablist" aria-label="Task details">
+        ${tabs.map(tab => `<button type="button" class="tab-btn" role="tab" id="tab-${tab}" aria-controls="tab-panel-${tab}" aria-selected="${active === tab}" tabindex="${active === tab ? '0' : '-1'}" data-action="tab" data-tab="${tab}" ${tab === 'changes' ? 'data-note="1"' : ''}>${tab[0].toUpperCase() + tab.slice(1)}</button>`).join('')}
+      </div>
+      <section id="tab-panel-${active}" role="tabpanel" aria-labelledby="tab-${active}" tabindex="0">${content}</section>`;
+  }
+
+  function renderDemo() {
+    return renderTaskDetail(null, 'demo', { demo: true, demoAttempt: state.demoAttempt });
+  }
+
+  function renderSignin(isError) {
+    const error = isError || state.signinError;
+    return `<div class="public-site">
+      <header class="wf-header public-header">
+        ${brandButton('home')}
+        <div class="header-right" style="margin-left:auto"><button type="button" class="link-button" data-action="help">Help</button></div>
+      </header>
+      <main class="auth-page">
+        <section class="card auth-card" data-note="1">
+          <p class="eyebrow">Private workspace</p>
+          <h1>Sign in to continue</h1>
+          <p class="muted">Enter the portal secret configured for this self-hosted workspace. You’ll return to the task you opened after signing in.</p>
+          ${error ? `<div class="notice error" role="alert" data-note="1"><strong>That portal secret wasn’t accepted.</strong> Check the value provided by your administrator and try again.<details class="details-box"><summary>Details</summary><code>401 INVALID_PORTAL_KEY</code></details></div>` : ''}
+          <form id="signin-form" data-note="2">
+            <div class="field">
+              <label for="signin-key">Portal secret</label>
+              <input id="signin-key" type="password" autocomplete="off" value="${escapeHtml(state.signinKey)}" aria-describedby="signin-hint${error ? ' signin-error' : ''}" />
+              <p class="field-hint" id="signin-hint">Stored only in this browser tab for this self-hosted session. It is not an individual user account.</p>
+              ${state.signinError ? `<p class="field-error" id="signin-error" role="alert">${escapeHtml(state.signinError)}</p>` : ''}
+            </div>
+            <div class="action-row" style="margin-top:12px">
+              <button type="submit" class="btn primary" ${state.signinSubmitting ? 'disabled' : ''}>${state.signinSubmitting ? 'Signing in…' : 'Sign in'}</button>
+              <button type="button" class="btn" data-action="back-home">Back to home</button>
+            </div>
+          </form>
+          <p class="field-hint" style="margin-top:10px">Destination preserved: the task review you requested. Private task details are not shown before sign-in.</p>
+        </section>
+      </main>
+    </div>`;
+  }
+
+  function renderSetupNoRepo() {
+    return `<div class="setup-shell">
+      ${workspaceHeader({ noRepo: true, setupIncomplete: true })}
+      <main class="setup-main" data-note="1">
+        <p class="eyebrow">Setup</p>
+        <h1>Connect your first project</h1>
+        <p class="lead">This self-hosted workspace is signed in, but no repository is configured for operator work yet. Setup happens on the server; no provider or GitHub secrets are entered in task forms.</p>
+        <section class="card" style="margin-top:14px">
+          <h2>What needs to be in place</h2>
+          <ol class="checklist" style="margin-top:10px">
+            <li><span class="status-mark warn" aria-hidden="true">1</span><div class="item-copy"><span class="item-title">Configure repository scope on the server</span><span class="item-status">Set one explicitly opted-in repository ID and local mirror path.</span></div></li>
+            <li><span class="status-mark warn" aria-hidden="true">2</span><div class="item-copy"><span class="item-title">Install and pin an agent CLI</span><span class="item-status">Keep provider credentials in the server environment and verify readiness with preflight.</span></div></li>
+            <li><span class="status-mark warn" aria-hidden="true">3</span><div class="item-copy"><span class="item-title">Configure checks and a publishing target</span><span class="item-status">Use a trusted check profile and allowed non-protected target branch.</span></div></li>
+            <li><span class="status-mark warn" aria-hidden="true">4</span><div class="item-copy"><span class="item-title">Verify the worker isolation boundary</span><span class="item-status">Run preflight and the isolation check before using private code.</span></div></li>
+          </ol>
+          <div class="action-row" style="margin-top:14px" data-note="2">
+            <button type="button" class="btn primary" data-action="docs">Open setup guide</button>
+            <button type="button" class="btn" data-action="help">Help</button>
+          </div>
+          <p class="field-hint" style="margin-top:10px">Prototype review: use the Scenario selector to preview the configured Work screen; no server setup is performed here.</p>
+        </section>
+      </main>
+    </div>`;
+  }
+
+  function nextSetupStep() {
+    if (!state.setup.repoVerified) return {
+      title: 'Verify the repository connection before starting work.',
+      body: 'Confirm the configured repository identity and permissions. This is the next unresolved setup action.',
+      action: `<button type="button" class="btn primary" data-action="verify-repo" ${state.setup.verifying ? 'disabled' : ''}>${state.setup.verifying ? 'Verifying repository…' : state.setup.verifyError ? 'Try verification again' : 'Verify repository connection'}</button>`
+    };
+    if (!state.setup.publisherConfigured) return {
+      title: 'Configure an allowed publishing target.',
+      body: 'Draft PR publication needs at least one allowed non-protected target branch. Continue in Project settings.',
+      action: `<button type="button" class="btn primary" data-action="settings">Open Project settings</button>`
+    };
+    return {
+      title: 'Setup complete. You can now open Work.',
+      body: 'Repository verification, agent readiness, checks and publishing target are in place.',
+      action: `<button type="button" class="btn primary" data-action="work">Open Work</button>`
+    };
+  }
+
+  function renderSetupReadiness() {
+    const step = nextSetupStep();
+    const repoCopy = state.setup.repoVerified
+      ? 'Verified — repository identity and permissions checked.'
+      : state.setup.verifyError
+        ? 'Configured, but verification failed. Check the repository connection on the server and try again.'
+        : 'Configured, not yet verified. Confirm identity and permissions before starting work.';
+    return `<div class="setup-shell">
+      ${workspaceHeader({ setupIncomplete: true })}
+      <main class="setup-main">
+        <p class="eyebrow">Setup</p>
+        <h1>Finish setting up sample/permits</h1>
+        <p class="lead" id="work-limited-note">Work is limited until setup is complete: ${state.setup.repoVerified ? state.setup.publisherConfigured ? 'ready to open Work' : 'publishing target is not configured' : 'repository connection is not verified'}.</p>
+        <div class="setup-grid" style="margin-top:14px">
+          <section class="card" data-note="1">
+            <h2>Readiness checklist</h2>
+            <ul class="checklist" style="margin-top:10px">
+              <li>
+                <span class="status-mark ${state.setup.repoVerified ? 'ok' : 'warn'}" aria-hidden="true">${state.setup.repoVerified ? '✓' : '!'}</span>
+                <div class="item-copy"><span class="item-title">Repository connection</span><span class="item-status">${repoCopy}</span></div>
+                ${!state.setup.repoVerified ? `<button type="button" class="btn small" data-action="verify-repo" ${state.setup.verifying ? 'disabled' : ''}>${state.setup.verifying ? 'Verifying…' : state.setup.verifyError ? 'Try again' : 'Verify'}</button>` : ''}
+              </li>
+              <li><span class="status-mark ok" aria-hidden="true">✓</span><div class="item-copy"><span class="item-title">Default agent</span><span class="item-status">Ready — Claude Code 2.1.295</span></div></li>
+              <li><span class="status-mark ok" aria-hidden="true">✓</span><div class="item-copy"><span class="item-title">Checks</span><span class="item-status">Configured — node-api@1 (ordinary tests + API contract)</span></div></li>
+              <li>
+                <span class="status-mark ${state.setup.publisherConfigured ? 'ok' : 'warn'}" aria-hidden="true">${state.setup.publisherConfigured ? '✓' : '!'}</span>
+                <div class="item-copy"><span class="item-title">Publishing target</span><span class="item-status">${state.setup.publisherConfigured ? `Configured — ${escapeHtml(state.allowedBranchText)}` : 'Not configured — add an allowed non-protected target branch.'}</span></div>
+                ${!state.setup.publisherConfigured ? `<button type="button" class="btn small" data-action="settings">Open settings</button>` : ''}
+              </li>
+            </ul>
+            ${state.setup.verifyError ? `<div class="notice error" role="alert" style="margin-top:12px"><strong>We couldn’t verify the repository connection.</strong> Check the server configuration and try again.<details class="details-box"><summary>Details</summary><code>GITHUB_VERIFY_FAILED</code></details></div>` : ''}
+          </section>
+          <aside class="detail-grid">
+            <section class="card next-step-card" role="status" data-note="2">
+              <h2>Next unresolved action</h2>
+              <h3 style="margin-top:8px">${escapeHtml(step.title)}</h3>
+              <p class="muted">${escapeHtml(step.body)}</p>
+              <div class="action-row">${step.action}</div>
+            </section>
+            <section class="card">
+              <h3>Server-side configuration</h3>
+              <p class="muted">Provider keys and GitHub tokens stay in the server environment and are never requested in these forms.</p>
+              <button type="button" class="btn small" data-action="docs">Open setup guide</button>
+            </section>
+          </aside>
+        </div>
+      </main>
+    </div>`;
+  }
+
+  function renderSettings() {
+    const branch = state.allowedBranchText;
+    return `<div class="setup-shell">
+      ${workspaceHeader({ active: 'settings' })}
+      ${prototypeNoteHtml()}
+      <main class="setup-main">
+        <div class="page-heading">
+          <div><p class="eyebrow">Secondary tool</p><h1>Project settings</h1><p class="muted">Connection, default agent, checks and draft-publication target for sample/permits.</p></div>
+          <button type="button" class="btn" data-action="back-work">← Work</button>
+        </div>
+        <div class="settings-grid">
+          <section class="card settings-card" data-note="1">
+            <h2>Repository connection</h2>
+            <p class="muted">${state.setup.repoVerified ? 'Verified — identity and permissions checked.' : 'Configured on the server; not yet verified in this session.'}</p>
+            <div class="action-row">
+              <button type="button" class="btn ${state.setup.repoVerified ? '' : 'primary'}" data-action="verify-repo" ${state.setup.verifying ? 'disabled' : ''}>${state.setup.verifying ? 'Verifying…' : state.setup.verifyError ? 'Try verification again' : state.setup.repoVerified ? 'Verify again' : 'Verify repository connection'}</button>
+            </div>
+            ${state.setup.verifyError ? `<div class="notice error" role="alert" style="margin-top:10px"><strong>Verification failed.</strong> Check the server repository configuration and try again.<details class="details-box"><summary>Details</summary><code>GITHUB_VERIFY_FAILED</code></details></div>` : ''}
+          </section>
+          <section class="card settings-card">
+            <h2>Default agent</h2>
+            <p><strong>Claude Code 2.1.295</strong> <span class="status-badge ready">Ready</span></p>
+            <p class="muted">Repository default; pinned and verified by preflight. No provider key is shown here.</p>
+            <details class="details-box"><summary>Diagnostics (technical)</summary><pre>Runner: claude_code\nVersion: 2.1.295\nSelection source: repository default\nSecrets: configured on server (not displayed)</pre></details>
+          </section>
+          <section class="card settings-card">
+            <h2>Checks</h2>
+            <p><strong>node-api@1</strong> <span class="status-badge ready">Configured</span></p>
+            <p class="muted">Trusted check profile: ordinary tests + API contract. Definitions are resolved from server configuration so checks cannot be invented in the browser.</p>
+          </section>
+          <section class="card settings-card" data-note="2">
+            <h2>Publishing target</h2>
+            <p class="muted">Only allowed non-protected branches can receive draft PRs. <code>main</code>, <code>master</code> and <code>develop</code> are rejected. Merging remains manual.</p>
+            <div class="field">
+              <label for="allowed-branch">Allowed target branch</label>
+              <input id="allowed-branch" value="${escapeHtml(branch)}" aria-describedby="allowed-branch-hint${state.settingsError ? ' settings-error' : ''}" />
+              <p class="field-hint" id="allowed-branch-hint">Example: feature/phase-10 (dedicated phase/feature branch).</p>
+              ${state.settingsError ? `<p class="field-error" id="settings-error" role="alert">${escapeHtml(state.settingsError)}</p>` : ''}
+            </div>
+            <div class="action-row" style="margin-top:8px">
+              <button type="button" class="btn primary" data-action="save-publishing">${state.setup.publisherConfigured ? 'Save target branch' : 'Save target branch'}</button>
+            </div>
+            ${state.settingsSaved ? `<div class="notice success" role="status" style="margin-top:10px">Publishing target saved for future runs. ${state.setup.repoVerified && state.setup.publisherConfigured ? `<div class="action-row" style="margin-top:8px"><button type="button" class="btn small primary" data-action="work">Open Work</button></div>` : 'Next: verify the repository connection.'}</div>` : ''}
+          </section>
+        </div>
+        <details class="details-box"><summary>Advanced diagnostics (technical)</summary><pre>Project: sample/permits\nAPI base: same origin /api\nSession: portal key stored in browser tab sessionStorage\nSchema/IDs: visible in details where useful; no secrets displayed</pre></details>
+      </main>
+    </div>`;
+  }
+
+  function renderPlanning() {
+    return `<div class="setup-shell">
+      ${workspaceHeader({ active: 'planning' })}
+      <main class="setup-main">
+        <div class="page-heading">
+          <div><p class="eyebrow">Secondary tool</p><h1>Planning</h1><p class="muted">Use Planning for multi-step stories and dependencies. For a single scoped change, start from Work with New task.</p></div>
+          <button type="button" class="btn" data-action="back-work">← Work</button>
+        </div>
+        <section class="card" data-note="1">
+          <h2>Planning items</h2>
+          <ul class="work-list" style="margin-top:10px">
+            <li class="work-row" style="grid-template-columns: minmax(0,1.6fr) 1fr 1fr auto">
+              <div><strong>Add contact preference</strong><span class="task-summary">Task · internal</span></div>
+              <div><span class="status-badge blocked">Needs a correction</span></div>
+              <div class="next-cell">Dependencies: none</div>
+              <div class="row-action"><button type="button" class="btn small" data-action="settings">Settings</button></div>
+            </li>
+            <li class="work-row" style="grid-template-columns: minmax(0,1.6fr) 1fr 1fr auto">
+              <div><strong>Update API docs</strong><span class="task-summary">Task · internal</span></div>
+              <div><span class="status-badge ready">Planned</span></div>
+              <div class="next-cell">Depends on: Add contact preference</div>
+              <div class="row-action"><button type="button" class="btn small" disabled title="Dependency is not complete">Start run</button></div>
+            </li>
+          </ul>
+          <p class="field-hint" data-note="2" style="margin-top:10px">Existing planning features stay reachable. Per-item dependency selectors and partial-save recovery are tracked in U6; backend dependency validation remains authoritative.</p>
+        </section>
+      </main>
+    </div>`;
+  }
+
+  function getFilteredTasks() {
+    const query = state.workSearch.trim().toLowerCase();
+    return state.workTasks.filter(task => {
+      const filterOk = state.workFilter === 'all'
+        || (state.workFilter === 'attention' && task.group === 'attention')
+        || (state.workFilter === 'running' && task.group === 'running')
+        || (state.workFilter === 'review' && task.group === 'review');
+      const searchOk = !query || task.title.toLowerCase().includes(query) || task.summary.toLowerCase().includes(query) || task.search.includes(query);
+      return filterOk && searchOk;
+    });
+  }
+
+  function renderWorkListRows(tasks) {
+    return tasks.map(task => `<li class="work-row">
+      <div>
+        <button type="button" class="task-title-btn" data-scenario="${escapeHtml(task.detail)}">${escapeHtml(task.title)}</button>
+        <span class="task-summary">${escapeHtml(task.summary)}</span>
+      </div>
+      <div class="state-cell"><span class="status-badge ${escapeHtml(task.statusClass)}">${escapeHtml(task.state)}</span></div>
+      <div class="next-cell">Next: ${escapeHtml(task.next)}</div>
+      <div class="row-action"><button type="button" class="btn small" data-scenario="${escapeHtml(task.detail)}">${escapeHtml(task.next)}</button></div>
+    </li>`).join('');
+  }
+
+  function renderWork(mode) {
+    const header = workspaceHeader({ active: 'work' });
+    if (mode === 'loading') {
+      return `<div class="workspace-shell">${header}<main class="workspace-main">
+        <div class="page-heading"><div><p class="eyebrow">Project work</p><h1>Work</h1></div></div>
+        <div role="status" aria-live="polite" data-note="1"><p class="muted">Loading work…</p><div class="work-list" aria-hidden="true">
+          ${[1,2,3,4].map(() => `<div class="skeleton-row"><div class="skeleton med"></div><div class="skeleton short"></div></div>`).join('')}
+        </div></div>
+      </main></div>`;
+    }
+    if (mode === 'error') {
+      return `<div class="workspace-shell">${header}<main class="workspace-main">
+        <div class="page-heading"><div><p class="eyebrow">Project work</p><h1>Work</h1></div></div>
+        <section class="card error-panel" role="alert" data-note="1">
+          <h2>We couldn’t load your work.</h2>
+          <p class="muted">Your tasks are unchanged. Check the connection and try again.</p>
+          <div class="action-row"><button type="button" class="btn primary" data-action="retry-work">Try again</button></div>
+          <details class="details-box"><summary>Details</summary><code>NETWORK_ERROR</code></details>
+        </section>
+      </main></div>`;
+    }
+    if (mode === 'empty') {
+      return `<div class="workspace-shell">${header}<main class="workspace-main">
+        <div class="page-heading"><div><p class="eyebrow">Project work</p><h1>Work</h1></div><button type="button" class="btn primary" data-action="new-task">New task</button></div>
+        <section class="empty-state" data-note="1">
+          <h2>No tasks yet</h2>
+          <p class="muted">Describe a scoped change and start your first task.</p>
+          <div class="action-row" style="justify-content:center;margin-top:12px"><button type="button" class="btn primary" data-action="new-task">New task</button></div>
+        </section>
+      </main></div>`;
+    }
+    const filtered = getFilteredTasks();
+    const isFiltered = state.workFilter !== 'all' || state.workSearch.trim() !== '';
+    return `<div class="workspace-shell">
+      ${header}
+      <main class="workspace-main">
+        <div class="page-heading" data-note="1">
+          <div><p class="eyebrow">Project work</p><h1>Work</h1><p class="muted">Tasks needing attention and active work come first. Select a row to inspect its evidence or next action.</p></div>
+          <button type="button" class="btn primary" data-action="new-task">New task</button>
+        </div>
+        <div class="work-controls" data-note="2">
+          <div class="filter-row" role="group" aria-label="Filter work">
+            ${[
+              ['all', 'All'], ['attention', 'Needs attention'], ['running', 'Running'], ['review', 'Ready for review']
+            ].map(([value, label]) => `<button type="button" class="filter-btn" data-action="filter" data-filter="${value}" aria-pressed="${state.workFilter === value}">${label}</button>`).join('')}
+          </div>
+          <div class="search-wrap">
+            <label for="work-search">Search work</label>
+            <input id="work-search" type="search" value="${escapeHtml(state.workSearch)}" placeholder="Search work…" />
+          </div>
+        </div>
+        ${filtered.length === 0 ? `<section class="empty-state" role="status" data-note="2"><h2>No tasks match these filters</h2><p class="muted">Try a different filter or clear your search.</p><div class="action-row" style="justify-content:center;margin-top:12px"><button type="button" class="btn" data-action="clear-filters">Clear filters</button></div></section>`
+          : `<ul class="work-list" data-note="3">${renderWorkListRows(filtered)}</ul>`}
+        <div class="secondary-links">
+          <button type="button" class="link-button" data-action="planning">Planning (secondary)</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="link-button" data-action="settings">Project settings</button>
+          ${isFiltered ? `<span class="muted" style="margin-left:auto">Showing ${filtered.length} of ${state.workTasks.length} tasks · filters active</span>` : `<span class="muted" style="margin-left:auto">Loaded 5 most recent tasks · pagination limit is visible honestly</span>`}
+        </div>
+      </main>
+    </div>`;
+  }
+
+  function composerSummaryHtml() {
+    const task = state.newTask;
+    const hasErrors = Object.keys(task.errors || {}).length > 0;
+    return `<h2 id="summary-heading">${hasErrors ? 'Complete the highlighted fields' : 'Ready to start'}</h2>
+      <dl class="summary-dl">
+        <div><dt>Title</dt><dd>${escapeHtml(task.title.trim() || 'Not entered')}</dd></div>
+        <div><dt>What changes</dt><dd>${escapeHtml(task.change.trim() || 'Not entered')}</dd></div>
+        <div><dt>Acceptance criteria</dt><dd>${task.criteria.trim() ? `${task.criteria.trim().split(/\n+/).length} item(s)` : 'Not entered'}</dd></div>
+        <div><dt>Approved files / folders</dt><dd>${escapeHtml(task.files.trim() || 'Not entered')}</dd></div>
+        <div><dt>Agent</dt><dd>Claude Code 2.1.295 (repository default)</dd></div>
+        <div><dt>Base</dt><dd>${SAMPLE_BRANCH} @ 9f3c2a1 (resolved from allowed branch)</dd></div>
+        <div><dt>Checks</dt><dd>node-api@1 (configured)</dd></div>
+      </dl>
+      <p class="field-hint">Starting creates one queued attempt. Independent checks and human approval happen after the agent finishes.</p>
+      <button type="button" class="btn primary" data-action="submit-new-task" ${task.submitting ? 'disabled' : ''}>${task.submitting ? 'Starting task…' : 'Start task'}</button>`;
+  }
+
+  function renderNewTask() {
+    const task = state.newTask;
+    const errors = task.errors || {};
+    const fieldClass = key => errors[key] ? 'field has-error' : 'field';
+    const describedBy = (key, hintId) => `aria-describedby="${hintId}${errors[key] ? ` error-${key}` : ''}"`;
+    return `<div class="workspace-shell">
+      ${workspaceHeader({ active: 'work' })}
+      ${prototypeNoteHtml()}
+      <main class="workspace-main">
+        <div class="page-heading">
+          <div><p class="eyebrow">Project work</p><h1>New task</h1><p class="muted">Describe one scoped change. Review the defaults and approved files before starting.</p></div>
+          <button type="button" class="btn" data-action="back-work">← Work</button>
+        </div>
+        ${task.submitError ? `<div class="notice error" role="alert" data-note="1"><strong>${escapeHtml(task.submitError.message)}</strong> ${escapeHtml(task.submitError.recovery)}<details class="details-box"><summary>Details</summary><code>${escapeHtml(task.submitError.code)}</code></details></div>` : ''}
+        <div class="composer-layout">
+          <div class="composer-main" data-note="1">
+            <div class="card detail-grid">
+              <div class="${fieldClass('title')}">
+                <label for="new-task-title">Title</label>
+                <input id="new-task-title" data-composer="title" value="${escapeHtml(task.title)}" placeholder="Example: Add contact preference to permit response" ${describedBy('title', 'title-hint')} ${task.submitting ? 'disabled' : ''} />
+                <p class="field-hint" id="title-hint">A short human-readable label. Backend metadata support is tracked in UD-01.</p>
+                ${errors.title ? `<p class="field-error" id="error-title" role="alert">${escapeHtml(errors.title)}</p>` : ''}
+              </div>
+              <div class="${fieldClass('change')}">
+                <label for="new-task-change">What should change?</label>
+                <textarea id="new-task-change" data-composer="change" placeholder="Describe the outcome you want and any constraints." ${describedBy('change', 'change-hint')} ${task.submitting ? 'disabled' : ''}>${escapeHtml(task.change)}</textarea>
+                <p class="field-hint" id="change-hint">Plain description of the desired change.</p>
+                ${errors.change ? `<p class="field-error" id="error-change" role="alert">${escapeHtml(errors.change)}</p>` : ''}
+              </div>
+              <div class="${fieldClass('criteria')}">
+                <label for="new-task-criteria">Acceptance criteria</label>
+                <textarea id="new-task-criteria" data-composer="criteria" placeholder="One clear testable requirement per line." ${describedBy('criteria', 'criteria-hint')} ${task.submitting ? 'disabled' : ''}>${escapeHtml(task.criteria)}</textarea>
+                <p class="field-hint" id="criteria-hint">One clear, testable requirement per line.</p>
+                ${errors.criteria ? `<p class="field-error" id="error-criteria" role="alert">${escapeHtml(errors.criteria)}</p>` : ''}
+              </div>
+              <div class="${fieldClass('files')}">
+                <label for="new-task-files">Approved files or folders</label>
+                <input id="new-task-files" data-composer="files" value="${escapeHtml(task.files)}" placeholder="src/form.js, fixtures/api-responses.json" ${describedBy('files', 'files-hint')} ${task.submitting ? 'disabled' : ''} />
+                <p class="field-hint" id="files-hint">Comma-separated paths or folders. Changes outside this scope are blocked. Never silently default to all files.</p>
+                ${errors.files ? `<p class="field-error" id="error-files" role="alert">${escapeHtml(errors.files)}</p>` : ''}
+              </div>
+            </div>
+            <section class="defaults-card" data-note="2">
+              <div class="panel-head"><h2>Project defaults</h2><button type="button" class="link-button" id="advanced-toggle" data-action="toggle-advanced" aria-expanded="${task.advanced}">${task.advanced ? 'Hide advanced options' : 'Advanced options'}</button></div>
+              <dl class="defaults-grid">
+                <div><dt>Project</dt><dd>sample/permits</dd></div>
+                <div><dt>Agent</dt><dd>Claude Code 2.1.295 <span class="muted">(repository default)</span></dd></div>
+                <div><dt>Base</dt><dd>feature/phase-10 @ 9f3c2a1 <span class="muted">(resolved from allowed branch)</span></dd></div>
+                <div><dt>Checks</dt><dd>node-api@1 <span class="muted">(configured profile)</span></dd></div>
+              </dl>
+              ${task.advanced ? `<div class="advanced-panel">
+                <p class="field-hint">Only values backed by trusted server defaults are offered. Branch/profile selectors remain unavailable until the defaults API exists (UD-02).</p>
+                <div class="field"><label for="advanced-agent">Agent selection</label><select id="advanced-agent" disabled><option>Claude Code 2.1.295 (repository default)</option></select></div>
+                <div class="field"><label for="advanced-check">Check profile</label><input id="advanced-check" value="node-api@1" disabled /></div>
+                <div class="field"><label for="advanced-base">Resolved base revision</label><input id="advanced-base" value="9f3c2a1 (feature/phase-10)" disabled /></div>
+              </div>` : ''}
+            </section>
+            <div class="action-row">
+              <button type="button" class="btn" data-action="toggle-issue" aria-expanded="${task.issueOpen}">${task.issueOpen ? 'Hide GitHub issue options' : 'Link a GitHub issue (optional)'}</button>
+            </div>
+            ${task.issueOpen ? `<section class="issue-panel" data-note="1"><h3>GitHub issue (optional, separate action)</h3><p class="muted">An issue adds context/criteria. Creating a new issue is a separate external write requiring preview and confirmation.</p><div class="action-row"><button type="button" class="btn small" data-action="issue-preview">Preview existing issue</button><button type="button" class="btn small" data-action="issue-preview">Preview new issue</button></div><p class="field-hint">Prepared task/issue previews are invalidated when task fields change (U4).</p></section>` : ''}
+          </div>
+          <aside class="card composer-summary" id="composer-summary" aria-label="Task review summary" data-note="3">
+            ${composerSummaryHtml()}
+          </aside>
+        </div>
+      </main>
+    </div>`;
+  }
+
+  function renderDetailLoading() {
+    const data = detailData['detail-review-ready'];
+    return `<div class="detail-shell">
+      <header class="wf-header detail-header">
+        <div class="header-left"><button type="button" class="link-button back-link" data-action="back-work">← Work</button><span class="divider" aria-hidden="true">·</span><span class="detail-title">${escapeHtml(data.title)}</span></div>
+        <div class="header-right"><span class="muted">Loading task…</span></div>
+      </header>
+      <main class="detail-main" data-note="1">
+        <div role="status" aria-live="polite">
+          <p class="muted">Loading task details…</p>
+          <div class="card detail-grid" aria-hidden="true"><div class="skeleton long"></div><div class="skeleton med"></div><div class="skeleton short"></div></div>
+        </div>
+      </main>
+    </div>`;
+  }
+
+  function renderDetailError() {
+    return `<div class="detail-shell">
+      <header class="wf-header detail-header">
+        <div class="header-left"><button type="button" class="link-button back-link" data-action="back-work">← Work</button></div>
+        <div class="header-right"><span class="muted">Task details unavailable</span></div>
+      </header>
+      <main class="detail-main" data-note="1">
+        <section class="card error-panel" role="alert">
+          <h2>We couldn’t load this task.</h2>
+          <p class="muted">Your work is unchanged. The task or its evidence may be temporarily unavailable.</p>
+          <div class="action-row"><button type="button" class="btn primary" data-action="try-again-detail">Try again</button><button type="button" class="btn" data-action="back-work">Back to Work</button></div>
+          <details class="details-box"><summary>Details</summary><code>NETWORK_ERROR</code></details>
+        </section>
+      </main>
+    </div>`;
+  }
+
+  function taskDetailHeader(data, scenarioId) {
+    return `<header class="wf-header detail-header">
+      <div class="header-left">
+        <button type="button" class="link-button back-link" data-action="back-work">← Work</button>
+        <span class="divider" aria-hidden="true">·</span>
+        <span class="detail-title">${escapeHtml(data.title)}</span>
+        <span class="attempt-badge">Attempt ${escapeHtml(data.attempt)}</span>
+      </div>
+      <div class="header-right">
+        <span class="status-badge ${escapeHtml(data.statusClass)}">${escapeHtml(data.statusLabel)}</span>
+        <button type="button" class="link-button" data-action="help">Help</button>
+        ${accountMenu()}
+      </div>
+    </header>`;
+  }
+
+  function renderTaskDetail(data, scenarioId, { demo = false, demoAttempt = null } = {}) {
+    if (demo) {
+      const blocked = demoAttempt !== 'review_ready';
+      const demoData = blocked ? detailData['detail-blocked'] : detailData['detail-review-ready'];
+      return `<div class="detail-shell">
+        ${demoHeader()}
+        ${prototypeNoteHtml()}
+        <div class="demo-ribbon" style="background:#f7faf7;border-bottom:1px solid var(--line);padding:8px 18px;font-size:12.5px">
+          <strong>Synthetic sample task:</strong> Add contact preference to permit response · Attempt ${blocked ? 1 : 2} of 2. Static fictional data only.
+        </div>
+        <main class="detail-main">
+          <div class="detail-replay-nav action-row" role="group" aria-label="Sample task states" style="margin-bottom:12px" data-note="1">
+            <button type="button" class="btn small ${blocked ? 'primary' : ''}" data-action="demo-blocked" aria-pressed="${blocked}">Blocked attempt · 1</button>
+            <button type="button" class="btn small ${!blocked ? 'primary' : ''}" data-action="demo-corrected" aria-pressed="${!blocked}">Corrected attempt · 2</button>
+          </div>
+          <div class="detail-header-wrap"><p class="eyebrow">Sample task</p><h1>${escapeHtml(demoData.title)}</h1></div>
+          ${renderDetailActionStrip(demoData, 'demo', true)}
+          ${renderTabs(demoData, blocked ? 'detail-blocked' : 'detail-review-ready', true)}
+        </main>
+      </div>`;
+    }
+    return `<div class="detail-shell">
+      ${taskDetailHeader(data, scenarioId)}
+      ${prototypeNoteHtml()}
+      <main class="detail-main">
+        ${renderDetailActionStrip(data, scenarioId, false)}
+        ${renderDetailPanels(data, scenarioId)}
+        ${renderTabs(data, scenarioId, false)}
+      </main>
+    </div>`;
+  }
+
+  function updateComposerSummary() {
+    const summary = $('#composer-summary');
+    if (summary) summary.innerHTML = composerSummaryHtml();
+  }
+
+  function validateNewTask() {
+    const task = state.newTask;
+    const errors = {};
+    if (!task.title.trim()) errors.title = 'Enter a task title.';
+    if (!task.change.trim()) errors.change = 'Describe what should change.';
+    if (!task.criteria.trim()) errors.criteria = 'Add at least one acceptance criterion.';
+    else if (!task.criteria.trim().split(/\n+/).filter(line => line.trim()).length) errors.criteria = 'Add at least one acceptance criterion.';
+    if (!task.files.trim()) errors.files = 'List at least one approved file or folder.';
+    return errors;
+  }
+
+  function submitNewTask() {
+    if (state.newTask.submitting) return;
+    const errors = validateNewTask();
+    state.newTask.errors = errors;
+    if (Object.keys(errors).length > 0) {
+      render(`#new-task-${Object.keys(errors)[0]}`);
+      return;
+    }
+    state.newTask.submitting = true;
+    state.newTask.submitError = null;
+    render();
+    clearPrototypeTimer();
+    state.timer = setTimeout(() => {
+      setScenario('detail-running', { notice: 'A new scoped task (attempt 1) would be queued. No request was sent.' });
+    }, 550);
+  }
+
+  function handleSignInSubmit(event) {
+    if (event) event.preventDefault();
+    if (state.signinSubmitting) return;
+    const key = state.signinKey.trim();
+    if (!key) {
+      state.signinError = 'Enter the portal secret provided by your administrator.';
+      render('#signin-key');
+      return;
+    }
+    if (key.toLowerCase() === 'invalid') {
+      state.signinError = 'That portal secret wasn’t accepted. Check the value provided by your administrator and try again.';
+      render('#signin-key');
+      return;
+    }
+    state.signinError = '';
+    state.signinSubmitting = true;
+    render();
+    clearPrototypeTimer();
+    state.timer = setTimeout(() => setScenario('detail-review-ready', { notice: 'Sign-in succeeded and returned to the requested task review. No request was sent.' }), 500);
+  }
+
+  function verifyRepository() {
+    if (state.setup.verifying) return;
+    state.setup.verifying = true;
+    state.setup.verifyError = false;
+    state.prototypeNote = 'Repository connection verification would run server-side; no request was sent.';
+    render();
+    clearPrototypeTimer();
+    state.timer = setTimeout(() => {
+      state.setup.verifying = false;
+      state.setup.repoVerified = true;
+      state.prototypeNote = 'Repository identity and permissions verified. No request was sent.';
+      render();
+    }, 450);
+  }
+
+  function savePublishingTarget() {
+    const value = state.allowedBranchText.trim();
+    state.settingsError = '';
+    if (!value) {
+      state.settingsError = 'Enter one allowed target branch.';
+      render('#allowed-branch');
+      return;
+    }
+    if (PROTECTED_BRANCHES.includes(value.toLowerCase())) {
+      state.settingsError = `${value} is protected and cannot be used for draft publication. Use a dedicated feature or phase branch.`;
+      render('#allowed-branch');
+      return;
+    }
+    if (value.includes('..') || value.startsWith('/') || value.endsWith('/') || /\s/.test(value)) {
+      state.settingsError = 'Enter a valid branch name without spaces.';
+      render('#allowed-branch');
+      return;
+    }
+    state.setup.publisherConfigured = true;
+    state.settingsError = '';
+    state.settingsSaved = true;
+    state.prototypeNote = 'Allowed publishing target saved for future runs. No request was sent.';
+    render();
+  }
+
+  function handleAction(action, element) {
+    if (!action) return;
+    const keepNote = message => showPrototypeNote(message);
+    switch (action) {
+      case 'home': setScenario('public-home'); break;
+      case 'back-home': setScenario('public-home'); break;
+      case 'try-demo': setScenario('demo'); break;
+      case 'exit-demo': setScenario('public-home'); break;
+      case 'open-signin': setScenario('signin'); break;
+      case 'demo-blocked': state.demoAttempt = 'blocked'; state.activeTab = 'overview'; render('[data-action="demo-blocked"]'); break;
+      case 'demo-corrected': state.demoAttempt = 'review_ready'; state.activeTab = 'changes'; render('[data-action="demo-corrected"]'); break;
+      case 'toggle-account': state.accountOpen = !state.accountOpen; render('[data-action="toggle-account"]'); break;
+      case 'signout':
+        state.signinKey = '';
+        state.actor = 'reviewer-name';
+        state.accountOpen = false;
+        state.prototypeNote = null;
+        setScenario('signin', { notice: 'Signed out. Private workspace state was cleared in this prototype.' });
+        break;
+      case 'help': keepNote('Help would open concise setup and usage documentation.'); break;
+      case 'docs': keepNote('Self-hosted setup and limits documentation would open here.'); break;
+      case 'work': setScenario('work'); break;
+      case 'back-work': setScenario('work'); break;
+      case 'new-task': setScenario('new-task'); break;
+      case 'planning': setScenario('planning'); break;
+      case 'settings': {
+        const preserveSetup = ['setup', 'settings', 'work'].includes(state.scenario)
+          ? { ...state.setup }
+          : null;
+        setScenario('settings');
+        if (preserveSetup) {
+          state.setup = preserveSetup;
+          render();
+        }
+        break;
+      }
+      case 'filter':
+        state.workFilter = element.dataset.filter;
+        render(`[data-action="filter"][data-filter="${state.workFilter}"]`);
+        break;
+      case 'clear-filters':
+        state.workFilter = 'all';
+        state.workSearch = '';
+        render('#work-search');
+        break;
+      case 'dismiss-note': state.prototypeNote = null; render(); break;
+      case 'retry-work':
+        setScenario('work-loading');
+        state.timer = setTimeout(() => setScenario('work'), 450);
+        break;
+      case 'try-again-detail':
+        setScenario('detail-loading');
+        state.timer = setTimeout(() => setScenario('detail-review-ready'), 450);
+        break;
+      case 'tab':
+        state.activeTab = element.dataset.tab;
+        render(`[data-action="tab"][data-tab="${state.activeTab}"]`);
+        break;
+      case 'select-file':
+        state.fileSelected = Number(element.dataset.index) || 0;
+        render(`[data-action="select-file"][data-index="${state.fileSelected}"]`);
+        break;
+      case 'toggle-advanced':
+        state.newTask.advanced = !state.newTask.advanced;
+        render('#advanced-toggle');
+        break;
+      case 'toggle-issue':
+        state.newTask.issueOpen = !state.newTask.issueOpen;
+        render('[data-action="toggle-issue"]');
+        break;
+      case 'issue-preview': keepNote('Issue preview would fetch/validate a snapshot and extract criteria; no request was sent.'); break;
+      case 'submit-new-task': submitNewTask(); break;
+      case 'open-correction':
+        state.correctionOpen = true;
+        state.correctionError = '';
+        if (!state.correctionText) state.correctionText = CORRECTED_INSTRUCTIONS;
+        render('#correction-text');
+        break;
+      case 'cancel-correction':
+        state.correctionOpen = false;
+        state.correctionError = '';
+        render('[data-action="open-correction"]');
+        break;
+      case 'start-correction': {
+        if (state.actionBusy) return;
+        if (!state.correctionText.trim()) {
+          state.correctionError = 'Add corrected instructions before starting the next attempt.';
+          render('#correction-text');
+          return;
+        }
+        state.correctionError = '';
+        state.actionBusy = 'correction';
+        render();
+        clearPrototypeTimer();
+        state.timer = setTimeout(() => {
+          setScenario('detail-review-ready', { notice: 'A corrected attempt (attempt 2, parent run #41) would be queued with updated instructions. No request was sent.' });
+        }, 550);
+        break;
+      }
+      case 'focus-answer':
+        state.activeTab = 'overview';
+        render('#answer-text');
+        break;
+      case 'answer-submit': {
+        if (state.actionBusy) return;
+        if (!state.answerText.trim()) {
+          state.answerError = 'Enter an answer before sending.';
+          state.activeTab = 'overview';
+          render('#answer-text');
+          return;
+        }
+        state.answerError = '';
+        state.actionBusy = 'answer';
+        render();
+        clearPrototypeTimer();
+        state.timer = setTimeout(() => setScenario('detail-verifying', { notice: 'An answer would be recorded as a follow-up attempt for a needs-input run. No request was sent.' }), 500);
+        break;
+      }
+      case 'open-approve':
+        state.detailPanel = 'approve';
+        state.approvalError = '';
+        render('#approval-actor');
+        break;
+      case 'confirm-approve': {
+        if (state.actionBusy) return;
+        if (!state.actor.trim()) {
+          state.approvalError = 'Enter the reviewer name recorded in the audit history.';
+          render('#approval-actor');
+          return;
+        }
+        state.approvalError = '';
+        state.actionBusy = 'approve';
+        render();
+        clearPrototypeTimer();
+        state.timer = setTimeout(() => setScenario('detail-approved', { notice: `Review approval recorded for the current candidate by ${state.actor.trim()}. No request was sent.` }), 500);
+        break;
+      }
+      case 'open-publish':
+        state.detailPanel = 'publish';
+        state.publishError = '';
+        state.publish = { ...DEFAULT_PUBLISH };
+        render('#publish-head');
+        break;
+      case 'confirm-publish': {
+        if (state.actionBusy) return;
+        const p = state.publish;
+        state.publishError = '';
+        if (!p.head.trim() || !p.base.trim() || !p.title.trim()) {
+          state.publishError = 'Head branch, target branch and PR title are required.';
+          render('#publish-head');
+          return;
+        }
+        if (PROTECTED_BRANCHES.includes(p.head.trim().toLowerCase()) || PROTECTED_BRANCHES.includes(p.base.trim().toLowerCase())) {
+          state.publishError = 'Protected branches cannot receive draft PRs. Use a dedicated non-protected branch.';
+          render('#publish-head');
+          return;
+        }
+        if (p.head.trim() === p.base.trim()) {
+          state.publishError = 'Head branch must be distinct from the target branch.';
+          render('#publish-head');
+          return;
+        }
+        state.actionBusy = 'publish';
+        render();
+        clearPrototypeTimer();
+        state.timer = setTimeout(() => {
+          state.publication = { number: 128, head: p.head.trim(), base: p.base.trim() };
+          setScenario('detail-published', { notice: 'One draft PR would be created against the target branch. Nothing is merged and no request was sent.' });
+        }, 550);
+        break;
+      }
+      case 'cancel-panel':
+        state.detailPanel = null;
+        state.approvalError = '';
+        state.publishError = '';
+        render();
+        break;
+      case 'reload-candidate':
+        setScenario('detail-loading');
+        state.timer = setTimeout(() => setScenario('detail-review-ready'), 450);
+        break;
+      case 'open-pr': keepNote('Open draft PR would open the existing GitHub draft in a new tab. No external navigation occurred.'); break;
+      case 'refresh-pr': keepNote('Publication status would be refreshed from GitHub. No request was sent.'); break;
+      case 'reconcile': keepNote(`Interrupted run would be reconciled with action “${element.dataset.choice || 'retry'}”. No request was sent.`); break;
+      case 'cancel-run': keepNote('Cancellation would be requested for this run. No request was sent.'); break;
+      case 'verify-repo': verifyRepository(); break;
+      case 'save-publishing': savePublishingTarget(); break;
+      default: break;
+    }
+  }
+
+  function init() {
+    const select = $('#scenario-select');
+    const groups = [];
+    const byGroup = new Map();
+    for (const [id, definition] of Object.entries(scenarios)) {
+      if (!byGroup.has(definition.group)) {
+        byGroup.set(definition.group, []);
+        groups.push(definition.group);
+      }
+      byGroup.get(definition.group).push([id, definition]);
+    }
+    select.innerHTML = groups.map(group => `<optgroup label="${escapeHtml(group)}">${byGroup.get(group).map(([id, definition]) => `<option value="${escapeHtml(id)}">${escapeHtml(definition.label)}</option>`).join('')}</optgroup>`).join('');
+    select.addEventListener('change', () => setScenario(select.value));
+    $('#desktop-btn').addEventListener('click', () => { state.viewport = 'desktop'; render(); });
+    $('#mobile-btn').addEventListener('click', () => { state.viewport = 'mobile'; render(); });
+    $('#annotations-toggle').addEventListener('change', event => { state.annotations = event.target.checked; render(); });
+    $('#reset-btn').addEventListener('click', () => setScenario(state.scenario));
+    $('#sample-fill-btn').addEventListener('click', () => {
+      state.newTask.title = SAMPLE_TASK.title;
+      state.newTask.change = SAMPLE_TASK.change;
+      state.newTask.criteria = SAMPLE_TASK.criteria;
+      state.newTask.files = SAMPLE_TASK.files;
+      state.newTask.errors = {};
+      state.newTask.submitError = null;
+      render('#new-task-title');
+    });
+
+    document.addEventListener('click', event => {
+      const scenarioButton = event.target.closest('[data-scenario]');
+      if (scenarioButton) {
+        event.preventDefault();
+        setScenario(scenarioButton.dataset.scenario);
+        return;
+      }
+      const actionElement = event.target.closest('[data-action]');
+      if (!actionElement) return;
+      if (actionElement.tagName === 'A') event.preventDefault();
+      handleAction(actionElement.dataset.action, actionElement);
+    });
+
+    document.addEventListener('input', event => {
+      const target = event.target;
+      if (!target || !target.dataset) return;
+      if (target.id === 'work-search') {
+        state.workSearch = target.value;
+        render('#work-search');
+        return;
+      }
+      if (target.dataset.composer) {
+        state.newTask[target.dataset.composer] = target.value;
+        updateComposerSummary();
+        return;
+      }
+      if (target.id === 'signin-key') {
+        state.signinKey = target.value;
+        return;
+      }
+      if (target.id === 'allowed-branch') {
+        state.allowedBranchText = target.value;
+        return;
+      }
+      if (target.dataset.detailfield === 'correction') { state.correctionText = target.value; return; }
+      if (target.dataset.detailfield === 'answer') { state.answerText = target.value; return; }
+      if (target.dataset.detailfield === 'actor') { state.actor = target.value; return; }
+      if (target.dataset.detailfield === 'reconcile') { state.reconcileNote = target.value; return; }
+      if (target.dataset.publish) { state.publish[target.dataset.publish] = target.value; }
+    });
+
+    document.addEventListener('change', event => {
+      if (event.target?.dataset?.publish === 'base') {
+        state.publish.base = event.target.value;
+      }
+    });
+
+    document.addEventListener('submit', event => {
+      if (event.target && event.target.id === 'signin-form') handleSignInSubmit(event);
+    });
+
+    document.addEventListener('keydown', event => {
+      const tab = event.target.closest?.('[role="tab"]');
+      if (!tab) return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+      const current = tabs.indexOf(tab);
+      if (current < 0) return;
+      event.preventDefault();
+      let next = current;
+      if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+      if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = tabs.length - 1;
+      const targetTab = tabs[next];
+      state.activeTab = targetTab.dataset.tab;
+      render(`[data-action="tab"][data-tab="${state.activeTab}"]`);
+    });
+
+    setScenario('public-home');
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

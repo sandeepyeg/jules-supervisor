@@ -11,6 +11,7 @@
     "agent:preflight": "node scripts/agent-preflight.js",
     "agent:isolation-check": "node scripts/agent-isolation-check.js",
     "m5:create-synthetic-repo": "node scripts/create-synthetic-permit-repo.js",
+    "design:preview": "node scripts/serve-design-packet.js",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
     "web:type-check": "npm --prefix web run type-check",

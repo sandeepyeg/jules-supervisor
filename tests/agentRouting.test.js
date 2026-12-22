@@ -67,6 +67,31 @@ async function readyAll() {
   });
 }
 
+async function attachVerificationClaim(runId, claimed) {
+  const now = new Date();
+  const verificationToken = `test-verification-${Date.now()}-${Math.random()}`;
+  const { affectedRows } = await updateRunConditional(runId, {
+    expectedStatus: RUN_STATES.VERIFYING,
+    expectedClaimedBy: claimed.claimed_by,
+    expectedClaimToken: claimed.claim_token,
+    requireNoVerificationClaim: true,
+    fields: {
+      verification_token: verificationToken,
+      heartbeat_at: now,
+      lease_expires_at: new Date(now.getTime() + 60000)
+    }
+  });
+  assert.strictEqual(affectedRows, 1);
+  const updated = await getRunById(runId);
+  return {
+    owner: claimed.claimed_by,
+    verificationToken,
+    attempt: updated.attempt,
+    candidateRevision: updated.result_commit ?? null,
+    candidatePatchDigest: updated.patch_digest ?? null
+  };
+}
+
 async function makeFailedRun(taskReference, { reason = 'timeout', summary = 'Previous summary', costUsd = 0.02, runnerSelection = null } = {}) {
   const run = await launchRun({
     task: makeTask(taskReference),
@@ -100,7 +125,7 @@ test('AS-36–39 routing evidence, recommendation, automatic selection and contr
 
     // Claude run reaches review_ready with passing required checks and known cost.
     const run1 = await launchRun({ task: makeTask('evidence-claude') });
-    await claimSpecificRun(run1.id, 'worker-evidence');
+    const claimed1 = await claimSpecificRun(run1.id, 'worker-evidence');
     await submitRunnerResult(run1.id, {
       outcome: 'completed',
       summary: 'done',
@@ -108,14 +133,18 @@ test('AS-36–39 routing evidence, recommendation, automatic selection and contr
       patchDigest: 'sha256:evidence-patch',
       costUsd: 0.02
     }, { workerId: 'worker-evidence', attempt: 1 });
+    const verification1 = await attachVerificationClaim(run1.id, claimed1);
     await recordCheckResult(run1.id, {
       checkKey: 'tests',
       status: 'passed',
       exitCode: 0,
       candidateRevision: 'rev-1',
       candidatePatchDigest: 'sha256:evidence-patch'
+    }, { verification: verification1 });
+    const finalized = await finalizeVerification(run1.id, {
+      expectedRequiredChecks: ['tests'],
+      verification: verification1
     });
-    const finalized = await finalizeVerification(run1.id, { expectedRequiredChecks: ['tests'] });
     assert.strictEqual(finalized.run.status, RUN_STATES.REVIEW_READY);
 
     // Codex failed run with unknown cost and no check evidence.

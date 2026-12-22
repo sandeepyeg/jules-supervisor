@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   question TEXT NULL,
   launch_key VARCHAR(255) NULL,
   claimed_by VARCHAR(255) NULL,
+  claim_token VARCHAR(64) NULL,
+  verification_token VARCHAR(64) NULL,
   heartbeat_at TIMESTAMP NULL,
   lease_expires_at TIMESTAMP NULL,
   cancel_requested_at TIMESTAMP NULL,
@@ -226,6 +228,8 @@ CREATE TABLE IF NOT EXISTS repository_routing_policies (
 ALTER TABLE agent_runs ADD COLUMN routing_policy_version INT NULL;
 ALTER TABLE agent_runs ADD COLUMN routing_reason TEXT NULL;
 ALTER TABLE agent_runs ADD COLUMN routing_recommendation VARCHAR(64) NULL;
+ALTER TABLE agent_runs ADD COLUMN claim_token VARCHAR(64) NULL;
+ALTER TABLE agent_runs ADD COLUMN verification_token VARCHAR(64) NULL;
 ALTER TABLE agent_runs ADD COLUMN review_rework_count INT DEFAULT 0;
 ALTER TABLE agent_runs MODIFY COLUMN runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL;
 

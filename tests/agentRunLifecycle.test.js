@@ -35,6 +35,7 @@ import {
   updateRunConditional
 } from '../src/agent/runRepository.js';
 import { RUN_STATES } from '../src/agent/runStates.js';
+import { finalizeVerification } from '../src/agent/reviewGate.js';
 import { RunWorker } from '../src/agent/runWorker.js';
 import { createFakeRunner } from './helpers/fakeRunner.js';
 
@@ -118,6 +119,14 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
     assert.strictEqual(run.status, RUN_STATES.VERIFYING);
     assert.strictEqual(run.result_commit, BASE_REVISION);
     assert.strictEqual(run.patch_digest, 'sha256:fake-patch-digest');
+    const verificationContext = {
+      owner: run.claimed_by,
+      verificationToken: 'lifecycle-verification-token'
+    };
+    await updateRunConditional(run.id, {
+      expectedStatus: RUN_STATES.VERIFYING,
+      fields: { verification_token: verificationContext.verificationToken }
+    });
 
     const passed = await recordCheckResult(run.id, {
       checkKey: 'unit-tests',
@@ -127,23 +136,23 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
       logExcerpt: 'all tests passed',
       candidateRevision: BASE_REVISION,
       candidatePatchDigest: 'sha256:fake-patch-digest'
-    });
+    }, { verification: verificationContext });
     assert.strictEqual(passed.status, 'passed');
     await recordCheckResult(run.id, {
       checkKey: 'openapi-contract',
       status: 'passed',
       exitCode: 0,
       candidateRevision: BASE_REVISION
-    });
+    }, { verification: verificationContext });
     const checks = await getCheckResults(run.id);
     assert.strictEqual(checks.length, 2);
     assert.ok(checks.every(check => check.candidate_revision === BASE_REVISION));
 
-    run = await transitionRun(run.id, RUN_STATES.REVIEW_READY, {
-      fields: { claimed_by: null, heartbeat_at: null, lease_expires_at: null },
-      eventType: 'run.review_ready',
-      eventPayload: { actor: 'supervisor' }
+    const finalizeResult = await finalizeVerification(run.id, {
+      expectedRequiredChecks: ['unit-tests', 'openapi-contract'],
+      verification: verificationContext
     });
+    run = finalizeResult.run;
     assert.strictEqual(run.status, RUN_STATES.REVIEW_READY);
     assert.ok(run.completed_at);
 
@@ -277,13 +286,20 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
 
   await t.test('heartbeat tracks ownership and uncertain worker exit requires reconciliation before retry', async () => {
     const run = await launchRun({ task: makeTask('acme/permits#47') });
-    await claimSpecificRun(run.id, 'worker-1', { leaseMs: 5000 });
+    const claimed = await claimSpecificRun(run.id, 'worker-1', { leaseMs: 5000 });
 
-    const heartbeat = await heartbeatRun(run.id, 'worker-1', { leaseMs: 5000 });
+    const heartbeat = await heartbeatRun(run.id, 'worker-1', {
+      leaseMs: 5000,
+      claimToken: claimed.claim_token
+    });
     assert.ok(heartbeat.heartbeat_at);
     assert.ok(heartbeat.lease_expires_at);
     await assert.rejects(
-      () => heartbeatRun(run.id, 'wrong-worker'),
+      () => heartbeatRun(run.id, 'wrong-worker', { claimToken: claimed.claim_token }),
+      error => error.code === 'RUN_CLAIM_LOST'
+    );
+    await assert.rejects(
+      () => heartbeatRun(run.id, 'worker-1', { leaseMs: 5000, claimToken: 'stale-token' }),
       error => error.code === 'RUN_CLAIM_LOST'
     );
 
@@ -427,6 +443,24 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
       error => error.code === 'CHECK_EVIDENCE_UNBOUND'
     );
 
+    await submitRunnerResult(run.id, {
+      outcome: 'completed',
+      summary: 'done',
+      resultRevision: null,
+      patchDigest: 'sha256:candidate-patch',
+      patchText: 'diff --git a/src/a.js b/src/a.js\n+export const a = 1;\n',
+      changedFiles: ['src/a.js']
+    }, { workerId: 'worker-1', attempt: 1 });
+    const now = new Date();
+    const tokenUpdate = await updateRunConditional(run.id, {
+      expectedStatus: RUN_STATES.VERIFYING,
+      fields: {
+        verification_token: 'log-check-verification-token',
+        heartbeat_at: now,
+        lease_expires_at: new Date(now.getTime() + 60000)
+      }
+    });
+    assert.strictEqual(tokenUpdate.affectedRows, 1);
     const longLog = 'x'.repeat(5000);
     const check = await recordCheckResult(run.id, {
       checkKey: 'unit-tests',
@@ -434,6 +468,14 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
       exitCode: 1,
       logExcerpt: longLog,
       candidatePatchDigest: 'sha256:candidate-patch'
+    }, {
+      verification: {
+        owner: 'worker-1',
+        verificationToken: 'log-check-verification-token',
+        attempt: 1,
+        candidateRevision: null,
+        candidatePatchDigest: 'sha256:candidate-patch'
+      }
     });
     assert.strictEqual(check.status, 'failed');
     assert.strictEqual(check.candidate_patch_digest, 'sha256:candidate-patch');

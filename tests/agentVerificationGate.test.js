@@ -136,7 +136,7 @@ async function createVerifyingRun({ repo, baseSha, workspaceRoot, patchBuilder }
       env: { PATH: process.env.PATH }
     });
     const run = await launchRun({ task: makeTask(baseSha, { taskReference: `task-${Date.now()}-${Math.random()}` }) });
-    await claimSpecificRun(run.id, 'worker-verify');
+    const claimed = await claimSpecificRun(run.id, 'worker-verify');
     await submitRunnerResult(run.id, {
       outcome: 'completed',
       summary: 'Candidate patch ready',
@@ -145,10 +145,37 @@ async function createVerifyingRun({ repo, baseSha, workspaceRoot, patchBuilder }
       patchText: change.patchText,
       changedFiles: change.changedFiles
     }, { workerId: 'worker-verify', attempt: 1 });
-    return { run: await getRunById(run.id), change };
+    return {
+      run: await getRunById(run.id),
+      change,
+      workerId: claimed.claimed_by,
+      claimToken: claimed.claim_token
+    };
   } finally {
     workspace.cleanup();
   }
+}
+
+async function attachTestVerificationClaim(runId, verificationToken = 'test-verification-token') {
+  const current = await getRunById(runId);
+  const now = new Date();
+  const { affectedRows } = await updateRunConditional(runId, {
+    expectedStatus: RUN_STATES.VERIFYING,
+    fields: {
+      verification_token: verificationToken,
+      heartbeat_at: now,
+      lease_expires_at: new Date(now.getTime() + 60000)
+    }
+  });
+  assert.strictEqual(affectedRows, 1);
+  const updated = await getRunById(runId);
+  return {
+    owner: updated.claimed_by || 'worker-verify',
+    verificationToken,
+    attempt: current.attempt,
+    candidateRevision: updated.result_commit ?? null,
+    candidatePatchDigest: updated.patch_digest ?? null
+  };
 }
 
 async function buildCorrectedPatch({ repo, baseSha, workspaceRoot }) {
@@ -253,18 +280,24 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
   });
 
   await t.test('blocks an actual out-of-scope patch before executing checks', async () => {
-    const { run } = await createVerifyingRun({
+    const { run, claimToken } = await createVerifyingRun({
       repo, baseSha, workspaceRoot,
       patchBuilder: workspace => fs.writeFileSync(path.join(workspace, 'outside.txt'), 'outside scope')
     });
-    const result = await verifyRunCandidate({ runId: run.id, workerId: 'worker-verify', sourceRepoPath: repo.dir, workspaceRoot });
+    const result = await verifyRunCandidate({
+      runId: run.id,
+      workerId: 'worker-verify',
+      claimToken,
+      sourceRepoPath: repo.dir,
+      workspaceRoot
+    });
     assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
     assert.deepStrictEqual(result.checks.map(check => check.check_key), ['file-scope']);
     assert.match(result.checks[0].log_excerpt, /outside\.txt/);
   });
 
   await t.test('failing required contract check blocks publication even when agent reports success', async () => {
-    const { run } = await createVerifyingRun({
+    const { run, claimToken } = await createVerifyingRun({
       repo,
       baseSha,
       workspaceRoot,
@@ -279,6 +312,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     const result = await verifyRunCandidate({
       runId: run.id,
       workerId: 'worker-verify',
+      claimToken,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -310,7 +344,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
   });
 
   await t.test('corrected rerun passes, approval binds candidate, and candidate change invalidates evidence/approval', async () => {
-    const { run, change: firstChange } = await createVerifyingRun({
+    const { run, change: firstChange, claimToken } = await createVerifyingRun({
       repo,
       baseSha,
       workspaceRoot,
@@ -321,6 +355,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     const firstVerify = await verifyRunCandidate({
       runId: run.id,
       workerId: 'worker-verify',
+      claimToken,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -353,6 +388,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     const correctedVerify = await verifyRunCandidate({
       runId: run.id,
       workerId: 'worker-verify',
+      claimToken: null,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -408,8 +444,10 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
         fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "residential";\n');
       }
     });
+    const verification = await attachTestVerificationClaim(run.id, 'worker-verify');
     const finalized = await finalizeVerification(run.id, {
-      expectedRequiredChecks: ['tests', 'api-contract']
+      expectedRequiredChecks: ['tests', 'api-contract'],
+      verification
     });
     assert.strictEqual(finalized.run.status, RUN_STATES.BLOCKED);
     assert.strictEqual(finalized.gate.code, 'checks_missing');
@@ -417,7 +455,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
   });
 
   async function createReadyRun() {
-    const { run } = await createVerifyingRun({
+    const { run, claimToken } = await createVerifyingRun({
       repo,
       baseSha,
       workspaceRoot,
@@ -432,6 +470,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     const verified = await verifyRunCandidate({
       runId: run.id,
       workerId: 'worker-verify',
+      claimToken,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -556,7 +595,10 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     assert.strictEqual((await getCheckResults(run.id)).length, 0);
 
     // Simulate an unclaimed verifying run that an API and another caller try to claim at once.
-    await updateRunConditional(run.id, { expectedStatus: RUN_STATES.VERIFYING, fields: { claimed_by: null } });
+    await updateRunConditional(run.id, {
+      expectedStatus: RUN_STATES.VERIFYING,
+      fields: { claimed_by: null, claim_token: null, verification_token: null, lease_expires_at: null }
+    });
     const slowDefinition = {
       id: 'node-api',
       version: 1,

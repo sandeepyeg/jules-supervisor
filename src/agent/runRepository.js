@@ -7,6 +7,8 @@ const RUN_UPDATE_COLUMNS = new Set([
   'runner_version',
   'runner_selection_source',
   'claimed_by',
+  'claim_token',
+  'verification_token',
   'heartbeat_at',
   'lease_expires_at',
   'started_at',
@@ -195,7 +197,20 @@ export async function countRunsByRepository(repositoryId, status = null) {
   return parseInt(rows[0]?.count || 0, 10);
 }
 
-export async function updateRunConditional(runId, { expectedStatus = null, expectedClaimedBy = null, requireNoClaim = false, fields }) {
+export async function updateRunConditional(runId, {
+  expectedStatus = null,
+  expectedClaimedBy = null,
+  expectedClaimToken = null,
+  expectedVerificationToken = null,
+  requireNoClaim = false,
+  requireNoVerificationClaim = false,
+  requireLiveLeaseAt = null,
+  leaseExpiresAtOrBefore = null,
+  expectedAttempt = null,
+  expectedPatchDigest = undefined,
+  expectedResultCommit = undefined,
+  fields
+}) {
   const entries = Object.entries(fields).filter(([column]) => {
     if (!RUN_UPDATE_COLUMNS.has(column)) {
       throw new Error(`Unsupported agent_runs update column: ${column}`);
@@ -216,8 +231,47 @@ export async function updateRunConditional(runId, { expectedStatus = null, expec
     sql += ' AND claimed_by = ?';
     values.push(expectedClaimedBy);
   }
+  if (expectedClaimToken) {
+    sql += ' AND claim_token = ?';
+    values.push(expectedClaimToken);
+  }
+  if (expectedVerificationToken) {
+    sql += ' AND verification_token = ?';
+    values.push(expectedVerificationToken);
+  }
   if (requireNoClaim) {
     sql += ' AND claimed_by IS NULL';
+  }
+  if (requireNoVerificationClaim) {
+    sql += ' AND verification_token IS NULL';
+  }
+  if (expectedAttempt !== null && expectedAttempt !== undefined) {
+    sql += ' AND attempt = ?';
+    values.push(expectedAttempt);
+  }
+  if (expectedPatchDigest !== undefined) {
+    if (expectedPatchDigest === null) {
+      sql += ' AND patch_digest IS NULL';
+    } else {
+      sql += ' AND patch_digest = ?';
+      values.push(expectedPatchDigest);
+    }
+  }
+  if (expectedResultCommit !== undefined) {
+    if (expectedResultCommit === null) {
+      sql += ' AND result_commit IS NULL';
+    } else {
+      sql += ' AND result_commit = ?';
+      values.push(expectedResultCommit);
+    }
+  }
+  if (requireLiveLeaseAt) {
+    sql += ' AND lease_expires_at IS NOT NULL AND lease_expires_at > ?';
+    values.push(requireLiveLeaseAt);
+  }
+  if (leaseExpiresAtOrBefore) {
+    sql += ' AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?';
+    values.push(leaseExpiresAtOrBefore);
   }
   const [result] = await pool.query(sql, values);
   return { affectedRows: result?.affectedRows ?? 0 };
@@ -338,6 +392,167 @@ export async function insertCheckResult({
   );
   const [rows] = await pool.query('SELECT * FROM agent_check_results WHERE id = ?', [result.insertId]);
   return rows[0] || null;
+}
+
+/**
+ * Atomically inserts verification check evidence only if the submitting
+ * verifier still owns the live verifying claim for the expected attempt and
+ * candidate. Uses INSERT ... SELECT so ownership validation and evidence write
+ * are one statement in MySQL (no read-then-write race window).
+ */
+export async function insertVerificationCheckResult({
+  runId,
+  checkKey,
+  required = true,
+  status,
+  exitCode = null,
+  logExcerpt = null,
+  durationMs = null,
+  candidateRevision = null,
+  candidatePatchDigest = null,
+  owner,
+  verificationToken,
+  attempt,
+  now = new Date()
+}) {
+  if (typeof owner !== 'string' || owner.trim() === ''
+    || typeof verificationToken !== 'string' || verificationToken.trim() === '') {
+    throw new RunConflictError(
+      'Verification evidence requires owner and verification token',
+      'VERIFICATION_OWNERSHIP_REQUIRED',
+      409
+    );
+  }
+  const params = [
+    runId,
+    checkKey,
+    required ? 1 : 0,
+    status,
+    exitCode,
+    logExcerpt,
+    durationMs,
+    candidateRevision,
+    candidatePatchDigest,
+    now,
+    runId,
+    owner,
+    verificationToken,
+    attempt,
+    now
+  ];
+  let sql = `INSERT INTO agent_check_results (
+      run_id, check_key, required, status, exit_code, log_excerpt, duration_ms,
+      candidate_revision, candidate_patch_digest, created_at
+    )
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    FROM agent_runs
+    WHERE id = ?
+      AND status = 'verifying'
+      AND claimed_by = ?
+      AND verification_token = ?
+      AND attempt = ?
+      AND lease_expires_at IS NOT NULL
+      AND lease_expires_at > ?`;
+  if (candidatePatchDigest === null || candidatePatchDigest === undefined) {
+    sql += ' AND patch_digest IS NULL';
+  } else {
+    sql += ' AND patch_digest = ?';
+    params.push(candidatePatchDigest);
+  }
+  if (candidateRevision === null || candidateRevision === undefined) {
+    sql += ' AND result_commit IS NULL';
+  } else {
+    sql += ' AND result_commit = ?';
+    params.push(candidateRevision);
+  }
+  const [result] = await pool.query(sql, params);
+  if (!result || result.affectedRows !== 1) return null;
+  const [rows] = await pool.query('SELECT * FROM agent_check_results WHERE id = ?', [result.insertId]);
+  return rows[0] || null;
+}
+
+function requireVerificationClaimArgs({ owner, verificationToken }) {
+  if (typeof owner !== 'string' || owner.trim() === ''
+    || typeof verificationToken !== 'string' || verificationToken.trim() === '') {
+    throw new RunConflictError(
+      'Verification ownership context is required',
+      'VERIFICATION_OWNERSHIP_REQUIRED',
+      409
+    );
+  }
+}
+
+/**
+ * Renews a live verification lease only while the exact verification
+ * invocation still owns the verifying run and the candidate/attempt still
+ * match. Throws VERIFICATION_OWNERSHIP_LOST when fencing fails.
+ */
+export async function renewVerificationLease(runId, {
+  owner,
+  verificationToken,
+  attempt = null,
+  candidateRevision = undefined,
+  candidatePatchDigest = undefined,
+  leaseMs,
+  now = new Date()
+}) {
+  requireVerificationClaimArgs({ owner, verificationToken });
+  const { affectedRows } = await updateRunConditional(runId, {
+    expectedStatus: 'verifying',
+    expectedClaimedBy: owner,
+    expectedVerificationToken: verificationToken,
+    requireLiveLeaseAt: now,
+    expectedAttempt: attempt,
+    expectedPatchDigest: candidatePatchDigest,
+    expectedResultCommit: candidateRevision,
+    fields: {
+      heartbeat_at: now,
+      lease_expires_at: new Date(now.getTime() + leaseMs),
+      updated_at: now
+    }
+  });
+  if (affectedRows !== 1) {
+    throw new RunConflictError(
+      `Verification ownership or live lease lost for run #${runId}`,
+      'VERIFICATION_OWNERSHIP_LOST',
+      409
+    );
+  }
+  return getRunById(runId);
+}
+
+/**
+ * Releases verification ownership only if this exact invocation still owns the
+ * verification token. For manual/API-owned claims, releaseRunClaim also clears
+ * the run claim and lease; worker-owned claims keep their worker claim/token.
+ */
+export async function releaseVerificationClaim(runId, {
+  owner,
+  verificationToken,
+  releaseRunClaim = false,
+  now = new Date()
+}) {
+  requireVerificationClaimArgs({ owner, verificationToken });
+  const fields = releaseRunClaim
+    ? {
+        claimed_by: null,
+        claim_token: null,
+        verification_token: null,
+        heartbeat_at: null,
+        lease_expires_at: null,
+        updated_at: now
+      }
+    : {
+        verification_token: null,
+        updated_at: now
+      };
+  const { affectedRows } = await updateRunConditional(runId, {
+    expectedStatus: 'verifying',
+    expectedClaimedBy: owner,
+    expectedVerificationToken: verificationToken,
+    fields
+  });
+  return affectedRows === 1;
 }
 
 export async function getCheckResults(runId) {

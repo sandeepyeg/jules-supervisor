@@ -198,6 +198,9 @@ test('AS-35 manual runner selection end-to-end for Claude Code, Codex and OpenCo
     verifier: async (runId, options = {}) => verifyRunCandidate({
       runId,
       workerId: options.workerId,
+      claimToken: options.claimToken,
+      manageLease: options.manageLease,
+      signal: options.signal,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env

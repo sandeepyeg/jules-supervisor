@@ -128,7 +128,10 @@ export class RunWorker {
 
     const heartbeatTimer = setInterval(async () => {
       try {
-        const updated = await heartbeatRun(run.id, this.workerId, { leaseMs: this.leaseMs });
+        const updated = await heartbeatRun(run.id, this.workerId, {
+          leaseMs: this.leaseMs,
+          claimToken: run.claim_token
+        });
         if (updated.cancel_requested_at && !cancellation.requested) {
           await requestCancel(updated.terminal_reason || 'cancelled_by_operator');
         }
@@ -210,7 +213,12 @@ export class RunWorker {
       let verificationError = null;
       if (this.verifier && submitted?.applied && rawResult?.outcome === 'completed') {
         try {
-          verification = await this.verifier(run.id, { workerId: this.workerId });
+          verification = await this.verifier(run.id, {
+            workerId: this.workerId,
+            claimToken: run.claim_token,
+            manageLease: false,
+            signal: controller.signal
+          });
         } catch (error) {
           verificationError = error.message;
           console.error(`[AgentWorker ${this.workerId}] verification failed for run #${run.id}:`, error.message);

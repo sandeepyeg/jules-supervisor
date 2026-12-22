@@ -6,6 +6,7 @@ import {
   invalidateReviewApprovals
 } from './runRepository.js';
 import { getCheckProfileDefinition } from './checkProfiles.js';
+import { normalizeVerificationGuard } from './verificationOwnership.js';
 import { RUN_STATES, RunConflictError } from './runStates.js';
 import { transitionRun } from './runEngine.js';
 
@@ -146,17 +147,31 @@ export async function evaluateReviewGate({
   };
 }
 
-export async function finalizeVerification(runId, {
-  expectedRequiredChecks = null,
-  profileDefinition = null,
-  env = process.env
-} = {}) {
+export async function finalizeVerification(runId, options = {}) {
+  const {
+    expectedRequiredChecks = null,
+    profileDefinition = null,
+    verification = null,
+    env = process.env
+  } = options;
+  const rawVerification = verification
+    || options.verificationContext
+    || options.verificationGuard
+    || ((options.owner || options.verificationToken || options.claimToken) ? options : null);
   const run = await getRunById(runId);
   if (!run) throw new ReviewGateError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
   if (run.status !== RUN_STATES.VERIFYING) {
     throw new RunConflictError(
       `Run #${runId} is ${run.status}; verification can only finalize verifying runs`,
       'RUN_NOT_VERIFYING',
+      409
+    );
+  }
+  const guard = normalizeVerificationGuard(run, rawVerification);
+  if (run.claimed_by !== guard.owner || run.verification_token !== guard.verificationToken) {
+    throw new RunConflictError(
+      `Verification ownership for run #${runId} is no longer valid`,
+      'VERIFICATION_OWNERSHIP_LOST',
       409
     );
   }
@@ -167,9 +182,30 @@ export async function finalizeVerification(runId, {
     env
   });
 
+  const fence = {
+    expectedStatus: RUN_STATES.VERIFYING,
+    expectedClaimedBy: guard.owner,
+    expectedVerificationToken: guard.verificationToken,
+    requireLiveLeaseAt: new Date(),
+    expectedAttempt: guard.attempt,
+    expectedPatchDigest: run.patch_digest ?? null,
+    expectedResultCommit: run.result_commit ?? null,
+    conflictCode: 'VERIFICATION_OWNERSHIP_LOST',
+    conflictMessage: `Verification ownership, live lease, or candidate/attempt no longer valid for run #${runId}`,
+    skipDedupeShortCircuit: true
+  };
+  const clearClaimFields = {
+    claimed_by: null,
+    claim_token: null,
+    verification_token: null,
+    heartbeat_at: null,
+    lease_expires_at: null
+  };
+
   if (gate.passed) {
     const updated = await transitionRun(runId, RUN_STATES.REVIEW_READY, {
-      fields: { claimed_by: null, heartbeat_at: null, lease_expires_at: null },
+      ...fence,
+      fields: clearClaimFields,
       eventType: 'run.review_ready',
       eventPayload: { gateCode: gate.code, candidate: gate.candidate },
       dedupeKey: `run:${runId}:attempt:${run.attempt}:review_ready:${gate.candidate.patchDigest || gate.candidate.revision || 'none'}`
@@ -178,11 +214,10 @@ export async function finalizeVerification(runId, {
   }
 
   const updated = await transitionRun(runId, RUN_STATES.BLOCKED, {
+    ...fence,
     fields: {
-      terminal_reason: gate.code,
-      claimed_by: null,
-      heartbeat_at: null,
-      lease_expires_at: null
+      ...clearClaimFields,
+      terminal_reason: gate.code
     },
     eventType: 'run.blocked',
     eventPayload: { gateCode: gate.code, reasons: gate.reasons, candidate: gate.candidate },

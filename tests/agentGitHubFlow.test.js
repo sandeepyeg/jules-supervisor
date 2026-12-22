@@ -580,6 +580,9 @@ test('AS-15–20 GitHub connection, issue import/create, full run-to-draft-PR ro
       verifier: async (runId, options = {}) => verifyRunCandidate({
         runId,
         workerId: options.workerId,
+        claimToken: options.claimToken,
+        manageLease: options.manageLease,
+        signal: options.signal,
         sourceRepoPath: repo.dir,
         workspaceRoot,
         env: process.env
@@ -752,6 +755,9 @@ test('AS-15–20 GitHub connection, issue import/create, full run-to-draft-PR ro
       verifier: async (id, options = {}) => verifyRunCandidate({
         runId: id,
         workerId: options.workerId,
+        claimToken: options.claimToken,
+        manageLease: options.manageLease,
+        signal: options.signal,
         sourceRepoPath: repo.dir,
         workspaceRoot,
         env: process.env
@@ -803,6 +809,9 @@ test('AS-15–20 GitHub connection, issue import/create, full run-to-draft-PR ro
       verifier: async (runId, options = {}) => verifyRunCandidate({
         runId,
         workerId: options.workerId,
+        claimToken: options.claimToken,
+        manageLease: options.manageLease,
+        signal: options.signal,
         sourceRepoPath: repo.dir,
         workspaceRoot,
         env: process.env

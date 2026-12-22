@@ -8,11 +8,13 @@ import {
   getRunEventByDedupe,
   getRunEvents,
   countRunEvents,
-  insertCheckResult,
+  insertVerificationCheckResult,
   getCheckResults,
   listActiveWorkerRuns,
   findNextQueuedRun
 } from './runRepository.js';
+import { randomUUID } from 'node:crypto';
+import { normalizeVerificationGuard } from './verificationOwnership.js';
 import { assertTaskContract } from './taskContract.js';
 import {
   RUN_STATES,
@@ -260,13 +262,32 @@ export async function transitionRun(runId, toStatus, options = {}) {
     eventType = null,
     eventPayload = {},
     dedupeKey = null,
-    expectedClaimedBy = null
+    expectedClaimedBy = null,
+    expectedClaimToken = null,
+    expectedVerificationToken = null,
+    expectedStatus = null,
+    requireLiveLeaseAt = null,
+    leaseExpiresAtOrBefore = null,
+    expectedAttempt = null,
+    expectedPatchDigest = undefined,
+    expectedResultCommit = undefined,
+    conflictCode = 'STALE_RUN_STATE',
+    conflictMessage = null,
+    skipDedupeShortCircuit = false
   } = options;
 
   const run = await getRunById(runId);
   if (!run) throw new RunNotFoundError(runId);
 
-  if (dedupeKey) {
+  if (expectedStatus && run.status !== expectedStatus) {
+    throw new RunConflictError(
+      conflictMessage || `Run #${runId} is ${run.status}; expected ${expectedStatus}`,
+      conflictCode,
+      409
+    );
+  }
+
+  if (!skipDedupeShortCircuit && dedupeKey) {
     const existingEvent = await getRunEventByDedupe(runId, dedupeKey);
     if (existingEvent) {
       return run;
@@ -301,21 +322,28 @@ export async function transitionRun(runId, toStatus, options = {}) {
   }
 
   const { affectedRows } = await updateRunConditional(runId, {
-    expectedStatus: run.status,
+    expectedStatus: expectedStatus || run.status,
     expectedClaimedBy,
+    expectedClaimToken,
+    expectedVerificationToken,
+    requireLiveLeaseAt,
+    leaseExpiresAtOrBefore,
+    expectedAttempt,
+    expectedPatchDigest,
+    expectedResultCommit,
     fields: updateFields
   });
 
   if (affectedRows !== 1) {
-    if (dedupeKey) {
+    if (!skipDedupeShortCircuit && dedupeKey) {
       const existingEvent = await getRunEventByDedupe(runId, dedupeKey);
       if (existingEvent) {
         return await getRunById(runId);
       }
     }
     throw new RunConflictError(
-      `Run #${runId} state changed concurrently (expected ${run.status} -> ${toStatus})`,
-      'STALE_RUN_STATE',
+      conflictMessage || `Run #${runId} state changed concurrently (expected ${run.status} -> ${toStatus})`,
+      conflictCode,
       409
     );
   }
@@ -397,11 +425,14 @@ export async function claimSpecificRun(runId, workerId, { leaseMs = 30000 } = {}
 
   const now = new Date();
   const lease = leaseDate(now, leaseMs);
+  const claimToken = randomUUID();
   const { affectedRows } = await updateRunConditional(runId, {
     expectedStatus: RUN_STATES.QUEUED,
     fields: {
       status: RUN_STATES.RUNNING,
       claimed_by: normalizedWorkerId,
+      claim_token: claimToken,
+      verification_token: null,
       heartbeat_at: now,
       lease_expires_at: lease,
       started_at: run.started_at || now,
@@ -435,7 +466,7 @@ export async function claimNextQueuedRun(workerId, { leaseMs = 30000 } = {}) {
   return null;
 }
 
-export async function heartbeatRun(runId, workerId, { leaseMs = 30000 } = {}) {
+export async function heartbeatRun(runId, workerId, { leaseMs = 30000, claimToken = null } = {}) {
   const normalizedWorkerId = requireWorkerId(workerId);
   const run = await getRunById(runId);
   if (!run) throw new RunNotFoundError(runId);
@@ -447,11 +478,20 @@ export async function heartbeatRun(runId, workerId, { leaseMs = 30000 } = {}) {
       409
     );
   }
+  if (run.claim_token && claimToken !== run.claim_token) {
+    throw new RunConflictError(
+      `Worker ${normalizedWorkerId} presented a stale or missing claim token for run #${runId}`,
+      'RUN_CLAIM_LOST',
+      409
+    );
+  }
 
   const now = new Date();
   const { affectedRows } = await updateRunConditional(runId, {
     expectedStatus: run.status,
     expectedClaimedBy: normalizedWorkerId,
+    expectedClaimToken: run.claim_token || null,
+    requireLiveLeaseAt: now,
     fields: {
       heartbeat_at: now,
       lease_expires_at: leaseDate(now, leaseMs),
@@ -542,6 +582,8 @@ export async function submitRunnerResult(runId, rawResult, {
   };
   const clearClaim = {
     claimed_by: null,
+    claim_token: null,
+    verification_token: null,
     heartbeat_at: null,
     lease_expires_at: null
   };
@@ -557,7 +599,7 @@ export async function submitRunnerResult(runId, rawResult, {
 
   if (result.outcome === 'completed') {
     toStatus = RUN_STATES.VERIFYING;
-    fields = { ...commonFields, question: null };
+    fields = { ...commonFields, verification_token: null, question: null };
   } else if (result.outcome === 'needs_input') {
     toStatus = RUN_STATES.NEEDS_INPUT;
     fields = { ...commonFields, ...clearClaim, question: result.question };
@@ -652,9 +694,19 @@ export async function recoverInterruptedRuns({ now = new Date() } = {}) {
     if (Number.isNaN(leaseExpiry) || leaseExpiry > now.getTime()) continue;
     try {
       const updated = await transitionRun(run.id, RUN_STATES.INTERRUPTED, {
+        expectedStatus: run.status,
+        expectedClaimedBy: run.claimed_by || null,
+        expectedClaimToken: run.claim_token || null,
+        expectedVerificationToken: run.verification_token || null,
+        leaseExpiresAtOrBefore: now,
+        skipDedupeShortCircuit: false,
+        conflictCode: 'LEASE_RENEWED',
+        conflictMessage: `Run #${run.id} lease was renewed before recovery could interrupt it`,
         fields: {
           terminal_reason: 'worker_exit_uncertain',
           claimed_by: null,
+          claim_token: null,
+          verification_token: null,
           heartbeat_at: null,
           lease_expires_at: null
         },
@@ -743,7 +795,7 @@ export async function reconcileRun(runId, {
   });
 }
 
-export async function recordCheckResult(runId, input = {}) {
+export async function recordCheckResult(runId, input = {}, options = {}) {
   const run = await getRunById(runId);
   if (!run) throw new RunNotFoundError(runId);
   if (typeof input.checkKey !== 'string' || input.checkKey.trim() === '') {
@@ -763,7 +815,28 @@ export async function recordCheckResult(runId, input = {}) {
     );
   }
 
-  const record = await insertCheckResult({
+  const rawVerification = options.verification
+    || options.verificationContext
+    || options.verificationGuard
+    || input.verification
+    || ((options.owner || options.verificationToken || options.claimToken) ? options : null)
+    || ((input.owner || input.verificationToken || input.claimToken) ? input : null);
+  if (!rawVerification) {
+    throw new RunConflictError(
+      'Verification check evidence requires the active verification ownership context',
+      'VERIFICATION_OWNERSHIP_REQUIRED',
+      409
+    );
+  }
+  if (run.status !== RUN_STATES.VERIFYING) {
+    throw new RunConflictError(
+      `Run #${runId} is ${run.status}; verification evidence requires a verifying run`,
+      'VERIFICATION_OWNERSHIP_LOST',
+      409
+    );
+  }
+  const guard = normalizeVerificationGuard(run, rawVerification);
+  const record = await insertVerificationCheckResult({
     runId,
     checkKey: input.checkKey.trim(),
     required: input.required !== false,
@@ -772,9 +845,19 @@ export async function recordCheckResult(runId, input = {}) {
     logExcerpt: truncateLog(input.logExcerpt ?? null),
     durationMs: Number.isFinite(input.durationMs) ? Math.round(input.durationMs) : null,
     candidateRevision,
-    candidatePatchDigest
+    candidatePatchDigest,
+    owner: guard.owner,
+    verificationToken: guard.verificationToken,
+    attempt: guard.attempt,
+    now: new Date()
   });
-
+  if (!record) {
+    throw new RunConflictError(
+      `Verification ownership, live lease, or candidate/attempt no longer valid for run #${runId}`,
+      'VERIFICATION_OWNERSHIP_LOST',
+      409
+    );
+  }
   await appendRunEvent(runId, {
     eventType: 'check.result',
     payload: {
@@ -788,7 +871,6 @@ export async function recordCheckResult(runId, input = {}) {
     },
     dedupeKey: input.dedupeKey || `run:${runId}:attempt:${run.attempt}:check:${record.check_key}:${record.id}`
   });
-
   return record;
 }
 

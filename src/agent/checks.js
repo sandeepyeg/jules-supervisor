@@ -17,7 +17,8 @@ export async function runCommandCheck({
   args = [],
   cwd,
   env = process.env,
-  timeoutMs = 120000
+  timeoutMs = 120000,
+  signal = null
 }) {
   const started = Date.now();
   const sandboxed = isSandboxEnabled(env);
@@ -36,12 +37,12 @@ export async function runCommandCheck({
   // credentials, outside network access, and with only this checkout writable.
   try {
     const result = await runCliProcess({
-      command, args, cwd, timeoutMs, env: childEnv,
+      command, args, cwd, timeoutMs, env: childEnv, signal,
       sandbox: sandboxed ? { env, workerRoot: cwd, verification: true } : null,
       onStdoutLine: line => { stdout = (stdout + line + '\n').slice(-20000); }
     });
     return {
-      status: result.error ? 'error' : result.code === 0 && !result.timedOut ? 'passed' : 'failed',
+      status: result.error ? 'error' : result.code === 0 && !result.timedOut && !result.aborted ? 'passed' : 'failed',
       exitCode: result.timedOut ? 124 : result.code,
       durationMs: Date.now() - started,
       logExcerpt: truncateLog(stdout, result.error?.message || result.stderr)
@@ -53,9 +54,20 @@ export async function runCommandCheck({
 
 export async function runCheckDefinition(check, {
   workspace,
-  env = process.env
+  env = process.env,
+  signal = null
 }) {
   if (check.type === 'openapi') {
+    if (signal?.aborted) {
+      return {
+        checkKey: check.checkKey,
+        required: check.required,
+        status: 'error',
+        exitCode: null,
+        logExcerpt: 'Verification cancelled before OpenAPI check',
+        durationMs: 0
+      };
+    }
     const started = Date.now();
     const result = checkOpenApiResponseFixtures({
       specPath: check.specPath,
@@ -80,7 +92,8 @@ export async function runCheckDefinition(check, {
     args: check.args,
     cwd: workspace,
     env,
-    timeoutMs: check.timeoutMs
+    timeoutMs: check.timeoutMs,
+    signal
   });
   return {
     checkKey: check.checkKey,

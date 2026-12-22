@@ -50,9 +50,60 @@ export function resetInMemoryDb() {
   db_id_counter = 1;
 }
 
+function matchMockRunWhere(run, wherePart, params, startCursor = 0) {
+  if (!wherePart) return true;
+  let cursor = startCursor;
+  const regex = /([a-zA-Z0-9_]+)\s*(<=|>=|=|>|<)\s*\?|\b([a-zA-Z0-9_]+)\s+IS\s+NOT\s+NULL\b|\b([a-zA-Z0-9_]+)\s+IS\s+NULL\b/gi;
+  let match;
+  while ((match = regex.exec(wherePart)) !== null) {
+    if (match[1]) {
+      const column = match[1];
+      const op = match[2];
+      const expected = params[cursor++];
+      const actual = run[column];
+      if (op === '=') {
+        if (String(actual) !== String(expected)) return false;
+        continue;
+      }
+      if (actual === null || actual === undefined) return false;
+      const isDateLike = value => value instanceof Date || Object.prototype.toString.call(value) === '[object Date]';
+      const left = isDateLike(actual) || isDateLike(expected) ? new Date(actual).getTime() : (typeof actual === 'number' ? actual : String(actual));
+      const right = isDateLike(actual) || isDateLike(expected) ? new Date(expected).getTime() : (typeof actual === 'number' ? Number(expected) : String(expected));
+      if (op === '>' && !(left > right)) return false;
+      if (op === '<' && !(left < right)) return false;
+      if (op === '>=' && !(left >= right)) return false;
+      if (op === '<=' && !(left <= right)) return false;
+    } else if (match[3]) {
+      if (run[match[3]] === null || run[match[3]] === undefined) return false;
+    } else if (match[4]) {
+      if (!(run[match[4]] === null || run[match[4]] === undefined)) return false;
+    }
+  }
+  return true;
+}
+
 export function mockQuery(sql, params = []) {
   const sqlNormalized = sql.replace(/\s+/g, ' ').trim();
   const sqlLower = sqlNormalized.toLowerCase();
+
+  // Fenced verification check insertion: INSERT ... SELECT ... FROM agent_runs WHERE ...
+  if (sqlNormalized.startsWith('INSERT INTO agent_check_results')
+    && /\bSELECT\b/i.test(sqlNormalized)
+    && /\bFROM agent_runs\b/i.test(sqlNormalized)) {
+    const columnsMatch = sqlNormalized.match(/INSERT INTO agent_check_results\s*\(([^)]+)\)/i);
+    const columns = columnsMatch ? columnsMatch[1].split(',').map(col => col.trim()) : [];
+    const fromMatch = sqlNormalized.match(/\bFROM agent_runs\s+WHERE\s+(.+)$/i);
+    const wherePart = fromMatch ? fromMatch[1] : '';
+    const run = inMemoryDb.agent_runs.find(row => Number(row.id) === Number(params[columns.length]));
+    if (!run || !matchMockRunWhere(run, wherePart, params, columns.length)) {
+      return [{ insertId: 0, affectedRows: 0 }];
+    }
+    const record = { id: db_id_counter++ };
+    columns.forEach((col, idx) => { record[col] = params[idx]; });
+    record.created_at = record.created_at || new Date();
+    inMemoryDb.agent_check_results.push(record);
+    return [{ insertId: record.id, affectedRows: 1 }];
+  }
 
   // Dynamic INSERT handler
   if (sqlNormalized.startsWith('INSERT INTO')) {
@@ -136,6 +187,8 @@ export function mockQuery(sql, params = []) {
       newRecord.question = newRecord.question ?? null;
       newRecord.launch_key = newRecord.launch_key ?? null;
       newRecord.claimed_by = newRecord.claimed_by ?? null;
+      newRecord.claim_token = newRecord.claim_token ?? null;
+      newRecord.verification_token = newRecord.verification_token ?? null;
       newRecord.heartbeat_at = newRecord.heartbeat_at ?? null;
       newRecord.lease_expires_at = newRecord.lease_expires_at ?? null;
       newRecord.cancel_requested_at = newRecord.cancel_requested_at ?? null;
@@ -317,27 +370,15 @@ export function mockQuery(sql, params = []) {
   if (sqlNormalized.startsWith('UPDATE agent_runs SET')) {
     const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
     const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
-    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
-    const requireNoClaim = /\bclaimed_by\s+IS\s+NULL\b/i.test(wherePart || '');
-    let cursor = setMatches.length;
-    const conditions = [];
-    for (const match of whereMatches) {
-      conditions.push({ column: match[1], value: params[cursor] });
-      cursor += 1;
-    }
-    const idCondition = conditions.find(c => c.column === 'id');
-    const runId = idCondition?.value;
+    // updateRunConditional always starts the WHERE clause with `id = ?`.
+    const runId = params[setMatches.length];
     const run = inMemoryDb.agent_runs.find(r => Number(r.id) === Number(runId));
     let affectedRows = 0;
-    if (run) {
-      const whereOk = conditions.every(c => String(run[c.column]) === String(c.value))
-        && (!requireNoClaim || run.claimed_by === null || run.claimed_by === undefined);
-      if (whereOk) {
-        setMatches.forEach((match, idx) => {
-          run[match[1]] = params[idx];
-        });
-        affectedRows = 1;
-      }
+    if (run && matchMockRunWhere(run, wherePart, params, setMatches.length)) {
+      setMatches.forEach((match, idx) => {
+        run[match[1]] = params[idx];
+      });
+      affectedRows = 1;
     }
     return [{ affectedRows }];
   }

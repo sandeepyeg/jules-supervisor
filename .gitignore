@@ -2,3 +2,15 @@ node_modules/
 .env
 .DS_Store
 *.log
+web/dist/
+web/test-results/
+web/playwright-report/
+web/.vite/
+
+# Local planning and implementation handoffs (not part of public releases)
+/PLAN.md
+/IMPLEMENTATION_PLAN.md
+/docs/agent-supervisor/handoff-*.md
+/docs/agent-supervisor/evidence.md
+/docs/agent-supervisor/live-smoke.md
+/docs/agent-supervisor/pr-body.md

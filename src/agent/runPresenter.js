@@ -25,6 +25,12 @@ export function presentRun(run) {
     changedFiles: Array.isArray(run.changed_files) ? run.changed_files : [],
     costUsd: run.cost_usd ?? null,
     followUp: run.follow_up_context ?? null,
+    routing: {
+      policyVersion: run.routing_policy_version ?? null,
+      reason: run.routing_reason ?? null,
+      recommendation: run.routing_recommendation ?? null
+    },
+    reviewReworkCount: run.review_rework_count ?? 0,
     terminalReason: run.terminal_reason ?? null,
     outcomeSummary: run.outcome_summary ?? null,
     question: run.question ?? null,

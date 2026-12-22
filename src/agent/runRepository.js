@@ -22,6 +22,10 @@ const RUN_UPDATE_COLUMNS = new Set([
   'changed_files',
   'cost_usd',
   'follow_up_context',
+  'routing_policy_version',
+  'routing_reason',
+  'routing_recommendation',
+  'review_rework_count',
   'queued_at',
   'cancel_requested_at',
   'reconciled_by',
@@ -83,7 +87,10 @@ export async function createRunRecord({
   taskContract,
   baseCommit,
   launchKey = null,
-  followUpContext = null
+  followUpContext = null,
+  routingPolicyVersion = null,
+  routingReason = null,
+  routingRecommendation = null
 }) {
   const now = new Date();
   try {
@@ -91,8 +98,9 @@ export async function createRunRecord({
       `INSERT INTO agent_runs (
         task_ref, repository_id, attempt, parent_run_id, runner_id, runner_version,
         runner_selection_source, status, task_contract, base_commit, launch_key,
-        follow_up_context, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        follow_up_context, routing_policy_version, routing_reason, routing_recommendation,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         taskRef,
         repositoryId,
@@ -106,6 +114,9 @@ export async function createRunRecord({
         baseCommit,
         launchKey,
         followUpContext ? JSON.stringify(followUpContext) : null,
+        routingPolicyVersion,
+        routingReason,
+        routingRecommendation,
         now,
         now
       ]
@@ -142,6 +153,14 @@ export async function getLatestRunForTask(repositoryId, taskRef) {
     [repositoryId, taskRef]
   );
   return normalizeRunRow(rows[0] || null);
+}
+
+export async function getRunsForTask(repositoryId, taskRef) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_runs WHERE repository_id = ? AND task_ref = ? ORDER BY attempt ASC',
+    [repositoryId, taskRef]
+  );
+  return rows.map(normalizeRunRow);
 }
 
 export async function listRunsByRepository(repositoryId, { limit = 50, offset = 0, status = null } = {}) {
@@ -428,6 +447,42 @@ export async function saveRepositoryPolicyRecord(repositoryId, { allowedBaseBran
     );
   }
   return getRepositoryPolicyRecord(repositoryId);
+}
+
+function normalizeRoutingPolicyRow(row) {
+  if (!row) return null;
+  return {
+    repository_id: row.repository_id,
+    mode: row.mode,
+    policy: parseMaybeJson(row.policy) || {},
+    updated_at: row.updated_at
+  };
+}
+
+export async function getRoutingPolicyRecord(repositoryId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM repository_routing_policies WHERE repository_id = ?',
+    [repositoryId]
+  );
+  return normalizeRoutingPolicyRow(rows[0] || null);
+}
+
+export async function saveRoutingPolicyRecord(repositoryId, { mode, policy }) {
+  const now = new Date();
+  const serialized = JSON.stringify(policy);
+  const existing = await getRoutingPolicyRecord(repositoryId);
+  if (existing) {
+    await pool.query(
+      'UPDATE repository_routing_policies SET mode = ?, policy = ?, updated_at = ? WHERE repository_id = ?',
+      [mode, serialized, now, repositoryId]
+    );
+  } else {
+    await pool.query(
+      'INSERT INTO repository_routing_policies (repository_id, mode, policy, updated_at) VALUES (?, ?, ?, ?)',
+      [repositoryId, mode, serialized, now]
+    );
+  }
+  return getRoutingPolicyRecord(repositoryId);
 }
 
 export async function createPublicationRecord({

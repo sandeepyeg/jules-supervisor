@@ -96,6 +96,10 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   changed_files JSON,
   cost_usd DECIMAL(12,6),
   follow_up_context JSON,
+  routing_policy_version INT,
+  routing_reason TEXT,
+  routing_recommendation VARCHAR(64),
+  review_rework_count INT DEFAULT 0,
   terminal_reason VARCHAR(255),
   outcome_summary TEXT,
   question TEXT,
@@ -147,6 +151,13 @@ CREATE TABLE IF NOT EXISTS agent_review_approvals (
 CREATE TABLE IF NOT EXISTS repository_policies (
   repository_id VARCHAR(191) PRIMARY KEY,
   allowed_base_branches JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS repository_routing_policies (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  mode VARCHAR(32) NOT NULL DEFAULT 'off',
+  policy JSON NOT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

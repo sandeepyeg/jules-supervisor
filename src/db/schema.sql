@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   parent_run_id BIGINT NULL,
   runner_id VARCHAR(64) NOT NULL,
   runner_version VARCHAR(128) NULL,
-  runner_selection_source ENUM('manual_override','repo_default') NOT NULL,
+  runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL,
   status ENUM('created','queued','running','verifying','review_ready','blocked','needs_input','failed','cancelled','interrupted') NOT NULL DEFAULT 'created',
   task_contract JSON NOT NULL,
   base_commit VARCHAR(64) NOT NULL,
@@ -109,6 +109,10 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   changed_files JSON NULL,
   cost_usd DECIMAL(12,6) NULL,
   follow_up_context JSON NULL,
+  routing_policy_version INT NULL,
+  routing_reason TEXT NULL,
+  routing_recommendation VARCHAR(64) NULL,
+  review_rework_count INT DEFAULT 0,
   terminal_reason VARCHAR(255) NULL,
   outcome_summary TEXT NULL,
   question TEXT NULL,
@@ -164,6 +168,19 @@ CREATE TABLE IF NOT EXISTS repository_policies (
   allowed_base_branches JSON NOT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS repository_routing_policies (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  mode VARCHAR(32) NOT NULL DEFAULT 'off',
+  policy JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE agent_runs ADD COLUMN routing_policy_version INT NULL;
+ALTER TABLE agent_runs ADD COLUMN routing_reason TEXT NULL;
+ALTER TABLE agent_runs ADD COLUMN routing_recommendation VARCHAR(64) NULL;
+ALTER TABLE agent_runs ADD COLUMN review_rework_count INT DEFAULT 0;
+ALTER TABLE agent_runs MODIFY COLUMN runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL;
 
 CREATE TABLE IF NOT EXISTS agent_publications (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,

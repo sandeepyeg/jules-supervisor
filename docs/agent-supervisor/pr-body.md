@@ -17,7 +17,7 @@ Completed the Agent Supervisor implementation plan (AS-01–39) on `feature/agen
 
 ## Test evidence
 
-- `npm test` — **189 tests, 183 pass, 6 fail** (same 6 pre-existing baseline failures: 4 named tests + 2 parent suites; exact names in `docs/agent-supervisor/baseline.md`). No new failures.
+- `npm test` — **190 tests, 184 pass, 6 fail** (same 6 pre-existing baseline failures: 4 named tests + 2 parent suites; exact names in `docs/agent-supervisor/baseline.md`). No new failures.
 - `npm --prefix web run type-check` — pass
 - `npm --prefix web run build` — pass
 - `npm --prefix web test` — **5 files · 16/16 pass** (includes planning board UI)

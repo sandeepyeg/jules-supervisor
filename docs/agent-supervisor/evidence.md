@@ -8,7 +8,7 @@ Implemented commits: `d61aa47` (isolated runner execution + verification foundat
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Backend (legacy + Agent Supervisor) | `npm test` | **189 tests · 183 pass · 6 fail** |
+| Backend (legacy + Agent Supervisor) | `npm test` | **190 tests · 184 pass · 6 fail** |
 | Web type-check | `npm --prefix web run type-check` | **pass** |
 | Web build | `npm --prefix web run build` | **pass** |
 | Web component tests | `npm --prefix web test` | **5 files · 16 tests · 16 pass** |

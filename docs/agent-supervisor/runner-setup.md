@@ -44,6 +44,8 @@ AGENT_CLAUDE_NETWORK_POLICY=provider-only   # documented boundary for worker
 ANTHROPIC_API_KEY=<provider-key>
 # optional: ANTHROPIC_BASE_URL, AGENT_CLAUDE_CODE_BIN, AGENT_CLAUDE_PERMISSION_MODE
 # optional: AGENT_CLAUDE_MAX_BUDGET_USD, AGENT_CLAUDE_TIMEOUT_MS
+# alternative to ANTHROPIC_API_KEY: reviewed bare-mode apiKeyHelper command passed via --settings JSON
+# AGENT_CLAUDE_API_KEY_HELPER=/absolute/path/to/reviewed-credential-helper
 ```
 
 ### Codex (`codex`)

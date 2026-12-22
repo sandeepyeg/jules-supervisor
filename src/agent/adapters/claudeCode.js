@@ -26,6 +26,7 @@ export function createClaudeCodeAdapter({
   permissionMode = null,
   maxBudgetUsd = null,
   timeoutMs = null,
+  apiKeyHelper = null,
   workerHome = null,
   providerEnv = null,
   baseEnv = process.env,
@@ -37,6 +38,7 @@ export function createClaudeCodeAdapter({
   const resolvedAllowedTools = allowedTools || env.AGENT_CLAUDE_ALLOWED_TOOLS || null;
   const resolvedPermissionMode = permissionMode || env.AGENT_CLAUDE_PERMISSION_MODE || 'dontAsk';
   const resolvedMaxBudget = maxBudgetUsd ?? env.AGENT_CLAUDE_MAX_BUDGET_USD ?? null;
+  const resolvedApiKeyHelper = apiKeyHelper || env.AGENT_CLAUDE_API_KEY_HELPER || null;
   const resolvedTimeoutMs = timeoutMs ?? (env.AGENT_CLAUDE_TIMEOUT_MS ? Number(env.AGENT_CLAUDE_TIMEOUT_MS) : 15 * 60 * 1000);
   const resolvedWorkerHome = workerHome || env.AGENT_WORKER_HOME || null;
   const resolvedProviderEnv = providerEnv || defaultProviderEnv(env);
@@ -47,8 +49,8 @@ export function createClaudeCodeAdapter({
     async start(context) {
       if (!resolvedModel) throw new Error('Claude Code model is not configured (AGENT_CLAUDE_CODE_MODEL)');
       if (!resolvedAllowedTools) throw new Error('Claude Code allowed tools are not configured (AGENT_CLAUDE_ALLOWED_TOOLS)');
-      if (!resolvedProviderEnv.ANTHROPIC_API_KEY && !env.AGENT_CLAUDE_API_KEY_HELPER) {
-        throw new Error('Claude bare mode requires ANTHROPIC_API_KEY');
+      if (!resolvedProviderEnv.ANTHROPIC_API_KEY && !resolvedApiKeyHelper) {
+        throw new Error('Claude bare mode requires ANTHROPIC_API_KEY or a reviewed AGENT_CLAUDE_API_KEY_HELPER');
       }
 
       const prompt = buildTaskPrompt({
@@ -73,6 +75,11 @@ export function createClaudeCodeAdapter({
         '--permission-prompts',
         'none'
       ];
+      if (resolvedApiKeyHelper) {
+        // Bare mode does not read OAuth/keychain login; an operator-reviewed
+        // apiKeyHelper may provide the provider credential via settings JSON.
+        args.push('--settings', JSON.stringify({ apiKeyHelper: resolvedApiKeyHelper }));
+      }
       if (resolvedMaxBudget) {
         args.push('--max-budget-usd', String(resolvedMaxBudget));
       }

@@ -140,6 +140,44 @@ test('AS-10 Claude Code adapter consumes stream-json, normalizes progress, colle
     }
   });
 
+  await t.test('supports reviewed apiKeyHelper via bare-mode --settings without subscription login', async () => {
+    const h = setupAdapterContext();
+    const cli = writeMockCli('claude-helper', `
+      const args = process.argv.slice(2);
+      const idx = args.indexOf('--settings');
+      if (idx < 0) { process.stderr.write('missing settings'); process.exit(2); }
+      const settings = JSON.parse(args[idx + 1]);
+      if (!settings.apiKeyHelper || !String(settings.apiKeyHelper).includes('credential-helper')) {
+        process.stderr.write('missing apiKeyHelper'); process.exit(3);
+      }
+      const out = o => process.stdout.write(JSON.stringify(o) + '\\n');
+      ${writeFileInScript()}
+      out({ type: 'result', subtype: 'success', is_error: false, result: 'helper completed' });
+    `);
+    try {
+      const adapter = createClaudeCodeAdapter({
+        version: '2.1.295',
+        command: cli.file,
+        model: 'm',
+        allowedTools: 'Read,Edit',
+        workerHome: h.workerHome,
+        providerEnv: {},
+        env: {
+          AGENT_CLAUDE_API_KEY_HELPER: '/opt/agent-supervisor/credential-helper',
+          AGENT_CLAUDE_CODE_MODEL: 'm',
+          AGENT_CLAUDE_ALLOWED_TOOLS: 'Read,Edit'
+        }
+      });
+      const handle = await adapter.start(h.context);
+      const result = await handle.result();
+      assert.strictEqual(result.outcome, 'completed');
+      assert.strictEqual(result.summary, 'helper completed');
+    } finally {
+      cli.cleanup();
+      h.cleanup();
+    }
+  });
+
   await t.test('QUESTION result becomes needs_input with question', async () => {
     const h = setupAdapterContext();
     const cli = writeMockCli('claude-question', `

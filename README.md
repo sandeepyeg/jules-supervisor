@@ -1,8 +1,6 @@
-# Agent Supervisor
+# Agent Supervisor (formerly Jules Supervisor)
 
-*Formerly Jules Supervisor.*
-
-Agent Supervisor is evolving from a Google Jules orchestration dashboard into a self-hosted developer tool for taking a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human PR review. The existing Jules workflow and dashboard remain in place until the new flow is verified.
+Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, the legacy browser dashboard, and the new self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
 
 Agent Supervisor docs: [`docs/agent-supervisor/`](./docs/agent-supervisor/) · [repo-level plan tracker](./PLAN.md) · [release notes](./docs/agent-supervisor/release-notes.md) · [runner setup](./docs/agent-supervisor/runner-setup.md) · [GitHub setup](./docs/agent-supervisor/github-setup.md) · [cutover/rollback](./docs/agent-supervisor/cutover.md).
 
@@ -17,11 +15,11 @@ npm run web:test
 npm run web:test:e2e
 ```
 
-The original Jules Supervisor is a Node.js orchestration dashboard for supervising Google Jules coding sessions. It coordinates task execution, handles task dependencies, monitors session state, routes Jules questions to AI models or a human developer, and keeps pull-request automation inside a safer phase-branch workflow.
+> **Google Jules wind-down:** Google made Jules read-only after November 11, 2026 and listed December 31, 2026 as the service wind-down date. The original supervisor requires Jules to launch coding sessions, so its legacy release cannot launch new agent work after that cutoff. Existing code, branches, and pull requests remain in GitHub. Google provides an export for Jules session history and settings. [Google Jules wind-down and export instructions](https://jules.google/docs/changelog#jules-turndown)
 
-The project is a portfolio-grade automation system for exploring how AI coding agents can be supervised with explicit boundaries instead of being left to run unattended.
+## What is available today
 
-## What It Does
+The source includes a private operator dashboard, task and phase records, GitHub pull request review, and Telegram escalation. The original workflow supported the following capabilities:
 
 - Creates and tracks multi-task development phases
 - Runs dependent tasks in sequence and independent tasks in parallel
@@ -112,7 +110,9 @@ jules-supervisor/
 └── tests/            # safety, security, dependency and system tests
 ```
 
-## Quick Start
+## Run the legacy dashboard locally
+
+Use this setup to inspect the original application. It depends on the legacy Jules API for session operations.
 
 ### 1. Install dependencies
 
@@ -126,7 +126,7 @@ npm install
 cp .env.example .env
 ```
 
-Fill in the values for MySQL, Jules, GitHub, AI providers, Telegram, and `PORTAL_SECRET`.
+Fill in the MySQL settings and `PORTAL_SECRET`. GitHub, Jules, the review models, and Telegram use separate settings. When the app runs on your host and MySQL runs through the supplied Compose file, set `DB_HOST=127.0.0.1` and `DB_PORT=3307`.
 
 ### 3. Start MySQL
 
@@ -178,7 +178,7 @@ The dashboard provides:
 
 It is intentionally a private operator dashboard, not a public multi-user SaaS application.
 
-## Supervisor Flow
+## Original Jules workflow
 
 ```mermaid
 graph TD
@@ -235,9 +235,17 @@ Before making a fork or deployment public:
 - Review model-provider privacy terms before sending sensitive project context.
 - Keep `NEVER_MERGE_TO_MAIN=true` unless you are intentionally changing the safety policy.
 
-## Current Status
+## Roadmap
 
-This is an active portfolio project. The core orchestration, safety rules, Telegram integration, AI routing, and dashboard flows are implemented, but production deployments should still add stronger authentication, structured logging, deployment hardening, and operational monitoring.
+The next release is planned to support:
+
+- [ ] Claude Code, Codex, and OpenCode as self-hosted runners.
+- [ ] A default runner per repository and an explicit choice when starting a task.
+- [ ] Independent checks and a review screen showing acceptance criteria, the diff, and test evidence before a human decides whether to merge.
+- [ ] A Vue 3, TypeScript, and Vite website and dashboard, with a recorded public demo and self-hosted repository setup.
+- [ ] Smart routing and controlled fallback as a later milestone, after collecting evidence from real runs.
+
+The replacement runners and Vue interface are pending. This repository will continue to use its existing `jules-supervisor` URL.
 
 ## License
 

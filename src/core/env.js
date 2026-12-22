@@ -11,6 +11,8 @@ if (process.env.JULES_SUPERVISOR_TEST === '1') {
   process.env.GEMINI_API_KEY ||= 'test_gemini_api_key';
   process.env.OPENROUTER_API_KEY ||= 'test_openrouter_api_key';
 } else {
-  dotenv.config({ override: true });
+  // Real environment variables (for example Compose service configuration)
+  // take precedence over values in a local .env file.
+  dotenv.config({ override: false });
   console.log('Environment variables loaded successfully.');
 }

@@ -4,6 +4,7 @@ import * as queries from '../db/queries.js';
 import * as telegram from '../services/telegram.js';
 import * as questionHandler from './questionHandler.js';
 import * as prReviewer from './prReviewer.js';
+import { branchesMatch, isProtectedBranch, isValidNonProtectedTarget } from './branchPolicy.js';
 import { DAYTIME_QUESTION_TIMEOUT_MS, isMSTOvernight } from './config.js';
 
 const HANDLED_FEEDBACK_RETRY_MS = parseInt(process.env.HANDLED_FEEDBACK_RETRY_MS || '1800000', 10);
@@ -21,12 +22,22 @@ export async function handleSession(task) {
     try {
       const pr = await github.getPR(task.pr_number);
       if (pr?.merged === true) {
+        const phaseForMerge = await queries.getPhase(task.phase_id);
+        const targetValid = isValidNonProtectedTarget(phaseForMerge?.phase_branch)
+          && branchesMatch(pr.base?.ref, phaseForMerge.phase_branch);
+        if (!targetValid) {
+          console.warn(`SAFETY BLOCK: PR #${task.pr_number} for task #${task.id} is merged into "${pr.base?.ref || ''}", not the valid phase branch "${phaseForMerge?.phase_branch || ''}". Not marking task merged.`);
+          await queries.updateTaskStatus(task.id, 'pr_open', {
+            last_review_feedback: `Merged PR #${task.pr_number} target "${pr.base?.ref || ''}" does not match valid phase branch "${phaseForMerge?.phase_branch || ''}"`
+          });
+          return;
+        }
         console.log(`Self-Healing: PR #${task.pr_number} for task #${task.id} is MERGED on GitHub. Syncing DB status.`);
         await queries.updateTaskStatus(task.id, 'merged', {
           pr_url: pr.html_url || task.pr_url,
           pr_number: task.pr_number
         });
-        const phase = await queries.getPhase(task.phase_id);
+        const phase = phaseForMerge;
         const ready = await queries.getQueuedReadyTasks(task.phase_id);
         const nextTitle = ready[0]?.title;
         await telegram.sendTaskMergedNotification(task.title, task.id, pr.html_url || task.pr_url, phase ? phase.phase_branch : 'phase branch', nextTitle);
@@ -71,10 +82,10 @@ export async function handleSession(task) {
           const prNumber0 = ghPR.number;
           const prUrl0 = ghPR.html_url;
 
-          // Guard: block if targeting main
-          if (ghPR.base?.ref === 'main' || ghPR.base?.ref === 'master') {
-            console.error(`SAFETY BLOCK: PR #${prNumber0} targets main! Skipping auto-merge. Telegram alert sent.`);
-            await telegram.sendNotification(`🚨 SAFETY BLOCK: PR #${prNumber0} for Task #${task.id} targets main! Human review required. DO NOT auto-merge.\n${prUrl0}`);
+          // Guard: block if targeting protected or any wrong branch
+          if (isProtectedBranch(ghPR.base?.ref) || !isValidNonProtectedTarget(phase0.phase_branch) || !branchesMatch(ghPR.base?.ref, phase0.phase_branch)) {
+            console.error(`SAFETY BLOCK: PR #${prNumber0} targets "${ghPR.base?.ref || ''}" (expected "${phase0.phase_branch || ''}")! Skipping auto-merge. Telegram alert sent.`);
+            await telegram.sendNotification(`🚨 SAFETY BLOCK: PR #${prNumber0} for Task #${task.id} targets "${ghPR.base?.ref || ''}", not the valid phase branch "${phase0.phase_branch || ''}"! Human review required. DO NOT auto-merge.\n${prUrl0}`);
             return;
           }
 
@@ -237,6 +248,18 @@ export async function handleSession(task) {
       try {
         const prState = await github.getPR(prNumber);
         if (prState?.merged === true) {
+          const phaseForMerge = await queries.getPhase(task.phase_id);
+          const targetValid = isValidNonProtectedTarget(phaseForMerge?.phase_branch)
+            && branchesMatch(prState.base?.ref, phaseForMerge.phase_branch);
+          if (!targetValid) {
+            console.warn(`SAFETY BLOCK: PR #${prNumber} for task #${task.id} is merged into "${prState.base?.ref || ''}", not the valid phase branch "${phaseForMerge?.phase_branch || ''}". Not marking task merged.`);
+            await queries.updateTaskStatus(task.id, 'pr_open', {
+              pr_url: prUrl,
+              pr_number: prNumber,
+              last_review_feedback: `Merged PR #${prNumber} target "${prState.base?.ref || ''}" does not match valid phase branch "${phaseForMerge?.phase_branch || ''}"`
+            });
+            return;
+          }
           console.log(`PR #${prNumber} for task #${task.id} is already MERGED on GitHub. Marking task merged.`);
           await queries.updateTaskStatus(task.id, 'merged', {
             pr_url: prUrl,

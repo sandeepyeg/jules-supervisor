@@ -55,24 +55,42 @@ export async function evaluateReviewGate({
   const checks = await getCheckResults(runId);
   const latest = getLatestByCheckKey(checks);
 
-  let requiredChecks = expectedRequiredChecks;
-  if (!requiredChecks) {
-    if (profileDefinition) {
-      const definition = getCheckProfileDefinition(run.task_contract.checkProfile, {
-        env,
-        overrides: { [`${run.task_contract.checkProfile.id}@${run.task_contract.checkProfile.version}`]: profileDefinition }
-      });
-      requiredChecks = definition.checks.filter(check => check.required !== false).map(check => check.checkKey);
-    } else if (checks.length > 0) {
-      requiredChecks = [...latest.values()]
-        .filter(check => Boolean(check.required))
-        .map(check => check.check_key);
-    } else {
-      requiredChecks = [];
+  const reasons = [];
+  const requiredChecks = [];
+  let profileError = null;
+
+  if (Array.isArray(expectedRequiredChecks)) {
+    for (const key of expectedRequiredChecks) {
+      if (typeof key === 'string' && key.trim() !== '' && !requiredChecks.includes(key.trim())) {
+        requiredChecks.push(key.trim());
+      }
+    }
+    if (requiredChecks.length === 0) {
+      reasons.push('no_required_checks');
+    }
+  } else {
+    // Resolve required checks from the trusted, current profile definition.
+    // Never infer a permissive requirement set from arbitrary stored rows.
+    try {
+      const profile = run.task_contract?.checkProfile;
+      const overrides = profileDefinition && profile?.id !== undefined
+        ? { [`${profile.id}@${profile.version}`]: profileDefinition }
+        : null;
+      const definition = getCheckProfileDefinition(profile, { env, overrides });
+      for (const check of definition.checks) {
+        if (check.required !== false && !requiredChecks.includes(check.checkKey)) {
+          requiredChecks.push(check.checkKey);
+        }
+      }
+      if (requiredChecks.length === 0) {
+        reasons.push('no_required_checks');
+      }
+    } catch (error) {
+      profileError = error.message;
+      reasons.push('check_profile_unavailable');
     }
   }
 
-  const reasons = [];
   const missing = [];
   const stale = [];
   const failed = [];
@@ -81,7 +99,7 @@ export async function evaluateReviewGate({
     reasons.push('candidate_missing');
   }
 
-  if (requiredChecks.length === 0 && checks.length === 0) {
+  if (requiredChecks.length > 0 && checks.length === 0) {
     reasons.push('no_check_evidence');
   }
 
@@ -103,18 +121,14 @@ export async function evaluateReviewGate({
     }
   }
 
-  // If no explicit required list was provided, ensure at least one passing bound check exists.
-  if (requiredChecks.length === 0 && checks.length > 0) {
-    const boundPassed = [...latest.values()].some(check => candidateMatches(check, run) && check.status === 'passed');
-    if (!boundPassed) reasons.push('no_passing_bound_evidence');
-  }
-
-  const code = reasons.some(r => r.startsWith('stale:')) ? 'checks_stale'
-    : reasons.some(r => r.startsWith('failed:')) ? 'checks_failed'
-      : missing.length > 0 ? 'checks_missing'
-        : reasons.includes('no_check_evidence') || reasons.includes('no_passing_bound_evidence') ? 'checks_missing'
-          : reasons.includes('candidate_missing') ? 'candidate_missing'
-            : 'ready';
+  let code = 'ready';
+  if (reasons.includes('check_profile_unavailable')) code = 'check_profile_unavailable';
+  else if (reasons.includes('no_required_checks')) code = 'no_required_checks';
+  else if (reasons.some(r => r.startsWith('stale:'))) code = 'checks_stale';
+  else if (reasons.some(r => r.startsWith('failed:'))) code = 'checks_failed';
+  else if (missing.length > 0 || reasons.includes('no_check_evidence')) code = 'checks_missing';
+  else if (reasons.includes('candidate_missing')) code = 'candidate_missing';
+  else if (reasons.length > 0) code = 'gate_blocked';
 
   return {
     passed: reasons.length === 0,
@@ -124,6 +138,7 @@ export async function evaluateReviewGate({
     missing,
     stale,
     failed,
+    ...(profileError ? { profileError } : {}),
     candidate: {
       revision: run.result_commit || null,
       patchDigest: run.patch_digest || null

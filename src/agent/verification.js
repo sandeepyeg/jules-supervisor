@@ -1,5 +1,6 @@
 import {
-  getRunById
+  getRunById,
+  updateRunConditional
 } from './runRepository.js';
 import {
   prepareVerificationWorkspace,
@@ -31,12 +32,14 @@ import {
  */
 export async function verifyRunCandidate({
   runId,
+  workerId = null,
   sourceRepoPath = null,
   workspaceRoot = null,
   workspace = null,
   profileDefinition = null,
   env = process.env,
-  cleanup = true
+  cleanup = true,
+  leaseMs = 5 * 60 * 1000
 }) {
   const run = await getRunById(runId);
   if (!run) {
@@ -50,32 +53,101 @@ export async function verifyRunCandidate({
     );
   }
 
-  const definition = getCheckProfileDefinition(run.task_contract.checkProfile, {
-    env,
-    overrides: profileDefinition
-      ? { [`${run.task_contract.checkProfile.id}@${run.task_contract.checkProfile.version}`]: profileDefinition }
-      : null
-  });
-
-  let verificationWorkspace = workspace;
-  let ownedWorkspace = null;
-  if (!verificationWorkspace) {
-    if (!sourceRepoPath) {
-      throw new WorkspaceError('sourceRepoPath or workspace is required for verification', 'VERIFICATION_WORKSPACE_REQUIRED');
+  // Exactly one verifier may own a verifying run at a time. A worker verifier
+  // must match the claim it already holds; an API/manual verify must acquire
+  // the unclaimed run atomically before running checks.
+  let verificationOwner = null;
+  let claimedForThisCall = false;
+  if (run.claimed_by) {
+    if (typeof workerId !== 'string' || workerId.trim() === '' || run.claimed_by !== workerId.trim()) {
+      throw new RunConflictError(
+        `Run #${runId} verification is already in progress (claimed by ${run.claimed_by})`,
+        'RUN_VERIFICATION_IN_PROGRESS',
+        409
+      );
     }
-    ownedWorkspace = prepareVerificationWorkspace({
-      sourceRepoPath,
-      baseCommit: run.base_commit,
-      patchText: run.patch_text,
-      workspaceRoot,
-      runId: run.id,
-      env
+    verificationOwner = workerId.trim();
+  } else {
+    verificationOwner = typeof workerId === 'string' && workerId.trim() !== ''
+      ? workerId.trim()
+      : `verifier-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const now = new Date();
+    const { affectedRows } = await updateRunConditional(runId, {
+      expectedStatus: RUN_STATES.VERIFYING,
+      requireNoClaim: true,
+      fields: {
+        claimed_by: verificationOwner,
+        heartbeat_at: now,
+        lease_expires_at: new Date(now.getTime() + leaseMs),
+        updated_at: now
+      }
     });
-    verificationWorkspace = ownedWorkspace.path;
+    if (affectedRows !== 1) {
+      const latest = await getRunById(runId);
+      if (!latest || latest.status !== RUN_STATES.VERIFYING) {
+        throw new RunConflictError(
+          `Run #${runId} is ${latest?.status || 'missing'}; only verifying runs can be verified`,
+          'RUN_NOT_VERIFYING',
+          409
+        );
+      }
+      throw new RunConflictError(
+        `Run #${runId} verification is already in progress`,
+        'RUN_VERIFICATION_IN_PROGRESS',
+        409
+      );
+    }
+    claimedForThisCall = true;
   }
 
+  const releaseOwnedClaimOnError = async () => {
+    if (!claimedForThisCall) return;
+    try {
+      const current = await getRunById(runId);
+      if (current?.status === RUN_STATES.VERIFYING && current.claimed_by === verificationOwner) {
+        await updateRunConditional(runId, {
+          expectedStatus: RUN_STATES.VERIFYING,
+          expectedClaimedBy: verificationOwner,
+          fields: {
+            claimed_by: null,
+            heartbeat_at: null,
+            lease_expires_at: null,
+            updated_at: new Date()
+          }
+        });
+      }
+    } catch {
+      // claim release is best-effort; lease expiry remains the fallback
+    }
+  };
+
   const recordedChecks = [];
+  let definition = null;
+  let ownedWorkspace = null;
   try {
+    definition = getCheckProfileDefinition(run.task_contract.checkProfile, {
+      env,
+      overrides: profileDefinition
+        ? { [`${run.task_contract.checkProfile.id}@${run.task_contract.checkProfile.version}`]: profileDefinition }
+        : null
+    });
+
+    let verificationWorkspace = workspace;
+    if (!verificationWorkspace) {
+      if (!sourceRepoPath) {
+        throw new WorkspaceError('sourceRepoPath or workspace is required for verification', 'VERIFICATION_WORKSPACE_REQUIRED');
+      }
+      ownedWorkspace = prepareVerificationWorkspace({
+        sourceRepoPath,
+        baseCommit: run.base_commit,
+        patchText: run.patch_text,
+        workspaceRoot,
+        runId: run.id,
+        env
+      });
+      verificationWorkspace = ownedWorkspace.path;
+    }
+
     const candidate = collectWorkspaceChange(verificationWorkspace, { baseCommit: run.base_commit, env });
     const violations = outOfScopePaths(run.task_contract.approvedScope, candidate.changedFiles);
     const evidence = {
@@ -130,6 +202,9 @@ export async function verifyRunCandidate({
       checks: recordedChecks,
       definition
     };
+  } catch (error) {
+    await releaseOwnedClaimOnError();
+    throw error;
   } finally {
     if (ownedWorkspace && cleanup) {
       ownedWorkspace.cleanup();

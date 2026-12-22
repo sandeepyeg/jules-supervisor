@@ -31,6 +31,12 @@ export function runCliProcess({
 
     let spawnCommand = command;
     let spawnArgs = args;
+    if (process.platform === 'win32' && typeof command === 'string' && /\.(?:c|m)?js$/i.test(command)) {
+      // Windows cannot execute a .js/.cjs file directly via CreateProcess; run
+      // it with the current Node binary instead (used by fixture CLIs).
+      spawnCommand = process.execPath;
+      spawnArgs = [command, ...args];
+    }
     if (sandbox) {
       const wrapped = wrapCommandWithSandbox({
         command,

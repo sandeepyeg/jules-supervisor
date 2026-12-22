@@ -104,7 +104,7 @@ test('Conflict Handling and Task Rework Suite', async (t) => {
     assert.strictEqual(res.reason.includes('has merge conflicts'), true);
 
     const updatedTask = await queries.getTask(taskId);
-    assert.strictEqual(updatedTask.status, 'running');
+    assert.strictEqual(updatedTask.status, 'pr_open');
     assert.strictEqual(updatedTask.pr_number, 999);
   });
 });

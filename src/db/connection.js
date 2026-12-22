@@ -5,7 +5,9 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export let useMockDb = process.env.NODE_ENV === 'test' || process.env.USE_MOCK_DB === 'true';
+const forceRealDb = process.env.DB_INTEGRATION_TEST === 'true';
+
+export let useMockDb = !forceRealDb && (process.env.NODE_ENV === 'test' || process.env.USE_MOCK_DB === 'true');
 
 export const inMemoryDb = {
   epics: [],
@@ -316,6 +318,7 @@ export function mockQuery(sql, params = []) {
     const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
     const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
     const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const requireNoClaim = /\bclaimed_by\s+IS\s+NULL\b/i.test(wherePart || '');
     let cursor = setMatches.length;
     const conditions = [];
     for (const match of whereMatches) {
@@ -327,7 +330,8 @@ export function mockQuery(sql, params = []) {
     const run = inMemoryDb.agent_runs.find(r => Number(r.id) === Number(runId));
     let affectedRows = 0;
     if (run) {
-      const whereOk = conditions.every(c => String(run[c.column]) === String(c.value));
+      const whereOk = conditions.every(c => String(run[c.column]) === String(c.value))
+        && (!requireNoClaim || run.claimed_by === null || run.claimed_by === undefined);
       if (whereOk) {
         setMatches.forEach((match, idx) => {
           run[match[1]] = params[idx];
@@ -852,7 +856,7 @@ export const pool = {
     try {
       return await realPool.query(sql, params);
     } catch (err) {
-      if (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED')) {
+      if (!forceRealDb && (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED'))) {
         console.warn('MySQL connection refused. Falling back to in-memory database mock.');
         useMockDb = true;
         return mockQuery(sql, params);
@@ -874,7 +878,7 @@ export const pool = {
       const conn = await realPool.getConnection();
       return conn;
     } catch (err) {
-      if (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED')) {
+      if (!forceRealDb && (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED'))) {
         console.warn('MySQL connection refused in getConnection. Falling back to in-memory database mock.');
         useMockDb = true;
         return {
@@ -917,7 +921,7 @@ export async function runSchema() {
   try {
     connection = await pool.getConnection();
   } catch (error) {
-    if (error.code === 'ECONNREFUSED' || error.message?.includes('ECONNREFUSED')) {
+    if (!forceRealDb && (error.code === 'ECONNREFUSED' || error.message?.includes('ECONNREFUSED'))) {
       console.warn('MySQL connection refused in runSchema. Falling back to in-memory database mock.');
       useMockDb = true;
       return;

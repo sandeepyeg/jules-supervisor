@@ -195,8 +195,9 @@ test('AS-35 manual runner selection end-to-end for Claude Code, Codex and OpenCo
       runId: run.id,
       env: { PATH: process.env.PATH }
     }),
-    verifier: async runId => verifyRunCandidate({
+    verifier: async (runId, options = {}) => verifyRunCandidate({
       runId,
+      workerId: options.workerId,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env

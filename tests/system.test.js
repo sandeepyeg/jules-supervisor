@@ -202,14 +202,14 @@ test('End-to-End Real World Supervisor Workflow Simulator', async (t) => {
       if (checkUrl.includes('/commits/sha1234567890abcdef/status')) {
         return {
           ok: true,
-          json: async () => ({ state: 'success' })
+          json: async () => ({ state: 'success', total_count: 1 })
         };
       }
       // Get PR Check runs
       if (checkUrl.includes('/commits/sha1234567890abcdef/check-runs')) {
         return {
           ok: true,
-          json: async () => ({ check_runs: [] })
+          json: async () => ({ total_count: 0, check_runs: [] })
         };
       }
       // Approve PR
@@ -221,9 +221,10 @@ test('End-to-End Real World Supervisor Workflow Simulator', async (t) => {
       }
       // Merge PR
       if (checkUrl.includes('/merge') && options.method === 'PUT') {
+        const body = JSON.parse(options.body || '{}');
         return {
           ok: true,
-          json: async () => ({})
+          json: async () => ({ merged: true, sha: 'merged-system-sha', requestedSha: body.sha })
         };
       }
     }

@@ -74,6 +74,8 @@ export function extractVersion(output) {
   return match ? match[1] : null;
 }
 
+const ENFORCE_POSIX_MODES = process.platform !== 'win32';
+
 function checkWorkerHome(env, runnerId, issues) {
   const workerHome = env.AGENT_WORKER_HOME || null;
   if (!workerHome) {
@@ -102,7 +104,7 @@ function checkWorkerHome(env, runnerId, issues) {
         issues.push('AGENT_WORKER_HOME must be a directory');
         return { workerHome: resolved, isolated: false };
       }
-      if ((mode & 0o077) !== 0) {
+      if (ENFORCE_POSIX_MODES && (mode & 0o077) !== 0) {
         issues.push('AGENT_WORKER_HOME must not be accessible by group/other (chmod 700)');
         return { workerHome: resolved, isolated: false, mode };
       }
@@ -133,7 +135,7 @@ function checkWorkspaceRoot(env, issues) {
       isDirectory = stat.isDirectory();
       mode = stat.mode & 0o777;
       if (!isDirectory) issues.push('AGENT_WORKSPACE_ROOT must be a directory');
-      if (isDirectory && (mode & 0o077) !== 0) {
+      if (isDirectory && ENFORCE_POSIX_MODES && (mode & 0o077) !== 0) {
         issues.push('AGENT_WORKSPACE_ROOT must not be accessible by group/other (chmod 700)');
       }
     } catch (error) {
@@ -143,7 +145,7 @@ function checkWorkspaceRoot(env, issues) {
     // It may be created by the worker on demand, but must be under the worker root.
     if (!env.AGENT_WORKER_ROOT) issues.push('AGENT_WORKSPACE_ROOT does not exist');
   }
-  return { workspaceRoot: resolved, isolated: isDirectory && mode !== null && (mode & 0o077) === 0 };
+  return { workspaceRoot: resolved, isolated: isDirectory && (!ENFORCE_POSIX_MODES || (mode !== null && (mode & 0o077) === 0)) };
 }
 
 function checkRunnerProvider(runnerId, env, issues) {

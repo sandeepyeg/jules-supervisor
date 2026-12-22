@@ -14,9 +14,6 @@ import {
   assertPublicationAllowed
 } from './reviewGate.js';
 import {
-  getCheckProfileDefinition
-} from './checkProfiles.js';
-import {
   prepareDisposableWorkspace,
   applyPatchToWorkspace,
   collectWorkspaceChange
@@ -67,15 +64,6 @@ function sameCommit(a, b) {
 
 function publicationMarker(run) {
   return `<!-- agent-supervisor-run:${run.id}:attempt:${run.attempt}:candidate:${run.patch_digest || 'none'} -->`;
-}
-
-function requiredChecksForRun(run, env) {
-  try {
-    const definition = getCheckProfileDefinition(run.task_contract.checkProfile, { env });
-    return definition.checks.filter(check => check.required !== false).map(check => check.checkKey);
-  } catch {
-    return null;
-  }
 }
 
 function safeChangedFilePath(relativePath) {
@@ -205,9 +193,10 @@ export async function publishRunToDraftPR({
   const run = await getRunById(runId);
   if (!run) throw new PublicationError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
 
-  const expectedRequiredChecks = requiredChecksForRun(run, env);
+  // Required checks are resolved from the current trusted profile definition
+  // inside assertPublicationAllowed; invalid/missing profiles fail closed before
+  // any GitHub write occurs.
   const { gate, approval } = await assertPublicationAllowed(run.id, {
-    expectedRequiredChecks,
     env
   });
 

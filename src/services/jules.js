@@ -1,11 +1,11 @@
-import nodeFetch from 'node-fetch';
+import { safeFetch } from './safeFetch.js';
 import { fetchWithRetry } from './httpRetry.js';
 
 // Mutating calls (create session, approve plan, send message) intentionally use
 // this raw, non-retrying fetch: retrying them on a lost response risks duplicating
 // the action (e.g. two sessions created) if the original request already succeeded
 // server-side. Read-only calls below use fetchWithRetry instead.
-const fetch = (...args) => (globalThis.__mockFetch || nodeFetch)(...args);
+const fetch = (...args) => safeFetch(...args);
 
 const getHeaders = () => {
   const apiKey = process.env.JULES_API_KEY;
@@ -211,4 +211,3 @@ export async function sendMessage(sessionId, prompt, options = {}) {
   sessionLastSentTime.set(sessionId, now);
   return response.json();
 }
-

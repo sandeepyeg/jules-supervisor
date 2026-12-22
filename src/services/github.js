@@ -1,12 +1,12 @@
-import nodeFetch from 'node-fetch';
-import { NEVER_MERGE_TO_MAIN } from '../core/config.js';
+import { safeFetch } from './safeFetch.js';
+import { isProtectedBranch, isValidNonProtectedTarget } from '../core/branchPolicy.js';
 import { fetchWithRetry } from './httpRetry.js';
 
 // Mutating calls (branch/PR creation, approve, merge, update-branch) intentionally
 // use this raw, non-retrying fetch: retrying them on a lost response risks duplicating
 // the action (e.g. two branches, a double merge attempt) if the original request
 // already succeeded server-side. Read-only calls below use fetchWithRetry instead.
-const fetch = (...args) => (globalThis.__mockFetch || nodeFetch)(...args);
+const fetch = (...args) => safeFetch(...args);
 
 const getHeaders = (extraHeaders = {}) => {
   const token = process.env.GITHUB_TOKEN;
@@ -225,37 +225,49 @@ export async function addPRComment(prNumber, body, options = {}) {
 
 /**
  * Merges a pull request using the squash method.
+ * Requires an explicit non-protected expected base and the reviewed head SHA.
+ * The reviewed SHA is sent as GitHub's merge precondition so a changed head
+ * cannot be merged against stale review/check evidence.
  */
-export async function mergePR(prNumber, prTitle, expectedBaseBranch) {
-  // 1. Fetch current PR details to verify base branch
+export async function mergePR(prNumber, prTitle, expectedBaseBranch, expectedHeadSha) {
+  if (!isValidNonProtectedTarget(expectedBaseBranch)) {
+    throw new Error(`Squash merge of PR #${prNumber} is blocked: expected base branch must be an explicit non-protected branch.`);
+  }
+  if (typeof expectedHeadSha !== 'string' || expectedHeadSha.trim() === '') {
+    throw new Error(`Squash merge of PR #${prNumber} is blocked: reviewed head SHA is required.`);
+  }
+  const expectedBase = expectedBaseBranch.trim();
+  const reviewedHeadSha = expectedHeadSha.trim();
+
+  // 1. Fetch current PR details to verify fresh base/head metadata.
   const pr = await getPR(prNumber);
   const baseBranch = pr.base?.ref;
 
-  if (!baseBranch) {
-    throw new Error(`Failed to retrieve base branch for PR #${prNumber}`);
+  if (!baseBranch || !isValidNonProtectedTarget(baseBranch)) {
+    throw new Error(`Squash merge of PR #${prNumber} into protected or missing branch "${baseBranch || ''}" is strictly forbidden.`);
   }
 
-  // 2. Validate expectedBaseBranch if provided
-  if (expectedBaseBranch && baseBranch !== expectedBaseBranch) {
-    throw new Error(`PR #${prNumber} base branch "${baseBranch}" does not match expected branch "${expectedBaseBranch}". Merge aborted.`);
+  // 2. Validate expected target, comparing protection case-insensitively.
+  if (baseBranch.trim().toLowerCase() !== expectedBase.toLowerCase()) {
+    throw new Error(`PR #${prNumber} base branch "${baseBranch}" does not match expected branch "${expectedBase}". Merge aborted.`);
   }
 
-  // 3. Refuse merge if base branch is main
-  if (baseBranch === 'main') {
-    throw new Error(`Squash merge of PR #${prNumber} into "main" is strictly forbidden.`);
+  // 3. Pin the merge to the reviewed head SHA; changed heads need new review/checks.
+  const freshHeadSha = pr.head?.sha || '';
+  if (!freshHeadSha || freshHeadSha.trim().toLowerCase() !== reviewedHeadSha.toLowerCase()) {
+    throw new Error(`PR #${prNumber} head changed from reviewed ${reviewedHeadSha} to ${freshHeadSha || 'missing'}; re-review required. Merge aborted.`);
   }
-
-  // 4. Final hard guard NEVER_MERGE_TO_MAIN
-  if (NEVER_MERGE_TO_MAIN && baseBranch === 'main') {
-    throw new Error(`Squash merge of PR #${prNumber} into "main" is blocked by NEVER_MERGE_TO_MAIN.`);
+  if (pr.merged === true || pr.state === 'closed') {
+    throw new Error(`PR #${prNumber} is not open for merge (state=${pr.state || 'unknown'}, merged=${Boolean(pr.merged)}).`);
   }
 
   const repoUrl = getRepoUrl();
   const url = `${repoUrl}/pulls/${prNumber}/merge`;
-  
+
   const body = {
     commit_title: prTitle,
-    merge_method: 'squash'
+    merge_method: 'squash',
+    sha: reviewedHeadSha
   };
 
   const response = await fetch(url, {
@@ -269,22 +281,36 @@ export async function mergePR(prNumber, prTitle, expectedBaseBranch) {
     throw new Error(`Failed to merge PR #${prNumber}: ${response.statusText} - ${errText}`);
   }
 
-  return response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch (parseError) {
+    throw new Error(`Merge response for PR #${prNumber} could not be confirmed: ${parseError.message}`);
+  }
+  if (!result || result.merged !== true) {
+    throw new Error(`Merge of PR #${prNumber} was not confirmed by GitHub (merged=${result?.merged}).`);
+  }
+  return result;
 }
 
 /**
- * Merges a head branch into a base branch directly on GitHub (e.g. merge completed phase_branch into master_feature_branch).
+ * Merges a head branch into a base branch directly on GitHub. Protected
+ * branches are blocked unconditionally; this low-level helper must never be
+ * used for automatic final phase/main merges.
  */
 export async function mergeBranch(headBranch, baseBranch, commitMessage = '') {
-  if (baseBranch === 'main' && NEVER_MERGE_TO_MAIN) {
-    throw new Error(`Direct branch merge into "main" is blocked by NEVER_MERGE_TO_MAIN.`);
+  if (typeof headBranch !== 'string' || headBranch.trim() === '' || typeof baseBranch !== 'string' || baseBranch.trim() === '') {
+    throw new Error('Direct branch merge requires explicit non-empty head and base branches.');
+  }
+  if (isProtectedBranch(baseBranch) || isProtectedBranch(headBranch)) {
+    throw new Error(`Direct branch merge involving protected branch (${headBranch} -> ${baseBranch}) is strictly forbidden.`);
   }
 
   const repoUrl = getRepoUrl();
   const url = `${repoUrl}/merges`;
   const body = {
-    base: baseBranch,
-    head: headBranch,
+    base: baseBranch.trim(),
+    head: headBranch.trim(),
     commit_message: commitMessage || `Supervisor: Merge ${headBranch} into ${baseBranch}`
   };
 
@@ -299,7 +325,16 @@ export async function mergeBranch(headBranch, baseBranch, commitMessage = '') {
     throw new Error(`Failed to merge branch ${headBranch} into ${baseBranch}: ${response.statusText} - ${errText}`);
   }
 
-  return response.json();
+  let result = null;
+  try {
+    result = await response.json();
+  } catch {
+    result = null;
+  }
+  if (result && result.merged === false) {
+    throw new Error(`Direct branch merge ${headBranch} -> ${baseBranch} was not confirmed by GitHub.`);
+  }
+  return result || { merged: true };
 }
 
 /**
@@ -451,8 +486,13 @@ export async function getPRFiles(prNumber) {
 }
 
 /**
- * Best-effort fetch of check runs and commit status.
+ * Fetches check runs and combined commit status for the current PR head.
  * Returns "passing", "failing", or "unknown".
+ *
+ * Only affirmative, complete evidence with no failing/pending/unknown checks
+ * returns "passing". Missing evidence, empty channels, failed requests,
+ * pagination gaps, cancelled/stale/startup-failed checks, and skipped/neutral
+ * only results never become a pass.
  */
 export async function getPRChecks(prNumber) {
   try {
@@ -461,66 +501,122 @@ export async function getPRChecks(prNumber) {
     if (!sha) return 'unknown';
 
     const repoUrl = getRepoUrl();
-    
-    // 1. Combined status
+
+    // 1. Combined commit status
     const statusUrl = `${repoUrl}/commits/${sha}/status`;
     const statusResponse = await fetchWithRetry(statusUrl, {
       method: 'GET',
       headers: getHeaders()
     });
-    
-    let statusState = 'unknown';
+
+    let statusChannel = 'unavailable';
     if (statusResponse.ok) {
       const statusData = await statusResponse.json();
-      // GitHub returns "pending" for the combined status when no statuses exist.
-      // Treat that as unknown so repos without CI do not look like failing CI.
-      if (Number(statusData.total_count || 0) > 0) {
-        statusState = statusData.state; // failure, pending, success, or error
-      }
-    }
-
-    // 2. Check runs
-    const checkRunsUrl = `${repoUrl}/commits/${sha}/check-runs`;
-    const checksResponse = await fetchWithRetry(checkRunsUrl, {
-      method: 'GET',
-      headers: getHeaders()
-    });
-
-    let checkRunsState = 'unknown';
-    if (checksResponse.ok) {
-      const checksData = await checksResponse.json();
-      const runs = checksData.check_runs || [];
-      if (runs.length > 0) {
-        const hasFailed = runs.some(run => run.status === 'completed' && ['failure', 'timed_out', 'action_required'].includes(run.conclusion));
-        const hasPending = runs.some(run => run.status !== 'completed' || run.conclusion === null);
-        if (hasFailed) {
-          checkRunsState = 'failure';
-        } else if (hasPending) {
-          checkRunsState = 'pending';
-        } else {
-          checkRunsState = 'success';
-        }
+      const totalCount = Number(statusData.total_count || 0);
+      if (totalCount > 0) {
+        const state = String(statusData.state || '').toLowerCase();
+        if (state === 'success') statusChannel = 'success';
+        else if (state === 'pending') statusChannel = 'pending';
+        else if (state === 'failure' || state === 'error') statusChannel = 'failure';
+        else statusChannel = 'unknown';
       } else {
-        checkRunsState = 'success';
+        // GitHub reports "pending" for combined status when no statuses exist.
+        statusChannel = 'empty';
       }
     }
 
-    // Combine states
-    if (statusState === 'failure' || statusState === 'error' || checkRunsState === 'failure') {
-      return 'failing';
-    }
-    if (statusState === 'pending' || checkRunsState === 'pending') {
-      return 'failing';
-    }
-    if (statusState === 'success' && checkRunsState === 'success') {
-      return 'passing';
-    }
-    if ((statusState === 'success' || statusState === 'unknown') && (checkRunsState === 'success' || checkRunsState === 'unknown')) {
-      if (statusState === 'unknown' && checkRunsState === 'unknown') {
-        return 'unknown';
+    // 2. Check runs (paginated; fail closed if totals do not match fetched pages)
+    const MAX_CHECK_RUN_PAGES = 10;
+    const runs = [];
+    let checkRunsChannel = 'unavailable';
+    let checkRunsTotal = null;
+    let checkRunsComplete = false;
+
+    for (let page = 1; page <= MAX_CHECK_RUN_PAGES; page++) {
+      const checkRunsUrl = `${repoUrl}/commits/${sha}/check-runs?per_page=100&page=${page}`;
+      const checksResponse = await fetchWithRetry(checkRunsUrl, {
+        method: 'GET',
+        headers: getHeaders()
+      });
+      if (!checksResponse.ok) {
+        checkRunsChannel = 'unavailable';
+        break;
       }
+      checkRunsChannel = 'loaded';
+      const checksData = await checksResponse.json();
+      const batch = Array.isArray(checksData.check_runs) ? checksData.check_runs : [];
+      const total = Number.isFinite(checksData.total_count) ? Number(checksData.total_count) : null;
+      if (total !== null) checkRunsTotal = total;
+      runs.push(...batch);
+      if (batch.length === 0) {
+        checkRunsComplete = (checkRunsTotal === null || runs.length >= checkRunsTotal);
+        break;
+      }
+      if (batch.length < 100) {
+        checkRunsComplete = (checkRunsTotal === null || runs.length >= checkRunsTotal);
+        break;
+      }
+      if (page === MAX_CHECK_RUN_PAGES) {
+        checkRunsComplete = (checkRunsTotal === null || runs.length >= checkRunsTotal);
+      }
+    }
+
+    if (checkRunsChannel !== 'unavailable') {
+      checkRunsChannel = 'empty';
+      if (!checkRunsComplete || (checkRunsTotal !== null && runs.length < checkRunsTotal)) {
+        checkRunsChannel = 'incomplete';
+      } else if (runs.length === 0) {
+        checkRunsChannel = 'empty';
+      } else {
+        const failingConclusions = new Set([
+          'failure', 'timed_out', 'action_required', 'cancelled', 'stale', 'startup_failure'
+        ]);
+        let hasFailure = false;
+        let hasPending = false;
+        let hasUnknown = false;
+        let hasSuccess = false;
+        for (const run of runs) {
+          if (run.status !== 'completed') {
+            hasPending = true;
+            continue;
+          }
+          const conclusion = run.conclusion === null || run.conclusion === undefined
+            ? ''
+            : String(run.conclusion).toLowerCase();
+          if (conclusion === 'success') {
+            hasSuccess = true;
+          } else if (conclusion === 'neutral' || conclusion === 'skipped') {
+            // Non-blocking but not affirmative passing evidence.
+          } else if (failingConclusions.has(conclusion)) {
+            hasFailure = true;
+          } else {
+            // Null/unrecognized conclusion on a completed run is not safe evidence.
+            hasUnknown = true;
+          }
+        }
+        if (hasFailure) checkRunsChannel = 'failure';
+        else if (hasPending) checkRunsChannel = 'pending';
+        else if (hasUnknown) checkRunsChannel = 'unknown';
+        else if (hasSuccess) checkRunsChannel = 'success';
+        else checkRunsChannel = 'neutral';
+      }
+    }
+
+    // 3. Combine channels conservatively.
+    // An unresolved/incomplete channel prevents affirmative evidence overall.
+    if (statusChannel === 'unavailable' || checkRunsChannel === 'unavailable'
+      || statusChannel === 'incomplete' || checkRunsChannel === 'incomplete') {
+      return 'unknown';
+    }
+    if (statusChannel === 'failure' || statusChannel === 'pending'
+      || checkRunsChannel === 'failure' || checkRunsChannel === 'pending'
+      || statusChannel === 'unknown' || checkRunsChannel === 'unknown') {
+      return 'failing';
+    }
+    if (statusChannel === 'success' || checkRunsChannel === 'success') {
       return 'passing';
     }
+    // Only empty and/or neutral/skipped results: no affirmative evidence.
     return 'unknown';
   } catch (error) {
     console.error(`Error getting PR checks for PR #${prNumber}:`, error);

@@ -195,7 +195,7 @@ export async function countRunsByRepository(repositoryId, status = null) {
   return parseInt(rows[0]?.count || 0, 10);
 }
 
-export async function updateRunConditional(runId, { expectedStatus = null, expectedClaimedBy = null, fields }) {
+export async function updateRunConditional(runId, { expectedStatus = null, expectedClaimedBy = null, requireNoClaim = false, fields }) {
   const entries = Object.entries(fields).filter(([column]) => {
     if (!RUN_UPDATE_COLUMNS.has(column)) {
       throw new Error(`Unsupported agent_runs update column: ${column}`);
@@ -215,6 +215,9 @@ export async function updateRunConditional(runId, { expectedStatus = null, expec
   if (expectedClaimedBy) {
     sql += ' AND claimed_by = ?';
     values.push(expectedClaimedBy);
+  }
+  if (requireNoClaim) {
+    sql += ' AND claimed_by IS NULL';
   }
   const [result] = await pool.query(sql, values);
   return { affectedRows: result?.affectedRows ?? 0 };

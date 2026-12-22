@@ -13,15 +13,31 @@ test('Smart PR Reviewer Overhaul Suite', async (t) => {
   let phaseId = null;
   let taskId = null;
   let createdPhasePR = false;
+  let branchMergeCalled = false;
+  let mergeRequestBodies = [];
   let aiPromptsSeen = [];
 
   // Mock globalFetch for GitHub and AI calls
   globalThis.__mockFetch = async (url, options = {}) => {
     const checkUrl = url.toLowerCase();
 
-    if (options.method === 'POST' && checkUrl.includes('/pulls')) {
+    if (options.method === 'POST' && /\/pulls\/?(?:\?|$)/i.test(url)) {
       createdPhasePR = true;
       return { ok: true, json: async () => ({ number: 999, html_url: 'https://github.com/owner/repo/pull/999' }), text: async () => '' };
+    }
+    if (checkUrl.endsWith('/merges') && options.method === 'POST') {
+      branchMergeCalled = true;
+      return { ok: true, json: async () => ({ merged: true, sha: 'branch-merge-sha' }), text: async () => '' };
+    }
+    if (checkUrl.includes('/pulls/901/merge') && options.method === 'PUT') {
+      mergeRequestBodies.push(JSON.parse(options.body || '{}'));
+      return { ok: true, json: async () => ({ merged: true, sha: 'merge-commit-sha' }), text: async () => '' };
+    }
+    if (checkUrl.includes('/commits/sha-round-2/status')) {
+      return { ok: true, json: async () => ({ state: 'success', total_count: 1 }), text: async () => '' };
+    }
+    if (checkUrl.includes('/commits/sha-round-2/check-runs')) {
+      return { ok: true, json: async () => ({ total_count: 0, check_runs: [] }), text: async () => '' };
     }
 
     if (checkUrl.includes('/pulls?state=open')) {
@@ -119,14 +135,16 @@ test('Smart PR Reviewer Overhaul Suite', async (t) => {
     assert.ok(aiPromptsSeen.length > 0);
     assert.ok(aiPromptsSeen[0].includes('Missing password validation logic in User Service'));
     assert.ok(aiPromptsSeen[0].includes('REVISION HISTORY'));
+    assert.strictEqual(mergeRequestBodies[0].sha, 'sha-round-2');
 
     const updatedTask = await queries.getTask(taskId);
     assert.strictEqual(updatedTask.status, 'merged');
   });
 
-  await t.test('Phase completion creates Phase PR into main_branch (develop)', async () => {
+  await t.test('Phase completion never creates a final PR or branch merge, even with legacy flag true', async () => {
     const res = await poller.runPollCycle(phaseId);
     assert.strictEqual(res.completed, true);
-    assert.strictEqual(createdPhasePR, true);
+    assert.strictEqual(createdPhasePR, false);
+    assert.strictEqual(branchMergeCalled, false);
   });
 });

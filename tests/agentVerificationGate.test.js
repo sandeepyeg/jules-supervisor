@@ -46,6 +46,7 @@ import {
   recordCandidateChange,
   ReviewGateError
 } from '../src/agent/reviewGate.js';
+import { publishRunToDraftPR } from '../src/agent/publication.js';
 import { RUN_STATES } from '../src/agent/runStates.js';
 
 const REPO = 'acme/permits';
@@ -256,7 +257,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
       repo, baseSha, workspaceRoot,
       patchBuilder: workspace => fs.writeFileSync(path.join(workspace, 'outside.txt'), 'outside scope')
     });
-    const result = await verifyRunCandidate({ runId: run.id, sourceRepoPath: repo.dir, workspaceRoot });
+    const result = await verifyRunCandidate({ runId: run.id, workerId: 'worker-verify', sourceRepoPath: repo.dir, workspaceRoot });
     assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
     assert.deepStrictEqual(result.checks.map(check => check.check_key), ['file-scope']);
     assert.match(result.checks[0].log_excerpt, /outside\.txt/);
@@ -277,6 +278,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
 
     const result = await verifyRunCandidate({
       runId: run.id,
+      workerId: 'worker-verify',
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -318,6 +320,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     });
     const firstVerify = await verifyRunCandidate({
       runId: run.id,
+      workerId: 'worker-verify',
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -349,6 +352,7 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
 
     const correctedVerify = await verifyRunCandidate({
       runId: run.id,
+      workerId: 'worker-verify',
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env
@@ -412,6 +416,166 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     assert.deepStrictEqual(finalized.gate.missing.sort(), ['api-contract', 'tests']);
   });
 
+  async function createReadyRun() {
+    const { run } = await createVerifyingRun({
+      repo,
+      baseSha,
+      workspaceRoot,
+      patchBuilder: workspace => {
+        fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "residential";\nexport const contactPreference = "email";\n');
+        fs.writeFileSync(
+          path.join(workspace, 'fixtures/api-responses.json'),
+          fixtureData({ permitType: 'residential', contactPreference: 'email' })
+        );
+      }
+    });
+    const verified = await verifyRunCandidate({
+      runId: run.id,
+      workerId: 'worker-verify',
+      sourceRepoPath: repo.dir,
+      workspaceRoot,
+      env: process.env
+    });
+    assert.strictEqual(verified.run.status, RUN_STATES.REVIEW_READY);
+    return run.id;
+  }
+
+  await t.test('changed profile definition requiring a new check blocks approval and publication with zero GitHub writes', async () => {
+    const runId = await createReadyRun();
+    registerCheckProfileDefinition({
+      id: 'node-api',
+      version: 1,
+      checks: [
+        { checkKey: 'tests', type: 'command', required: true, command: process.execPath, args: ['test.js'] },
+        { checkKey: 'api-contract', type: 'openapi', required: true, specPath: 'openapi.json', fixtures: ['fixtures/api-responses.json'] },
+        { checkKey: 'security-scan', type: 'command', required: true, command: process.execPath, args: ['-e', 'process.exit(0)'] }
+      ]
+    });
+
+    await assert.rejects(
+      () => approveRunReview(runId, { actor: 'reviewer' }),
+      error => error instanceof ReviewGateError
+        && error.code === 'REVIEW_GATE_BLOCKED'
+        && error.details.gate.code === 'checks_missing'
+        && error.details.gate.missing.includes('security-scan')
+    );
+
+    const requests = [];
+    globalThis.__mockFetch = async (url) => {
+      requests.push(String(url));
+      throw new Error('GitHub must not be called');
+    };
+    try {
+      await assert.rejects(
+        () => publishRunToDraftPR({
+          runId,
+          actor: 'operator-alice',
+          headBranch: 'feature/run-profile-change',
+          baseBranch: 'feature/phase-10',
+          env: process.env
+        }),
+        error => error instanceof ReviewGateError
+          && error.code === 'REVIEW_GATE_BLOCKED'
+          && error.details.gate.code === 'checks_missing'
+      );
+      assert.strictEqual(requests.length, 0);
+    } finally {
+      delete globalThis.__mockFetch;
+    }
+  });
+
+  await t.test('optional-only or missing/invalid profile definitions fail closed for approval and publication', async () => {
+    const runId = await createReadyRun();
+
+    registerCheckProfileDefinition({
+      id: 'node-api',
+      version: 1,
+      checks: [
+        { checkKey: 'optional-only', type: 'command', required: false, command: process.execPath, args: ['-e', 'process.exit(0)'] }
+      ]
+    });
+    await assert.rejects(
+      () => approveRunReview(runId, { actor: 'reviewer' }),
+      error => error instanceof ReviewGateError
+        && error.code === 'REVIEW_GATE_BLOCKED'
+        && error.details.gate.code === 'no_required_checks'
+    );
+    await assert.rejects(
+      () => assertPublicationAllowed(runId, { env: process.env }),
+      error => error instanceof ReviewGateError
+        && error.code === 'REVIEW_GATE_BLOCKED'
+        && error.details.gate.code === 'no_required_checks'
+    );
+
+    // Invalid explicit profile configuration must not fall back to permissive inference.
+    clearCheckProfileDefinitions();
+    const previousProfiles = process.env.AGENT_CHECK_PROFILES_JSON;
+    process.env.AGENT_CHECK_PROFILES_JSON = '{ invalid json';
+    try {
+      await assert.rejects(
+        () => approveRunReview(runId, { actor: 'reviewer' }),
+        error => error instanceof ReviewGateError
+          && error.code === 'REVIEW_GATE_BLOCKED'
+          && error.details.gate.code === 'check_profile_unavailable'
+      );
+    } finally {
+      if (previousProfiles === undefined) delete process.env.AGENT_CHECK_PROFILES_JSON;
+      else process.env.AGENT_CHECK_PROFILES_JSON = previousProfiles;
+    }
+
+    registerProfile();
+    const storedRun = inMemoryDb.agent_runs.find(item => Number(item.id) === Number(runId));
+    const originalContract = storedRun.task_contract;
+    storedRun.task_contract = { ...originalContract, checkProfile: null };
+    try {
+      await assert.rejects(
+        () => approveRunReview(runId, { actor: 'reviewer' }),
+        error => error instanceof ReviewGateError
+          && error.code === 'REVIEW_GATE_BLOCKED'
+          && error.details.gate.code === 'check_profile_unavailable'
+      );
+    } finally {
+      storedRun.task_contract = originalContract;
+    }
+  });
+
+  await t.test('overlapping verification is rejected for non-owners and duplicate claims fail atomically', async () => {
+    const { run } = await createVerifyingRun({
+      repo,
+      baseSha,
+      workspaceRoot,
+      patchBuilder: workspace => {
+        fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "residential";\nexport const contactPreference = "email";\n');
+      }
+    });
+
+    await assert.rejects(
+      () => verifyRunCandidate({ runId: run.id, sourceRepoPath: repo.dir, workspaceRoot, env: process.env }),
+      error => error.code === 'RUN_VERIFICATION_IN_PROGRESS'
+    );
+    assert.strictEqual((await getCheckResults(run.id)).length, 0);
+
+    // Simulate an unclaimed verifying run that an API and another caller try to claim at once.
+    await updateRunConditional(run.id, { expectedStatus: RUN_STATES.VERIFYING, fields: { claimed_by: null } });
+    const slowDefinition = {
+      id: 'node-api',
+      version: 1,
+      checks: [
+        { checkKey: 'tests', type: 'command', required: true, command: process.execPath, args: ['-e', 'setTimeout(() => {}, 200)'] }
+      ]
+    };
+    const results = await Promise.allSettled([
+      verifyRunCandidate({ runId: run.id, sourceRepoPath: repo.dir, workspaceRoot, profileDefinition: slowDefinition, env: process.env }),
+      verifyRunCandidate({ runId: run.id, sourceRepoPath: repo.dir, workspaceRoot, profileDefinition: slowDefinition, env: process.env })
+    ]);
+    const fulfilled = results.filter(result => result.status === 'fulfilled');
+    const rejected = results.filter(result => result.status === 'rejected');
+    assert.strictEqual(fulfilled.length, 1);
+    assert.strictEqual(rejected.length, 1);
+    assert.strictEqual(rejected[0].reason.code, 'RUN_VERIFICATION_IN_PROGRESS');
+    assert.strictEqual((await getRunById(run.id)).status, RUN_STATES.REVIEW_READY);
+  });
+
   await t.test('needs_input produces recorded follow-up attempt with retained context', async () => {
     const run = await launchRun({
       task: makeTask(baseSha, {
@@ -469,17 +633,26 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
   });
 });
 
-test('OpenAPI verification rejects an input symlink leaving its workspace', () => {
+test('OpenAPI verification rejects an input symlink/junction leaving its workspace', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-boundary-'));
   try {
     const workspace = path.join(root, 'checkout');
     fs.mkdirSync(workspace);
-    const sentinel = path.join(root, 'outside.json');
-    fs.writeFileSync(sentinel, JSON.stringify(OPENAPI));
-    fs.symlinkSync(sentinel, path.join(workspace, 'openapi.json'));
+    const outsideDir = path.join(root, 'outside');
+    fs.mkdirSync(outsideDir);
+    fs.writeFileSync(path.join(outsideDir, 'openapi.json'), JSON.stringify(OPENAPI));
+    let specPath = 'openapi.json';
+    if (process.platform === 'win32') {
+      // File symlinks on Windows require elevated privileges; a directory
+      // junction exercises the same realpath boundary without elevation.
+      fs.symlinkSync(outsideDir, path.join(workspace, 'linked'), 'junction');
+      specPath = 'linked/openapi.json';
+    } else {
+      fs.symlinkSync(path.join(outsideDir, 'openapi.json'), path.join(workspace, 'openapi.json'));
+    }
     const result = checkOpenApiResponseFixtures({
       cwd: workspace,
-      specPath: 'openapi.json',
+      specPath,
       fixturePaths: ['response.json']
     });
     assert.strictEqual(result.ok, false);

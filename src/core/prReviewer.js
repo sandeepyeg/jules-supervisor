@@ -2,13 +2,11 @@ import * as github from '../services/github.js';
 import * as ai from '../services/ai.js';
 import * as jules from '../services/jules.js';
 import * as telegram from '../services/telegram.js';
+import { branchesMatch, isProtectedBranch, isValidNonProtectedTarget } from './branchPolicy.js';
 import * as taskManager from './taskManager.js';
 import { updateTaskStatus, logQA, hasQALogEntry, getPhase, getQueuedReadyTasks, resetTaskForConflictRework } from '../db/queries.js';
 import {
   TASK_AUTO_MERGE_TO_PHASE_BRANCH,
-  NEVER_MERGE_TO_MAIN,
-  BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH,
-  AUTO_MERGE_WITH_NOTES,
   MAX_PR_DIFF_CHARS,
   PR_REVIEW_CHUNK_CHARS,
   MAX_AUTO_REVISION_ATTEMPTS,
@@ -298,25 +296,45 @@ async function executeReviewAndMerge(task) {
 
   try {
     // 1. Fetch PR metadata
-    const pr = await github.getPR(task.pr_number);
+    let pr = await github.getPR(task.pr_number);
     const phase = await getPhase(task.phase_id);
 
     if (!phase) {
       throw new Error(`Phase not found for phase ID: ${task.phase_id}`);
     }
 
-    // 2. Validate target/base branch
+    // 2. Validate target/base branch against an explicit, non-protected phase branch.
     const baseBranch = pr.base?.ref;
-    if (baseBranch === 'main' || baseBranch === 'develop' || baseBranch !== phase.phase_branch) {
-      console.log(`PR #${task.pr_number} targets wrong base branch: "${baseBranch}" (expected "${phase.phase_branch}"). Blocking.`);
+    const phaseBranch = phase.phase_branch;
+    const hasValidPhaseBranch = isValidNonProtectedTarget(phaseBranch);
+    if (!hasValidPhaseBranch) {
+      const reason = `Phase #${phase.id} does not declare a valid non-protected phase branch for PR #${task.pr_number}. Manual review required.`;
+      console.log(reason);
+      await logQA(task.id, `[PR Review Command] PR #${task.pr_number}`, `Blocked. ${reason}`, 'system', null);
+      await sendReviewNotificationOnce(task, pr, 'missing-phase-branch', async () => {
+        await telegram.sendPRBlockedNotification({
+          taskTitle: task.title,
+          prUrl: pr.html_url || task.pr_url,
+          riskLevel: 'high',
+          blockingReason: reason,
+          julesFix: 'Manual human review required',
+          isHardStop: true
+        });
+      });
+      await updateTaskStatus(task.id, 'pr_open', { escalated: true });
+      return { merged: false, blocked: true, reason };
+    }
 
-      const correction = `Your PR targets "${baseBranch}" which is a protected branch. Retarget the PR to ${phase.phase_branch}. The supervisor is never allowed to merge into main or develop.`;
+    if (isProtectedBranch(baseBranch) || !branchesMatch(baseBranch, phaseBranch)) {
+      console.log(`PR #${task.pr_number} targets wrong base branch: "${baseBranch}" (expected "${phaseBranch}"). Blocking.`);
+
+      const correction = `Your PR targets ${baseBranch}. Retarget the PR to ${phaseBranch}. The supervisor is never allowed to merge into main, master, or develop.`;
 
       // Update QA log
       await logQA(
         task.id,
         `[PR Review Command] PR #${task.pr_number}`,
-        `Blocked. Reason: PR targets base branch "${baseBranch}" instead of "${phase.phase_branch}". Correction sent to Jules.`,
+        `Blocked. Reason: PR targets base branch "${baseBranch}" instead of "${phaseBranch}". Correction sent to Jules.`,
         'system',
         null
       );
@@ -327,8 +345,8 @@ async function executeReviewAndMerge(task) {
           taskTitle: task.title,
           prUrl: pr.html_url || task.pr_url,
           riskLevel: 'low',
-          blockingReason: `PR targets base branch "${baseBranch}" instead of "${phase.phase_branch}"`,
-          julesFix: `Retarget the PR to ${phase.phase_branch}`,
+          blockingReason: `PR targets base branch "${baseBranch}" instead of "${phaseBranch}"`,
+          julesFix: `Retarget the PR to ${phaseBranch}`,
           isHardStop: true
         });
       });
@@ -561,36 +579,55 @@ async function executeReviewAndMerge(task) {
     }
 
     if (approved) {
-      // Determine if we can auto-merge:
-      // Hard rule: only merge into the phase branch — never into main or develop
-      const isTargetingPhaseBranch = baseBranch === phase.phase_branch && baseBranch !== 'main' && baseBranch !== 'develop';
-      const isLowRiskOrAllowed = finalRiskLevel === 'low' || !BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH;
-      // 'unknown' = no CI configured on this repo, treat as passing (not failing)
-      const isChecksPassing = checksStatus !== 'failing';
+      // Determine if we can auto-merge. All conditions are mandatory and
+      // evaluated independently of legacy environment flags:
+      // - explicit low-risk task auto-merge toggle enabled
+      // - target is the exact, non-protected phase branch
+      // - risk is explicitly low (high/unknown always requires a human)
+      // - CI/check evidence is affirmatively passing (never absent/unknown)
+      // - fresh PR is open, unmerged, and pinned to a reviewed head SHA
+      const reviewedHeadSha = pr.head?.sha || null;
+      const isTargetingPhaseBranch = isValidNonProtectedTarget(phaseBranch) && branchesMatch(baseBranch, phaseBranch);
+      const isLowRisk = finalRiskLevel === 'low';
+      const isChecksPassing = checksStatus === 'passing';
+      const isMergeablePr = pr.state === 'open' && pr.merged !== true && Boolean(reviewedHeadSha);
 
-      const canAutoMerge = TASK_AUTO_MERGE_TO_PHASE_BRANCH && isTargetingPhaseBranch && isLowRiskOrAllowed && isChecksPassing;
+      const canAutoMerge = TASK_AUTO_MERGE_TO_PHASE_BRANCH
+        && isTargetingPhaseBranch
+        && isLowRisk
+        && isChecksPassing
+        && isMergeablePr;
 
       if (canAutoMerge) {
-        console.log(`Auto-merging PR #${task.pr_number} into phase branch "${phase.phase_branch}"...`);
+        console.log(`Auto-merging PR #${task.pr_number} into phase branch "${phaseBranch}" at reviewed head ${reviewedHeadSha}...`);
 
         // Approve and merge via GitHub API
         // approvePR can fail with 422 if the token owner is also the PR author (self-approval not allowed).
-        // This is non-fatal — we still proceed to merge since the AI review already approved the code.
+        // This is non-fatal - we still proceed to merge since the AI review already approved the code.
         try { await github.approvePR(task.pr_number); } catch (appErr) { console.warn(`Approve PR #${task.pr_number} warning (non-fatal):`, appErr.message); }
-        await github.mergePR(task.pr_number, task.title, phase.phase_branch);
+        const mergeResult = await github.mergePR(task.pr_number, task.title, phaseBranch, reviewedHeadSha);
+        if (!mergeResult || mergeResult.merged !== true) {
+          console.warn(`PR #${task.pr_number} merge was not confirmed by GitHub; keeping task open.`);
+          await updateTaskStatus(task.id, 'pr_open', {
+            escalated: true,
+            last_reviewed_sha: headSha,
+            last_review_verdict: JSON.stringify(aggregate)
+          });
+          return { merged: false, escalated: true, reason: 'Merge was not confirmed by GitHub' };
+        }
 
         try {
-          await github.closeDuplicateTaskPRs(phase.phase_branch, task.pr_number, task.id, task.title, task.jules_session_id);
+          await github.closeDuplicateTaskPRs(phaseBranch, task.pr_number, task.id, task.title, task.jules_session_id);
         } catch (_) {}
 
         // 8. Auto-sync other open PRs against the newly merged phase branch
         try {
-          await autoSyncOtherOpenPRs(task.pr_number, phase.phase_branch);
+          await autoSyncOtherOpenPRs(task.pr_number, phaseBranch);
         } catch (syncErr) {
           console.warn(`Auto-sync other PRs warning after merging PR #${task.pr_number}:`, syncErr.message);
         }
 
-        // Update task status to merged
+        // Update task status to merged only after confirmed merge
         await updateTaskStatus(task.id, 'merged', {
           escalated: false,
           last_reviewed_sha: headSha,
@@ -601,21 +638,43 @@ async function executeReviewAndMerge(task) {
         try {
           const readyTasks = await getQueuedReadyTasks(task.phase_id);
           const nextTaskTitle = readyTasks.length > 0 ? readyTasks[0].title : null;
-          await telegram.sendTaskMergedNotification(task.title, task.id, pr.html_url || task.pr_url, phase.phase_branch, nextTaskTitle);
+          await telegram.sendTaskMergedNotification(task.title, task.id, pr.html_url || task.pr_url, phaseBranch, nextTaskTitle);
         } catch (tgErr) {
           console.error('Failed to send Telegram task merged notification:', tgErr);
         }
 
         // Instant downstream task launch (sub-second draining)
         try {
-          await taskManager.startReadyTasks(task.phase_id, phase.phase_branch);
+          await taskManager.startReadyTasks(task.phase_id, phaseBranch);
         } catch (launchErr) {
           console.warn(`[InstantLaunch] Downstream launch notice for phase #${task.phase_id}:`, launchErr.message);
         }
 
         return { merged: true };
       } else {
-        console.log(`PR #${task.pr_number} is approved but blocked from auto-merge. AutoMergeEnabled=${TASK_AUTO_MERGE_TO_PHASE_BRANCH}, BlockHighRisk=${BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH}, Risk=${finalRiskLevel}, Checks=${checksStatus}`);
+        const highRiskBlocked = !isLowRisk;
+        console.log(`PR #${task.pr_number} is approved but blocked from auto-merge. AutoMergeEnabled=${TASK_AUTO_MERGE_TO_PHASE_BRANCH}, Risk=${finalRiskLevel}, Checks=${checksStatus}, MergeablePr=${isMergeablePr}`);
+
+        if (highRiskBlocked) {
+          const blockReason = `Risk level "${finalRiskLevel}" requires human review; automatic merge is disabled.`;
+          await sendReviewNotificationOnce(task, pr, `blocked-${finalRiskLevel}-${checksStatus}`, async () => {
+            await telegram.sendPRBlockedNotification({
+              taskTitle: task.title,
+              prUrl: pr.html_url || task.pr_url,
+              riskLevel: finalRiskLevel,
+              blockingReason: blockReason,
+              julesFix: 'Manual human review required before merge.',
+              reviewerSource: reviewerSource,
+              isHardStop: true
+            });
+          });
+          await updateTaskStatus(task.id, 'pr_open', {
+            escalated: true,
+            last_reviewed_sha: headSha,
+            last_review_verdict: JSON.stringify(aggregate)
+          });
+          return { merged: false, blocked: true, escalated: true, reason: blockReason };
+        }
 
         await sendReviewNotificationOnce(task, pr, `ready-${finalRiskLevel}-${checksStatus}`, async () => {
           await telegram.sendPRReadyNotification({
@@ -625,7 +684,7 @@ async function executeReviewAndMerge(task) {
           });
         });
 
-        // Keep task status as pr_open
+        // Keep task status as pr_open for human review/merge
         await updateTaskStatus(task.id, 'pr_open', {
           escalated: false,
           last_reviewed_sha: headSha,
@@ -640,7 +699,7 @@ async function executeReviewAndMerge(task) {
         const nextRevisionCount = revisionCount + 1;
         console.log(`PR #${task.pr_number} rejected. Requesting revision from Jules (round ${nextRevisionCount}/${MAX_AUTO_REVISION_ATTEMPTS})...`);
 
-        const revisionPrompt = `Please revise. The following issues were found:\n${blockingIssues.concat(missingRequirements).join('\n')}\n${followUpInstructions.join('\n')}`;
+        const revisionPrompt = `Revision round ${nextRevisionCount}/${MAX_AUTO_REVISION_ATTEMPTS}. Please revise. The following issues were found:\n${blockingIssues.concat(missingRequirements).join('\n')}\n${followUpInstructions.join('\n')}`;
         const githubFeedback = `**Automated review — changes requested (round ${nextRevisionCount}/${MAX_AUTO_REVISION_ATTEMPTS})**
 
 Reviewer: ${reviewerSource || 'AI Reviewer'}
@@ -652,7 +711,10 @@ ${blockingIssues.concat(missingRequirements).map(issue => `- ${issue}`).join('\n
 Summary: ${summaryText}${followUpInstructions.length ? `\n\nSuggested fix:\n${followUpInstructions.join('\n')}` : ''}`;
 
         await sendReviewNotificationOnce(task, pr, `rejected-${finalRiskLevel}`, async () => {
-          await jules.sendMessage(task.jules_session_id, revisionPrompt);
+          // A deliberate, bounded auto-revision round must be delivered even
+          // when the same blocking issue repeats across rounds; dedupe/rate
+          // limits still apply to every other message path.
+          await jules.sendMessage(task.jules_session_id, revisionPrompt, { force: true });
 
           try {
             await github.requestChangesOnPR(task.pr_number, githubFeedback);
@@ -688,72 +750,38 @@ Summary: ${summaryText}${followUpInstructions.length ? `\n\nSuggested fix:\n${fo
 
         return { merged: false, reason: blockingText };
       } else {
-        const isTargetingPhaseBranch = baseBranch === phase.phase_branch && baseBranch !== 'main';
-        
-        if (AUTO_MERGE_WITH_NOTES && isTargetingPhaseBranch) {
-          console.log(`PR #${task.pr_number} reached auto-revision limit. Merging into phase branch "${phase.phase_branch}" with notes to unblock dependent tasks.`);
+        // Revision limit reached: rejected work is never automatically merged,
+        // regardless of the deprecated AUTO_MERGE_WITH_NOTES flag. Always
+        // escalate to a human and keep the PR open.
+        console.log(`PR #${task.pr_number} has exhausted ${MAX_AUTO_REVISION_ATTEMPTS} auto-revision attempts. Escalating to human, not messaging Jules again.`);
 
-          const autoMergeComment = `**Supervisor Notice: Auto-merged with notes**
-Automated review limit (${MAX_AUTO_REVISION_ATTEMPTS}/${MAX_AUTO_REVISION_ATTEMPTS} rounds) reached. Merging into phase branch \`${phase.phase_branch}\` with reviewer notes to keep phase workflow moving.
-
-Reviewer: ${reviewerSource || 'AI Reviewer'}
-Review Notes / Follow-up Items:
-${blockingIssues.concat(missingRequirements).map(issue => `- ${issue}`).join('\n') || '- See summary below.'}
-
-Summary: ${summaryText}`;
-
-          try { await github.addPRComment(task.pr_number, autoMergeComment); } catch (_) {}
-          try { await github.approvePR(task.pr_number); } catch (_) {}
-
-          console.log(`Merging PR #${task.pr_number} into ${phase.phase_branch}...`);
-          await github.mergePR(task.pr_number, task.title, phase.phase_branch);
-
-          try {
-            await github.closeDuplicateTaskPRs(phase.phase_branch, task.pr_number, task.id, task.title, task.jules_session_id);
-          } catch (_) {}
-
-          await updateTaskStatus(task.id, 'merged', { escalated: false, last_review_feedback: `Merged with notes: ${blockingText}` });
-
-          try {
-            const readyTasks = await getQueuedReadyTasks(task.phase_id);
-            const nextTitle = readyTasks[0]?.title;
-            await telegram.sendNotification(`ℹ️ Task #${task.id} ("${task.title}") auto-merged into phase branch \`${phase.phase_branch}\` with notes.\n\nNotes: ${blockingText}\n\nDependent tasks unblocked! Next task: ${nextTitle || 'None'}`);
-          } catch (tgErr) {
-            console.warn('Failed to send Telegram notification:', tgErr.message);
-          }
-
-          return { merged: true, mergedWithNotes: true };
-        } else {
-          console.log(`PR #${task.pr_number} has exhausted ${MAX_AUTO_REVISION_ATTEMPTS} auto-revision attempts. Escalating to human, not messaging Jules again.`);
-
-          const escalationComment = `**Automated review limit reached (${MAX_AUTO_REVISION_ATTEMPTS}/${MAX_AUTO_REVISION_ATTEMPTS} revision rounds)** — issues remain and Jules will not be messaged again automatically for this PR. A human needs to take over.
+        const escalationComment = `**Automated review limit reached (${MAX_AUTO_REVISION_ATTEMPTS}/${MAX_AUTO_REVISION_ATTEMPTS} revision rounds)** — issues remain and Jules will not be messaged again automatically for this PR. A human needs to take over.
 
 Reviewer: ${reviewerSource || 'AI Reviewer'}
 
 Outstanding blocking issues:
 ${blockingText || 'See review summary in the supervisor QA log.'}`;
 
-          await sendReviewNotificationOnce(task, pr, 'revision-limit-reached', async () => {
-            try {
-              await github.addPRComment(task.pr_number, escalationComment);
-            } catch (commentErr) {
-              console.warn(`Failed to post escalation comment on PR #${task.pr_number}:`, commentErr.message);
-            }
+        await sendReviewNotificationOnce(task, pr, 'revision-limit-reached', async () => {
+          try {
+            await github.addPRComment(task.pr_number, escalationComment);
+          } catch (commentErr) {
+            console.warn(`Failed to post escalation comment on PR #${task.pr_number}:`, commentErr.message);
+          }
 
-            await telegram.sendPRBlockedNotification({
-              taskTitle: task.title,
-              prUrl: pr.html_url || task.pr_url,
-              riskLevel: finalRiskLevel,
-              blockingReason: `Auto-review limit reached (${MAX_AUTO_REVISION_ATTEMPTS}/${MAX_AUTO_REVISION_ATTEMPTS}) — ${blockingText || 'issues remain'}`,
-              julesFix: 'Please review and fix this manually — Jules will not be auto-messaged again for this PR.',
-              reviewerSource: reviewerSource,
-              isHardStop: true
-            });
+          await telegram.sendPRBlockedNotification({
+            taskTitle: task.title,
+            prUrl: pr.html_url || task.pr_url,
+            riskLevel: finalRiskLevel,
+            blockingReason: `Auto-review limit reached (${MAX_AUTO_REVISION_ATTEMPTS}/${MAX_AUTO_REVISION_ATTEMPTS}) — ${blockingText || 'issues remain'}`,
+            julesFix: 'Please review and fix this manually — Jules will not be auto-messaged again for this PR.',
+            reviewerSource: reviewerSource,
+            isHardStop: true
           });
+        });
 
-          await updateTaskStatus(task.id, 'pr_open', { escalated: true });
-          return { merged: false, reason: blockingText, escalated: true };
-        }
+        await updateTaskStatus(task.id, 'pr_open', { escalated: true });
+        return { merged: false, reason: blockingText, escalated: true };
       }
     }
   } catch (error) {

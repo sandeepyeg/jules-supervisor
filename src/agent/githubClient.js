@@ -1,7 +1,7 @@
-import nodeFetch from 'node-fetch';
+import { safeFetch } from '../services/safeFetch.js';
 import { assertRepositoryAuthorized, RepositoryAccessError } from './repositoryAccess.js';
 
-const fetch = (...args) => (globalThis.__mockFetch || nodeFetch)(...args);
+const fetch = (...args) => safeFetch(...args);
 
 export class GitHubError extends Error {
   constructor(message, code = 'GITHUB_ERROR', statusCode = 502, details = {}) {

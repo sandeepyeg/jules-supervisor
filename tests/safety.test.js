@@ -33,13 +33,14 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
   // Mock globalFetch
   let mockPRBase = 'main';
   let mockPRMergeable = true;
-  let mockPRMerged = true;
+  let mockPRMerged = false;
   let mockPRState = 'open';
   let mockPRChecksState = 'passing';
   let mockPRStatusTotalCount = 1;
   let mockPRSha = 'sha123';
   let approveCalled = false;
   let mergeCalled = false;
+  let mergeBodies = [];
   let requestChangesCalled = false;
   const requestChangesBodies = [];
   const prCommentBodies = [];
@@ -108,7 +109,8 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
       }
       if (checkUrl.includes('/merge') && options.method === 'PUT') {
         mergeCalled = true;
-        return { ok: true, json: async () => ({}) };
+        mergeBodies.push(JSON.parse(options.body || '{}'));
+        return { ok: true, json: async () => ({ merged: true, sha: 'merge-commit-sha' }) };
       }
       if (checkUrl.includes('/pulls/') && checkUrl.includes('/files')) {
         return {
@@ -244,11 +246,11 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
     assert.ok(sentTelegramMessages[0].text.includes('targets base branch "main"'));
   });
 
-  await t.test('NEVER_MERGE_TO_MAIN prevents merge even if AI approves', async () => {
+  await t.test('NEVER_MERGE_TO_MAIN=false cannot allow merge even if AI approves', async () => {
     mockPRBase = 'main';
     mockAIResponse.approved = true;
 
-    process.env.NEVER_MERGE_TO_MAIN = 'true';
+    process.env.NEVER_MERGE_TO_MAIN = 'false';
     process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
     reloadConfig();
 
@@ -267,6 +269,8 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
     // Must be blocked and not merged
     assert.strictEqual(reviewResult.merged, false);
     assert.strictEqual(reviewResult.blocked, true);
+    process.env.NEVER_MERGE_TO_MAIN = 'true';
+    reloadConfig();
   });
 
   await t.test('PR targeting phase branch is approved but auto-merge is blocked when TASK_AUTO_MERGE_TO_PHASE_BRANCH is false', async () => {
@@ -301,59 +305,24 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
     assert.ok(sentTelegramMessages[0].text.includes('Ready for Review'));
   });
 
-  await t.test('High-risk approved PR auto-merges into phase branch by default', async () => {
+  await t.test('High-risk approved PR never auto-merges even with permissive old flags', async () => {
     mockPRBase = 'feature/phase-10';
+    mockPRSha = 'sha-high-risk-default';
+    mockPRMerged = false;
+    mockPRState = 'open';
+    mockPRChecksState = 'passing';
+    mockPRStatusTotalCount = 1;
     mockAIResponse.approved = true;
     mockAIResponse.riskLevel = 'high'; // AI flags it high risk
     mockAIResponse.missingRequirements = [];
     mockAIResponse.blockingIssues = [];
+    mockAIResponse.advisoryNotes = [];
     mockAIResponse.testEvidence = 'Tests verified and passing';
     mockPRFiles = [{ filename: 'src/core/auth.js' }]; // triggers file name risk logic
 
     process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
     process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = 'false';
-    reloadConfig();
-
-    const task = {
-      id: task1Id,
-      phase_id: phaseId,
-      title: 'Safety Test Task',
-      description: 'Configure new auth environment wrapper',
-      pr_number: 101,
-      jules_session_id: 'session_xyz',
-      pr_url: 'https://github.com/mock/pull/101'
-    };
-
-    sentTelegramMessages.length = 0;
-    approveCalled = false;
-    mergeCalled = false;
-    await queries.updateTaskStatus(task1Id, 'running');
-
-    const reviewResult = await prReviewer.reviewAndMerge(task);
-
-    assert.strictEqual(reviewResult.merged, true);
-    assert.strictEqual(approveCalled, true);
-    assert.strictEqual(mergeCalled, true);
-
-    const updatedTask = await queries.getTask(task1Id);
-    assert.strictEqual(updatedTask.status, 'merged');
-
-    assert.ok(sentTelegramMessages.length > 0);
-    assert.ok(sentTelegramMessages[0].text.includes('Merged'));
-    assert.ok(sentTelegramMessages[0].text.includes('Please verify this phase before the final main merge'));
-  });
-
-  await t.test('High-risk block flag prevents auto-merge and alerts Telegram', async () => {
-    mockPRBase = 'feature/phase-10';
-    mockAIResponse.approved = true;
-    mockAIResponse.riskLevel = 'high';
-    mockAIResponse.missingRequirements = [];
-    mockAIResponse.blockingIssues = [];
-    mockAIResponse.testEvidence = 'Tests verified and passing';
-    mockPRFiles = [{ filename: 'src/core/auth.js' }];
-
-    process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
-    process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
+    process.env.AUTO_MERGE_WITH_NOTES = 'true';
     reloadConfig();
 
     const task = {
@@ -374,14 +343,67 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
     const reviewResult = await prReviewer.reviewAndMerge(task);
 
     assert.strictEqual(reviewResult.merged, false);
+    assert.strictEqual(reviewResult.blocked, true);
     assert.strictEqual(approveCalled, false);
     assert.strictEqual(mergeCalled, false);
 
     const updatedTask = await queries.getTask(task1Id);
     assert.strictEqual(updatedTask.status, 'pr_open');
+    assert.strictEqual(updatedTask.escalated, true);
 
     assert.ok(sentTelegramMessages.length > 0);
-    assert.ok(sentTelegramMessages[0].text.includes('Ready for Review'));
+    assert.ok(sentTelegramMessages[0].text.includes('Hard-Blocked') || sentTelegramMessages[0].text.includes('Blocked by Supervisor'));
+    assert.ok(sentTelegramMessages[0].text.includes('requires human review'));
+  });
+
+  await t.test('High-risk block flag true/false/missing always blocks auto-merge and alerts Telegram', async () => {
+    for (const flag of [undefined, 'true', 'false']) {
+      mockPRBase = 'feature/phase-10';
+      mockPRSha = `sha-high-risk-flag-${String(flag)}`;
+      mockPRMerged = false;
+      mockPRState = 'open';
+      mockPRChecksState = 'passing';
+      mockPRStatusTotalCount = 1;
+      mockAIResponse.approved = true;
+      mockAIResponse.riskLevel = 'high';
+      mockAIResponse.missingRequirements = [];
+      mockAIResponse.blockingIssues = [];
+      mockAIResponse.advisoryNotes = [];
+      mockAIResponse.testEvidence = 'Tests verified and passing';
+      mockPRFiles = [{ filename: 'src/core/auth.js' }];
+
+      process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
+      if (flag === undefined) delete process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH;
+      else process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = flag;
+      reloadConfig();
+
+      const task = {
+        id: task1Id,
+        phase_id: phaseId,
+        title: 'Safety Test Task',
+        description: 'Configure new auth environment wrapper',
+        pr_number: 101,
+        jules_session_id: 'session_xyz',
+        pr_url: 'https://github.com/mock/pull/101'
+      };
+
+      sentTelegramMessages.length = 0;
+      approveCalled = false;
+      mergeCalled = false;
+      await queries.updateTaskStatus(task1Id, 'running', { escalated: false });
+
+      const reviewResult = await prReviewer.reviewAndMerge(task);
+
+      assert.strictEqual(reviewResult.merged, false, `flag=${flag}`);
+      assert.strictEqual(approveCalled, false, `flag=${flag}`);
+      assert.strictEqual(mergeCalled, false, `flag=${flag}`);
+
+      const updatedTask = await queries.getTask(task1Id);
+      assert.strictEqual(updatedTask.status, 'pr_open', `flag=${flag}`);
+      assert.strictEqual(updatedTask.escalated, true, `flag=${flag}`);
+      assert.ok(sentTelegramMessages.length > 0, `flag=${flag}`);
+      assert.ok(sentTelegramMessages[0].text.includes('requires human review'), `flag=${flag}`);
+    }
 
     process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = 'false';
     reloadConfig();
@@ -389,35 +411,16 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
 
   await t.test('Missing tests/testEvidence adds advisory note without blocking PR', async () => {
     mockPRBase = 'feature/phase-10';
-    mockAIResponse.approved = true;
-    mockAIResponse.testEvidence = 'No test found in PR diff'; // Indicates missing tests
-    mockPRFiles = [{ filename: 'src/core/auth.js' }]; // source file changed
-
-    const task = {
-      id: task1Id,
-      phase_id: phaseId,
-      title: 'Safety Test Task',
-      description: 'Configure new auth environment wrapper',
-      pr_number: 101,
-      jules_session_id: 'session_xyz',
-      pr_url: 'https://github.com/mock/pull/101'
-    };
-
-    sentTelegramMessages.length = 0;
-
-    const reviewResult = await prReviewer.reviewAndMerge(task);
-
-    assert.strictEqual(reviewResult.merged, true);
-  });
-
-  await t.test('TASK_AUTO_MERGE_TO_PHASE_BRANCH=true squash merges successfully into phase branch but not main', async () => {
-    mockPRBase = 'feature/phase-10';
+    mockPRSha = 'sha-missing-tests-advisory';
+    mockPRMerged = false;
+    mockPRState = 'open';
+    mockPRChecksState = 'passing';
+    mockPRStatusTotalCount = 1;
     mockAIResponse.approved = true;
     mockAIResponse.riskLevel = 'low';
-    mockAIResponse.missingRequirements = [];
-    mockAIResponse.blockingIssues = [];
-    mockAIResponse.testEvidence = 'Tests verified and passing';
-    mockPRFiles = [{ filename: 'src/core/env.js' }];
+    mockAIResponse.advisoryNotes = [];
+    mockAIResponse.testEvidence = 'No test found in PR diff'; // Indicates missing tests
+    mockPRFiles = [{ filename: 'src/core/env.js' }]; // source file changed
 
     process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
     reloadConfig();
@@ -436,9 +439,48 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
 
     const reviewResult = await prReviewer.reviewAndMerge(task);
 
-    // It should merge successfully!
+    assert.strictEqual(reviewResult.merged, true);
+    assert.ok(sentTelegramMessages.some(m => m.text.includes('Advisory notes')));
+  });
+
+  await t.test('TASK_AUTO_MERGE_TO_PHASE_BRANCH=true squash merges successfully into phase branch but not main', async () => {
+    mockPRBase = 'feature/phase-10';
+    mockPRSha = 'sha-valid-low-risk-merge';
+    mockPRMerged = false;
+    mockPRState = 'open';
+    mockPRChecksState = 'passing';
+    mockPRStatusTotalCount = 1;
+    mockAIResponse.approved = true;
+    mockAIResponse.riskLevel = 'low';
+    mockAIResponse.missingRequirements = [];
+    mockAIResponse.blockingIssues = [];
+    mockAIResponse.advisoryNotes = [];
+    mockAIResponse.testEvidence = 'Tests verified and passing';
+    mockPRFiles = [{ filename: 'src/core/env.js' }];
+
+    process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH = 'true';
+    reloadConfig();
+
+    const task = {
+      id: task1Id,
+      phase_id: phaseId,
+      title: 'Safety Test Task',
+      description: 'Configure new auth environment wrapper',
+      pr_number: 101,
+      jules_session_id: 'session_xyz',
+      pr_url: 'https://github.com/mock/pull/101'
+    };
+
+    sentTelegramMessages.length = 0;
+    mergeBodies = [];
+
+    const reviewResult = await prReviewer.reviewAndMerge(task);
+
+    // It should merge successfully, pinned to the reviewed head SHA.
     assert.strictEqual(reviewResult.merged, true);
     assert.strictEqual(reviewResult.blocked, undefined);
+    assert.ok(mergeBodies.length > 0);
+    assert.strictEqual(mergeBodies[0].sha, 'sha-valid-low-risk-merge');
   });
 
   await t.test('PR diff size exceeding MAX_PR_DIFF_CHARS blocks auto-merge and escalates to Telegram', async () => {
@@ -487,12 +529,13 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
     reloadConfig();
   });
 
-  await t.test('GitHub combined status with zero statuses is not treated as failing CI', async () => {
+  await t.test('GitHub combined status with zero statuses is unknown, never passing', async () => {
+    mockPRSha = 'sha-zero-statuses';
     mockPRChecksState = 'failing';
     mockPRStatusTotalCount = 0;
 
     const checksStatus = await github.getPRChecks(101);
-    assert.strictEqual(checksStatus, 'passing');
+    assert.strictEqual(checksStatus, 'unknown');
 
     mockPRChecksState = 'passing';
     mockPRStatusTotalCount = 1;
@@ -897,7 +940,7 @@ test('Jules Supervisor Upgrade Safety Requirements', async (t) => {
 
   await t.test('bounded revision loop: posts GitHub feedback each round, then escalates to a human after the cap', async () => {
     process.env.MAX_AUTO_REVISION_ATTEMPTS = '2';
-    process.env.AUTO_MERGE_WITH_NOTES = 'false';
+    process.env.AUTO_MERGE_WITH_NOTES = 'true';
     reloadConfig();
     mockPRBase = 'feature/phase-10';
     mockPRMergeable = true;

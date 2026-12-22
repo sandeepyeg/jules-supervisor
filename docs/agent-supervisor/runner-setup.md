@@ -4,7 +4,7 @@ Agent Supervisor supports self-hosted **Claude Code**, **Codex**, and **OpenCode
 
 ## Install prerequisites
 
-- Node.js 20+ (tested on Node 24), npm
+- Node.js 24 (tested on 24.18.0); frontend tooling requires Node ^22.12 or ^24, npm
 - MySQL 8 (or mock DB for tests)
 - At least one pinned runner CLI installed in the dedicated worker account/container
 - GitHub repository configured as described in [`github-setup.md`](./github-setup.md)
@@ -25,6 +25,7 @@ Settings checks are not runtime isolation. Before running against private code:
 - Keep `AGENT_WORKER_HOME` and `AGENT_WORKSPACE_ROOT` under a dedicated `AGENT_WORKER_ROOT` (both `chmod 700`), outside the interactive user home and source repository.
 - On macOS, enable the built-in OS sandbox boundary with `AGENT_SANDBOX_ENABLED=true`, `AGENT_SANDBOX_BACKEND=sandbox-exec`, and `AGENT_WORKER_ROOT`/`AGENT_WORKER_HOME`/`AGENT_WORKSPACE_ROOT` (`chmod 700`). The generated Sandbox profile denies reads of the operator home, temp roots, sibling repositories and keychain/config files, denies writes outside the worker root, and re-allows only the worker root, Node runtime and resolved CLI install paths. On Linux use a dedicated account/container or equivalent sandbox. When the outer sandbox is active, the Codex adapter uses `--dangerously-bypass-approvals-and-sandbox` because Codex's nested Seatbelt sandbox cannot initialize inside the outer sandbox; the outer boundary remains authoritative.
 - Run `node scripts/agent-isolation-check.js` (or `npm run agent:isolation-check`) with the actual worker env. It plants harmless sentinel files in a host location and a sibling repo, then probes from the worker environment that both are unreadable, git/GitHub credentials (including `gh auth`) are unavailable, and the intended workspace is writable/readable. If it fails, fix the boundary before running private code. Without a sandbox/dedicated account the probe is expected to fail and reports `ok: false`.
+- The built-in verification sandbox is macOS `sandbox-exec`. Linux requires an equivalent dedicated worker account/container; Windows is a test/development environment only and is not a supported live worker verification boundary.
 - Runner adapters receive a sanitized environment (`buildWorkerEnv`): host `GITHUB_TOKEN`, `GH_TOKEN`, `SSH_AUTH_SOCK`, `PORTAL_SECRET`, `JULES_API_KEY` and unrelated secrets are removed. Only explicit provider variables are passed.
 - The disposable checkout is a fresh clone detached at the run's `baseCommit`, with `origin` removed and git hooks disabled. The supervisor stores the exact candidate patch artifact/digest; verification and publication use fresh workspaces built from that artifact.
 
@@ -118,6 +119,23 @@ Or configure profiles through `AGENT_CHECK_PROFILES_JSON` / registered definitio
 - Changing the repo default affects **future runs only**.
 - If the selected runner is disabled, unconfigured, or not ready, launch returns a clear error and requires a new deliberate choice. There is no silent fallback or switching within an attempt. Choose a different runner by starting a new attempt/follow-up.
 - All three runners normalize progress to the same event types and the same review/publication gate.
+
+## Automated validation
+
+Run backend tests with fake CLIs, intercepted HTTP, and the in-memory database:
+
+```bash
+npm test
+```
+
+Run the full backend + frontend + browser check (install the Playwright-managed Chromium browser once first):
+
+```bash
+npx --prefix web playwright install chromium
+npm run test:all
+```
+
+On Windows, backend test files execute serially to avoid a Node 24/libuv parallel-teardown assertion, and the macOS `sandbox-exec` boundary test is skipped. See [`stabilization-results.md`](./stabilization-results.md) for recorded evidence and remaining limits.
 
 ## Implementing another runner
 

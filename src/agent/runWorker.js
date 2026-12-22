@@ -210,7 +210,7 @@ export class RunWorker {
       let verificationError = null;
       if (this.verifier && submitted?.applied && rawResult?.outcome === 'completed') {
         try {
-          verification = await this.verifier(run.id);
+          verification = await this.verifier(run.id, { workerId: this.workerId });
         } catch (error) {
           verificationError = error.message;
           console.error(`[AgentWorker ${this.workerId}] verification failed for run #${run.id}:`, error.message);

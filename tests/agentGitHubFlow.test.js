@@ -577,8 +577,9 @@ test('AS-15–20 GitHub connection, issue import/create, full run-to-draft-PR ro
         runId: run.id,
         env: { PATH: process.env.PATH }
       }),
-      verifier: async runId => verifyRunCandidate({
+      verifier: async (runId, options = {}) => verifyRunCandidate({
         runId,
+        workerId: options.workerId,
         sourceRepoPath: repo.dir,
         workspaceRoot,
         env: process.env
@@ -748,8 +749,9 @@ test('AS-15–20 GitHub connection, issue import/create, full run-to-draft-PR ro
         runId: run.id,
         env: { PATH: process.env.PATH }
       }),
-      verifier: async id => verifyRunCandidate({
+      verifier: async (id, options = {}) => verifyRunCandidate({
         runId: id,
+        workerId: options.workerId,
         sourceRepoPath: repo.dir,
         workspaceRoot,
         env: process.env
@@ -778,6 +780,59 @@ test('AS-15–20 GitHub connection, issue import/create, full run-to-draft-PR ro
     assert.strictEqual(gh.pulls.size, pullsBefore + 1);
     const createdPr = gh.pulls.get(ambiguous.body.publication.prNumber);
     assert.ok(createdPr);
+  });
+
+  await t.test('concurrent publication attempts for the same run/head produce one draft PR and reject the duplicate', async () => {
+    const launch4 = await api('/api/runs', {
+      method: 'POST',
+      body: { task: taskContract, attempt: 4 }
+    });
+    assert.strictEqual(launch4.status, 201);
+    const concurrentRunId = launch4.body.run.id;
+    const worker = new RunWorker({
+      workerId: 'github-concurrent-publish-worker',
+      leaseMs: 5000,
+      heartbeatIntervalMs: 50,
+      workspaceFactory: run => prepareDisposableWorkspace({
+        sourceRepoPath: repo.dir,
+        baseCommit: run.base_commit,
+        workspaceRoot,
+        runId: run.id,
+        env: { PATH: process.env.PATH }
+      }),
+      verifier: async (runId, options = {}) => verifyRunCandidate({
+        runId,
+        workerId: options.workerId,
+        sourceRepoPath: repo.dir,
+        workspaceRoot,
+        env: process.env
+      })
+    });
+    await worker.runOnce();
+    const approved = await api(`/api/runs/${concurrentRunId}/approve?repositoryId=${encodedRepo}`, {
+      method: 'POST',
+      body: { actor: 'reviewer-concurrent' }
+    });
+    assert.strictEqual(approved.status, 200);
+
+    const pullsBefore = gh.pulls.size;
+    const publishBody = {
+      actor: 'operator-alice',
+      headBranch: 'feature/agent-supervisor-run-4',
+      baseBranch: 'feature/phase-10'
+    };
+    const responses = await Promise.all([
+      api(`/api/runs/${concurrentRunId}/publish?repositoryId=${encodedRepo}`, { method: 'POST', body: publishBody }),
+      api(`/api/runs/${concurrentRunId}/publish?repositoryId=${encodedRepo}`, { method: 'POST', body: publishBody })
+    ]);
+    const statuses = responses.map(item => item.status).sort();
+    assert.deepStrictEqual(statuses, [201, 409]);
+    const failed = responses.find(item => item.status === 409);
+    assert.ok(['PUBLICATION_ALREADY_EXISTS', 'RUN_CONFLICT'].includes(failed.body.code));
+    assert.strictEqual(gh.pulls.size, pullsBefore + 1, 'only one draft PR may be created');
+    const publications = inMemoryDb.agent_publications.filter(pub => Number(pub.run_id) === Number(concurrentRunId));
+    assert.strictEqual(publications.length, 1);
+    assert.strictEqual(gh.mergeCalled, false);
   });
 
   await t.test('AS-19 external PR inspection shows head SHA and unknown evidence when checks are missing', async () => {

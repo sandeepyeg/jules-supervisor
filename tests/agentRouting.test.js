@@ -316,8 +316,8 @@ test('AS-36–39 routing evidence, recommendation, automatic selection and contr
       const forbidden = await request('/api/repositories/acme%2Fsecret/routing-settings', { method: 'PUT', body: { mode: 'off' } });
       assert.strictEqual(forbidden.status, 403);
     } finally {
-      server.close();
-      await once(server, 'close');
+      server.closeAllConnections?.();
+      await new Promise(resolve => server.close(() => resolve()));
     }
   });
 

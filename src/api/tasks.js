@@ -3,6 +3,7 @@ import * as queries from '../db/queries.js';
 import { portalAuth } from './auth.js';
 import * as github from '../services/github.js';
 import * as prReviewer from '../core/prReviewer.js';
+import { branchesMatch, isProtectedBranch, isValidNonProtectedTarget } from '../core/branchPolicy.js';
 
 const router = express.Router();
 
@@ -118,11 +119,13 @@ router.post('/:id/mark-merged', portalAuth, async (req, res) => {
     }
 
     // Validation checks
-    if (baseBranch === 'main') {
-      return res.status(400).json({ error: 'PR targets the forbidden base branch: main' });
+    if (isProtectedBranch(baseBranch)) {
+      return res.status(400).json({ error: `PR targets the forbidden base branch: ${baseBranch}` });
     }
-
-    if (baseBranch !== phase.phase_branch) {
+    if (!isValidNonProtectedTarget(phase.phase_branch)) {
+      return res.status(400).json({ error: 'Phase is missing a valid non-protected phase branch' });
+    }
+    if (!branchesMatch(baseBranch, phase.phase_branch)) {
       return res.status(400).json({ error: `PR targets base branch "${baseBranch}", but the active phase branch is "${phase.phase_branch}"` });
     }
 

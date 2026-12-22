@@ -9,9 +9,12 @@ import { execFileSync } from 'child_process';
 export function writeMockCli(name, source) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `agent-supervisor-mock-${name}-`));
   const file = path.join(dir, `${name}.cjs`);
-  const shebang = `#!/usr/bin/env node\n`;
-  fs.writeFileSync(file, `${shebang}${source}`, { mode: 0o755 });
-  fs.chmodSync(file, 0o755);
+  const isWindows = process.platform === 'win32';
+  // Node CLI runners are executed via the current Node binary on Windows
+  // (see cliProcess.js) and via the shebang on POSIX.
+  const contents = isWindows ? source : `#!/usr/bin/env node\n${source}`;
+  fs.writeFileSync(file, contents, { mode: 0o755 });
+  if (!isWindows) fs.chmodSync(file, 0o755);
   return {
     dir,
     file,

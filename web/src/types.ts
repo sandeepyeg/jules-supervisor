@@ -21,6 +21,8 @@ export interface TaskContract {
   contractVersion: number;
   repositoryId: string;
   taskReference: string;
+  title?: string;
+  description?: string;
   issueReference: string | null;
   issueSnapshot?: IssueSnapshot;
   acceptanceCriteria: string[];
@@ -35,6 +37,54 @@ export interface TaskContract {
   };
   baseCommit: string;
   instructions?: string;
+}
+
+export interface DiffFile {
+  path: string;
+  binary: boolean;
+  previewText: string | null;
+  previewTruncated: boolean;
+  totalChars: number;
+  fullAvailable: boolean;
+}
+
+export interface DiffManifest {
+  runId: number;
+  attempt: number;
+  taskRef: string;
+  candidateRevision: string | null;
+  candidatePatchDigest: string | null;
+  changedFiles: string[];
+  files: DiffFile[];
+  fullPatchChars: number;
+  fullAvailable: boolean;
+}
+
+export interface ReviewApproval {
+  id: number;
+  actor: string;
+  candidateRevision: string | null;
+  candidatePatchDigest: string | null;
+  approvedAt: string | null;
+  matchesCandidate?: boolean;
+}
+
+export interface ReviewState {
+  gate: ReviewGate;
+  approval: ReviewApproval | null;
+  publication: {
+    id: number;
+    status: string;
+    prNumber: number | null;
+    prUrl: string | null;
+    headBranch: string | null;
+    baseBranch: string | null;
+    candidatePatchDigest: string | null;
+    updatedAt: string | null;
+  } | null;
+  canApprove: boolean;
+  canPublish: boolean;
+  disabledReason: { code: string; message: string } | null;
 }
 
 export interface RunnerRef {
@@ -60,6 +110,8 @@ export interface CheckResult {
 export interface RunSummary {
   id: number;
   taskRef: string;
+  title?: string;
+  description?: string | null;
   repositoryId: string;
   attempt: number;
   parentRunId: number | null;
@@ -92,6 +144,7 @@ export interface RunSummary {
   cancelRequestedAt: string | null;
   reconciliation: { by: string; at: string; note: string | null } | null;
   checks?: CheckResult[];
+  review?: ReviewState;
 }
 
 export interface RunEvent {
@@ -152,6 +205,32 @@ export interface PublicationPolicy {
   allowedBaseBranches: string[];
   updatedAt: string | null;
   protectedBaseBranches: string[];
+}
+
+export interface RepositoryDefaults {
+  repositoryId: string;
+  ready: boolean;
+  blockers: Array<{ code: string; message: string; nextAction: string }>;
+  project: { repositoryId: string };
+  defaultRunner: {
+    runnerId: string;
+    displayName: string;
+    version: string | null;
+    selectionSource: string;
+    configured: boolean;
+    ready: boolean;
+    reason: string | null;
+  } | null;
+  enabledRunners: string[];
+  checkProfile: {
+    id: string;
+    version: number;
+    source: string;
+    checks: Array<{ checkKey: string; type: string; required: boolean }>;
+  } | null;
+  targetBranch: { allowedBaseBranches: string[]; defaultBaseBranch: string | null };
+  baseCommit: { sha: string; source: string } | null;
+  githubConfigured: boolean;
 }
 
 export interface RepositorySettings {

@@ -150,8 +150,13 @@ if (process.env.AGENT_WORKER_ENABLED === 'true') {
         });
       },
       verifier: autoVerify
-        ? async (runId) => verifyRunCandidate({
+        ? async (runId, options = {}) => verifyRunCandidate({
             runId,
+            workerId: options.workerId || agentWorker?.workerId || process.env.AGENT_WORKER_ID || null,
+            claimToken: options.claimToken ?? null,
+            manageLease: options.manageLease ?? false,
+            signal: options.signal ?? null,
+            leaseMs,
             sourceRepoPath,
             workspaceRoot,
             env: process.env

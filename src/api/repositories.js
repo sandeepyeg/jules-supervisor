@@ -40,6 +40,9 @@ import {
 import {
   validateTaskContract
 } from '../agent/taskContract.js';
+import {
+  buildRepositoryDefaults
+} from '../agent/repositoryDefaults.js';
 
 const router = express.Router();
 router.use(portalAuth);
@@ -87,6 +90,21 @@ async function loadSettings(repositoryId) {
 function repositoryIdFromParam(req) {
   return decodeURIComponent(req.params.repositoryId);
 }
+
+/**
+ * GET /api/repositories/:repositoryId/defaults
+ * Trusted server-side defaults and blockers for the compact task composer.
+ */
+router.get('/:repositoryId/defaults', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const defaults = await buildRepositoryDefaults({ repositoryId, env: process.env });
+    res.json({ defaults });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
 
 /**
  * GET/PUT /api/repositories/:repositoryId/routing-settings

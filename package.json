@@ -5,15 +5,20 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "NODE_ENV=test JULES_SUPERVISOR_TEST=1 node --test --test-force-exit tests/*.test.js",
+    "test": "node scripts/run-tests.js",
+    "test:mysql": "node scripts/run-mysql-integration.js",
+    "test:linux-sandbox": "node scripts/run-linux-sandbox-integration.js",
     "agent:preflight": "node scripts/agent-preflight.js",
     "agent:isolation-check": "node scripts/agent-isolation-check.js",
+    "m5:create-synthetic-repo": "node scripts/create-synthetic-permit-repo.js",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
+    "web:public:build": "npm --prefix web run build:public",
+    "web:public:preview": "npm --prefix web run preview:public",
     "web:type-check": "npm --prefix web run type-check",
     "web:test": "npm --prefix web test",
     "web:test:e2e": "npm --prefix web run test:e2e",
-    "test:all": "npm test && npm run web:type-check && npm run web:test && npm run web:test:e2e"
+    "test:all": "npm test && npm run web:type-check && npm run web:test && npm run web:build && npm run web:public:build && npm run web:test:e2e"
   },
   "dependencies": {
     "cors": "^2.8.5",

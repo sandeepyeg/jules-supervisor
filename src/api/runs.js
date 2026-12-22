@@ -28,8 +28,13 @@ import {
 import { ALL_RUN_STATES } from '../agent/runStates.js';
 import {
   approveRunReview,
-  assertPublicationAllowed
+  assertPublicationAllowed,
+  getRunReviewState
 } from '../agent/reviewGate.js';
+import {
+  buildRunDiffManifest,
+  getRunFullPatch
+} from '../agent/runDiff.js';
 import {
   verifyRunCandidate
 } from '../agent/verification.js';
@@ -175,7 +180,62 @@ router.get('/:id', async (req, res) => {
     const run = await loadAuthorizedRun(req, res);
     if (!run) return;
     const checks = await getCheckResults(run.id);
-    res.json({ run: presentRunSummary(run, { checks }) });
+    const review = await getRunReviewState(run.id, { env: process.env });
+    res.json({ run: presentRunSummary(run, { checks }), review });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/runs/:id/review
+ * Authenticated authoritative review gate + active approval/publication state.
+ */
+router.get('/:id/review', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const review = await getRunReviewState(run.id, { env: process.env });
+    res.json({ review });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/runs/:id/diff?repositoryId=...
+ * Per-file candidate diff manifest with bounded previews. Never returns private
+ * candidate content on unauthenticated or mismatched-repository requests.
+ */
+router.get('/:id/diff', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const manifest = buildRunDiffManifest(run, { env: process.env });
+    res.set('Cache-Control', 'no-store');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.json(manifest);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/runs/:id/diff/full?repositoryId=...&download=true
+ * Complete stored candidate patch as safe text/plain; optional attachment for
+ * downloads. Exact repository/run authorization and configured size limits apply.
+ */
+router.get('/:id/diff/full', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const full = getRunFullPatch(run, { env: process.env });
+    res.set('Cache-Control', 'no-store');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type('text/plain; charset=utf-8');
+    const disposition = req.query.download === 'true' ? 'attachment' : 'inline';
+    res.set('Content-Disposition', `${disposition}; filename="${full.filename}"`);
+    res.send(full.patchText);
   } catch (error) {
     sendError(res, error);
   }

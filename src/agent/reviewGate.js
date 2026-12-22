@@ -1,4 +1,5 @@
 import {
+  getLatestPublicationForRun,
   getRunById,
   getCheckResults,
   createReviewApproval,
@@ -6,6 +7,7 @@ import {
   invalidateReviewApprovals
 } from './runRepository.js';
 import { getCheckProfileDefinition } from './checkProfiles.js';
+import { normalizeVerificationGuard } from './verificationOwnership.js';
 import { RUN_STATES, RunConflictError } from './runStates.js';
 import { transitionRun } from './runEngine.js';
 
@@ -55,24 +57,42 @@ export async function evaluateReviewGate({
   const checks = await getCheckResults(runId);
   const latest = getLatestByCheckKey(checks);
 
-  let requiredChecks = expectedRequiredChecks;
-  if (!requiredChecks) {
-    if (profileDefinition) {
-      const definition = getCheckProfileDefinition(run.task_contract.checkProfile, {
-        env,
-        overrides: { [`${run.task_contract.checkProfile.id}@${run.task_contract.checkProfile.version}`]: profileDefinition }
-      });
-      requiredChecks = definition.checks.filter(check => check.required !== false).map(check => check.checkKey);
-    } else if (checks.length > 0) {
-      requiredChecks = [...latest.values()]
-        .filter(check => Boolean(check.required))
-        .map(check => check.check_key);
-    } else {
-      requiredChecks = [];
+  const reasons = [];
+  const requiredChecks = [];
+  let profileError = null;
+
+  if (Array.isArray(expectedRequiredChecks)) {
+    for (const key of expectedRequiredChecks) {
+      if (typeof key === 'string' && key.trim() !== '' && !requiredChecks.includes(key.trim())) {
+        requiredChecks.push(key.trim());
+      }
+    }
+    if (requiredChecks.length === 0) {
+      reasons.push('no_required_checks');
+    }
+  } else {
+    // Resolve required checks from the trusted, current profile definition.
+    // Never infer a permissive requirement set from arbitrary stored rows.
+    try {
+      const profile = run.task_contract?.checkProfile;
+      const overrides = profileDefinition && profile?.id !== undefined
+        ? { [`${profile.id}@${profile.version}`]: profileDefinition }
+        : null;
+      const definition = getCheckProfileDefinition(profile, { env, overrides });
+      for (const check of definition.checks) {
+        if (check.required !== false && !requiredChecks.includes(check.checkKey)) {
+          requiredChecks.push(check.checkKey);
+        }
+      }
+      if (requiredChecks.length === 0) {
+        reasons.push('no_required_checks');
+      }
+    } catch (error) {
+      profileError = error.message;
+      reasons.push('check_profile_unavailable');
     }
   }
 
-  const reasons = [];
   const missing = [];
   const stale = [];
   const failed = [];
@@ -81,7 +101,7 @@ export async function evaluateReviewGate({
     reasons.push('candidate_missing');
   }
 
-  if (requiredChecks.length === 0 && checks.length === 0) {
+  if (requiredChecks.length > 0 && checks.length === 0) {
     reasons.push('no_check_evidence');
   }
 
@@ -103,18 +123,14 @@ export async function evaluateReviewGate({
     }
   }
 
-  // If no explicit required list was provided, ensure at least one passing bound check exists.
-  if (requiredChecks.length === 0 && checks.length > 0) {
-    const boundPassed = [...latest.values()].some(check => candidateMatches(check, run) && check.status === 'passed');
-    if (!boundPassed) reasons.push('no_passing_bound_evidence');
-  }
-
-  const code = reasons.some(r => r.startsWith('stale:')) ? 'checks_stale'
-    : reasons.some(r => r.startsWith('failed:')) ? 'checks_failed'
-      : missing.length > 0 ? 'checks_missing'
-        : reasons.includes('no_check_evidence') || reasons.includes('no_passing_bound_evidence') ? 'checks_missing'
-          : reasons.includes('candidate_missing') ? 'candidate_missing'
-            : 'ready';
+  let code = 'ready';
+  if (reasons.includes('check_profile_unavailable')) code = 'check_profile_unavailable';
+  else if (reasons.includes('no_required_checks')) code = 'no_required_checks';
+  else if (reasons.some(r => r.startsWith('stale:'))) code = 'checks_stale';
+  else if (reasons.some(r => r.startsWith('failed:'))) code = 'checks_failed';
+  else if (missing.length > 0 || reasons.includes('no_check_evidence')) code = 'checks_missing';
+  else if (reasons.includes('candidate_missing')) code = 'candidate_missing';
+  else if (reasons.length > 0) code = 'gate_blocked';
 
   return {
     passed: reasons.length === 0,
@@ -124,6 +140,7 @@ export async function evaluateReviewGate({
     missing,
     stale,
     failed,
+    ...(profileError ? { profileError } : {}),
     candidate: {
       revision: run.result_commit || null,
       patchDigest: run.patch_digest || null
@@ -131,17 +148,31 @@ export async function evaluateReviewGate({
   };
 }
 
-export async function finalizeVerification(runId, {
-  expectedRequiredChecks = null,
-  profileDefinition = null,
-  env = process.env
-} = {}) {
+export async function finalizeVerification(runId, options = {}) {
+  const {
+    expectedRequiredChecks = null,
+    profileDefinition = null,
+    verification = null,
+    env = process.env
+  } = options;
+  const rawVerification = verification
+    || options.verificationContext
+    || options.verificationGuard
+    || ((options.owner || options.verificationToken || options.claimToken) ? options : null);
   const run = await getRunById(runId);
   if (!run) throw new ReviewGateError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
   if (run.status !== RUN_STATES.VERIFYING) {
     throw new RunConflictError(
       `Run #${runId} is ${run.status}; verification can only finalize verifying runs`,
       'RUN_NOT_VERIFYING',
+      409
+    );
+  }
+  const guard = normalizeVerificationGuard(run, rawVerification);
+  if (run.claimed_by !== guard.owner || run.verification_token !== guard.verificationToken) {
+    throw new RunConflictError(
+      `Verification ownership for run #${runId} is no longer valid`,
+      'VERIFICATION_OWNERSHIP_LOST',
       409
     );
   }
@@ -152,9 +183,30 @@ export async function finalizeVerification(runId, {
     env
   });
 
+  const fence = {
+    expectedStatus: RUN_STATES.VERIFYING,
+    expectedClaimedBy: guard.owner,
+    expectedVerificationToken: guard.verificationToken,
+    requireLiveLeaseAt: new Date(),
+    expectedAttempt: guard.attempt,
+    expectedPatchDigest: run.patch_digest ?? null,
+    expectedResultCommit: run.result_commit ?? null,
+    conflictCode: 'VERIFICATION_OWNERSHIP_LOST',
+    conflictMessage: `Verification ownership, live lease, or candidate/attempt no longer valid for run #${runId}`,
+    skipDedupeShortCircuit: true
+  };
+  const clearClaimFields = {
+    claimed_by: null,
+    claim_token: null,
+    verification_token: null,
+    heartbeat_at: null,
+    lease_expires_at: null
+  };
+
   if (gate.passed) {
     const updated = await transitionRun(runId, RUN_STATES.REVIEW_READY, {
-      fields: { claimed_by: null, heartbeat_at: null, lease_expires_at: null },
+      ...fence,
+      fields: clearClaimFields,
       eventType: 'run.review_ready',
       eventPayload: { gateCode: gate.code, candidate: gate.candidate },
       dedupeKey: `run:${runId}:attempt:${run.attempt}:review_ready:${gate.candidate.patchDigest || gate.candidate.revision || 'none'}`
@@ -163,11 +215,10 @@ export async function finalizeVerification(runId, {
   }
 
   const updated = await transitionRun(runId, RUN_STATES.BLOCKED, {
+    ...fence,
     fields: {
-      terminal_reason: gate.code,
-      claimed_by: null,
-      heartbeat_at: null,
-      lease_expires_at: null
+      ...clearClaimFields,
+      terminal_reason: gate.code
     },
     eventType: 'run.blocked',
     eventPayload: { gateCode: gate.code, reasons: gate.reasons, candidate: gate.candidate },
@@ -239,6 +290,100 @@ export async function recordCandidateChange(runId, {
     }
   });
   return updated;
+}
+
+function toIso(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function presentApproval(row, run) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    actor: row.actor,
+    candidateRevision: row.candidate_revision ?? null,
+    candidatePatchDigest: row.candidate_patch_digest ?? null,
+    approvedAt: toIso(row.approved_at),
+    matchesCandidate: candidateMatches(row, run)
+  };
+}
+
+/**
+ * Authoritative review state for the run detail/action UI. Gate and approval
+ * are derived server-side from trusted definitions and current candidate; the
+ * client must not infer publication eligibility from local state.
+ */
+export async function getRunReviewState(runId, {
+  env = process.env,
+  expectedRequiredChecks = null,
+  profileDefinition = null
+} = {}) {
+  const run = await getRunById(runId);
+  if (!run) throw new ReviewGateError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
+  const [gate, activeApproval, latestPublication] = await Promise.all([
+    evaluateReviewGate({ runId, expectedRequiredChecks, profileDefinition, env }),
+    getActiveReviewApproval(runId),
+    getLatestPublicationForRun(runId)
+  ]);
+  const approval = presentApproval(activeApproval, run);
+  const approvalMatches = Boolean(approval?.matchesCandidate);
+  const publication = latestPublication
+    ? {
+        id: latestPublication.id,
+        status: latestPublication.status,
+        prNumber: latestPublication.pr_number ?? null,
+        prUrl: latestPublication.pr_url ?? null,
+        headBranch: latestPublication.head_branch ?? null,
+        baseBranch: latestPublication.base_branch ?? null,
+        candidatePatchDigest: latestPublication.candidate_patch_digest ?? null,
+        updatedAt: toIso(latestPublication.updated_at)
+      }
+    : null;
+
+  let disabledReason = null;
+  let canApprove = false;
+  let canPublish = false;
+  if (run.status !== RUN_STATES.REVIEW_READY) {
+    disabledReason = {
+      code: 'RUN_NOT_REVIEW_READY',
+      message: `Run #${runId} is ${run.status}; review actions require review_ready`
+    };
+  } else if (!gate.passed) {
+    disabledReason = {
+      code: 'REVIEW_GATE_BLOCKED',
+      message: `Checks or verification evidence are not current: ${gate.code}`
+    };
+  } else if (publication?.prNumber) {
+    disabledReason = {
+      code: 'PUBLICATION_ALREADY_EXISTS',
+      message: 'A draft PR already exists for this run; open/reconcile the existing publication instead of publishing again'
+    };
+  } else if (!approval) {
+    canApprove = true;
+    disabledReason = {
+      code: 'REVIEW_APPROVAL_REQUIRED',
+      message: 'Approve this exact candidate before publishing'
+    };
+  } else if (!approvalMatches) {
+    canApprove = true;
+    disabledReason = {
+      code: 'REVIEW_APPROVAL_STALE',
+      message: 'The active approval is for a different candidate revision or patch digest'
+    };
+  } else {
+    canPublish = true;
+  }
+
+  return {
+    gate,
+    approval,
+    publication,
+    canApprove,
+    canPublish,
+    disabledReason
+  };
 }
 
 export async function approveRunReview(runId, {

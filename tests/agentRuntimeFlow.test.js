@@ -205,8 +205,12 @@ test('AS-09–12 normal authenticated launch path executes Claude adapter and in
       workspaceCreated = ws.path;
       return ws;
     },
-    verifier: async id => verifyRunCandidate({
+    verifier: async (id, options = {}) => verifyRunCandidate({
       runId: id,
+      workerId: options.workerId,
+      claimToken: options.claimToken,
+      manageLease: options.manageLease,
+      signal: options.signal,
       sourceRepoPath: repo.dir,
       workspaceRoot,
       env: process.env

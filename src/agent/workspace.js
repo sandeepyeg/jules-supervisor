@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 
 export class WorkspaceError extends Error {
   constructor(message, code = 'WORKSPACE_ERROR') {
@@ -96,6 +96,49 @@ export function runGit(args, { cwd, env = defaultGitEnv(process.env), allowFailu
   }
 }
 
+export function runGitAsync(args, { cwd, env = defaultGitEnv(process.env), allowFailure = false } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, {
+      cwd,
+      env,
+      encoding: 'utf8',
+      maxBuffer: 50 * 1024 * 1024,
+      windowsHide: true
+    }, (error, stdout = '', stderr = '') => {
+      if (!error) {
+        const out = String(stdout);
+        resolve({
+          ok: true,
+          stdout: out,
+          stdoutTrimmed: out.trim(),
+          stderr: '',
+          code: 0
+        });
+        return;
+      }
+      const result = {
+        ok: false,
+        stdout: String(error.stdout ?? stdout ?? ''),
+        stdoutTrimmed: String(error.stdout ?? stdout ?? '').trim(),
+        stderr: String(error.stderr ?? stderr ?? error.message ?? '').trim(),
+        code: error.code ?? error.status ?? 1
+      };
+      if (allowFailure) {
+        resolve(result);
+        return;
+      }
+      reject(new WorkspaceError(
+        `git ${args.join(' ')} failed: ${result.stderr || result.stdoutTrimmed || 'unknown error'}`,
+        'GIT_COMMAND_FAILED'
+      ));
+    });
+  });
+}
+
+async function execGitAsync(args, options = {}) {
+  return await runGitAsync(args, options);
+}
+
 /**
  * Creates a disposable checkout under an isolated worker root, detached at the
  * requested base commit, with the origin remote removed so it cannot push.
@@ -165,6 +208,117 @@ export function prepareDisposableWorkspace({
       fs.rmSync(parent, { recursive: true, force: true });
     }
   };
+}
+
+/**
+ * Async disposable checkout used during verification so Node's event loop can
+ * keep lease renewal timers alive while git commands run.
+ */
+export async function prepareDisposableWorkspaceAsync({
+  sourceRepoPath,
+  baseCommit,
+  workspaceRoot = process.env.AGENT_WORKSPACE_ROOT || path.join(os.tmpdir(), 'agent-supervisor-workspaces'),
+  runId,
+  env = process.env
+}) {
+  if (!sourceRepoPath || !path.isAbsolute(sourceRepoPath)) {
+    throw new WorkspaceError('sourceRepoPath must be an absolute path', 'INVALID_SOURCE_REPO');
+  }
+  if (!fs.existsSync(sourceRepoPath)) {
+    throw new WorkspaceError(`sourceRepoPath does not exist: ${sourceRepoPath}`, 'SOURCE_REPO_MISSING');
+  }
+  if (typeof baseCommit !== 'string' || !/^[0-9a-fA-F]{7,40}$/.test(baseCommit)) {
+    throw new WorkspaceError('baseCommit must be a 7-40 character hex SHA', 'INVALID_BASE_COMMIT');
+  }
+  const resolvedRoot = path.resolve(workspaceRoot);
+  const resolvedRepo = path.resolve(sourceRepoPath);
+  if (resolvedRoot === resolvedRepo || resolvedRoot.startsWith(`${resolvedRepo}${path.sep}`)) {
+    throw new WorkspaceError('workspaceRoot must be outside the source repository', 'WORKSPACE_NOT_ISOLATED');
+  }
+  fs.mkdirSync(resolvedRoot, { recursive: true, mode: 0o700 });
+  fs.chmodSync(resolvedRoot, 0o700);
+
+  const parent = fs.mkdtempSync(path.join(resolvedRoot, `run-${sanitizeRunId(runId)}-`));
+  fs.chmodSync(parent, 0o700);
+  const workspacePath = path.join(parent, 'repo');
+  const gitEnv = defaultGitEnv(env);
+
+  let head = null;
+  try {
+    await execGitAsync(['clone', '--no-hardlinks', '--no-checkout', resolvedRepo, workspacePath], { env: gitEnv });
+    await execGitAsync(['checkout', '--detach', baseCommit], { cwd: workspacePath, env: gitEnv });
+    head = (await execGitAsync(['rev-parse', 'HEAD'], { cwd: workspacePath, env: gitEnv })).stdoutTrimmed.toLowerCase();
+    if (!head.startsWith(baseCommit.toLowerCase())) {
+      throw new WorkspaceError(
+        `checkout is at ${head}, expected base commit ${baseCommit}`,
+        'BASE_COMMIT_MISMATCH'
+      );
+    }
+    await execGitAsync(['remote', 'remove', 'origin'], { cwd: workspacePath, env: gitEnv, allowFailure: true });
+    await execGitAsync(['config', 'user.name', 'Agent Supervisor Worker'], { cwd: workspacePath, env: gitEnv });
+    await execGitAsync(['config', 'user.email', 'worker@agent-supervisor.invalid'], { cwd: workspacePath, env: gitEnv });
+    await execGitAsync(['config', 'commit.gpgsign', 'false'], { cwd: workspacePath, env: gitEnv });
+    await execGitAsync(['config', 'core.hooksPath', '/dev/null'], { cwd: workspacePath, env: gitEnv });
+  } catch (error) {
+    try { fs.rmSync(parent, { recursive: true, force: true }); } catch { /* ignore cleanup */ }
+    throw error;
+  }
+
+  return {
+    path: workspacePath,
+    root: parent,
+    baseCommit: head,
+    runId,
+    cleanup() {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
+  };
+}
+
+/**
+ * Async patch collection used during verification so lease renewal can run
+ * while git diff/status commands execute.
+ */
+export async function collectWorkspaceChangeAsync(workspace, { baseCommit, env = process.env } = {}) {
+  const gitEnv = defaultGitEnv(env);
+  await execGitAsync(['add', '-A'], { cwd: workspace, env: gitEnv });
+  const base = baseCommit
+    || (await execGitAsync(['rev-parse', 'HEAD'], { cwd: workspace, env: gitEnv })).stdoutTrimmed;
+  const diff = await execGitAsync(['diff', '--cached', '--binary', base], { cwd: workspace, env: gitEnv });
+  const patchText = diff.stdout;
+  const patchDigest = patchText.length > 0 ? computePatchDigest(patchText) : null;
+  const nameStatus = await execGitAsync(['diff', '--cached', '--name-only', '--no-renames', '-z', base], { cwd: workspace, env: gitEnv });
+  const changedFiles = nameStatus.stdout ? nameStatus.stdout.split('\0').filter(Boolean) : [];
+  const head = (await execGitAsync(['rev-parse', 'HEAD'], { cwd: workspace, env: gitEnv })).stdoutTrimmed;
+  const resultRevision = head && head.toLowerCase() !== String(base).toLowerCase() ? head.toLowerCase() : null;
+  return { patchText, patchDigest, changedFiles, resultRevision };
+}
+
+/**
+ * Async fresh verification checkout with candidate patch applied.
+ */
+export async function prepareVerificationWorkspaceAsync({
+  sourceRepoPath,
+  baseCommit,
+  patchText = null,
+  workspaceRoot,
+  runId,
+  env = process.env
+}) {
+  const workspace = await prepareDisposableWorkspaceAsync({
+    sourceRepoPath,
+    baseCommit,
+    workspaceRoot,
+    runId,
+    env
+  });
+  try {
+    const applied = applyPatchToWorkspace(workspace.path, patchText, { env });
+    return { ...workspace, patchApplied: applied.applied };
+  } catch (error) {
+    workspace.cleanup();
+    throw error;
+  }
 }
 
 /**

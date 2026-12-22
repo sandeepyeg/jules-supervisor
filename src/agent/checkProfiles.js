@@ -106,28 +106,37 @@ export function getCheckProfileDefinition(profile, {
   env = process.env,
   overrides = null
 } = {}) {
-  if (!profile || !profile.id) {
-    throw new Error('Task contract is missing a checkProfile');
+  if (!profile || typeof profile !== 'object' || typeof profile.id !== 'string' || profile.id.trim() === '') {
+    throw new Error('Task contract is missing a valid checkProfile');
   }
-  const key = profileKey(profile);
+  if (profile.version === undefined || profile.version === null || profile.version === '') {
+    throw new Error(`Check profile "${profile.id}" is missing a version`);
+  }
+  const normalizedProfile = { id: profile.id.trim(), version: profile.version };
+  const key = profileKey(normalizedProfile);
   if (overrides && overrides[key]) {
-    return normalizeCheckProfileDefinition(overrides[key], profile);
+    return normalizeCheckProfileDefinition(overrides[key], normalizedProfile);
   }
   if (profileRegistry.has(key)) {
     return profileRegistry.get(key);
   }
   if (env.AGENT_CHECK_PROFILES_JSON) {
+    const raw = String(env.AGENT_CHECK_PROFILES_JSON).trim();
+    let parsed;
     try {
-      const raw = env.AGENT_CHECK_PROFILES_JSON.trim();
       const jsonText = raw.startsWith('{') ? raw : fs.readFileSync(raw, 'utf8');
-      const parsed = JSON.parse(jsonText);
-      const candidate = parsed[key] || parsed[profile.id];
-      if (candidate) {
-        return normalizeCheckProfileDefinition(candidate, profile);
-      }
-    } catch {
-      // fall through to built-in definition
+      parsed = JSON.parse(jsonText);
+    } catch (error) {
+      throw new Error(`AGENT_CHECK_PROFILES_JSON is invalid: ${error.message}`);
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('AGENT_CHECK_PROFILES_JSON must be a JSON object of check profile definitions');
+    }
+    const candidate = parsed[key] || parsed[normalizedProfile.id];
+    if (!candidate) {
+      throw new Error(`Check profile "${key}" is not defined in AGENT_CHECK_PROFILES_JSON`);
+    }
+    return normalizeCheckProfileDefinition(candidate, normalizedProfile);
   }
-  return normalizeCheckProfileDefinition(builtInDefinition(profile, env), profile);
+  return normalizeCheckProfileDefinition(builtInDefinition(normalizedProfile, env), normalizedProfile);
 }

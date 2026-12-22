@@ -44,9 +44,14 @@ test('Duplicate PR Cleanup Suite', async (t) => {
     }
 
     if (checkUrl.includes('/pulls/102/merge') && options.method === 'PUT') {
-      return { ok: true, json: async () => ({ merged: true }), text: async () => '' };
+      return { ok: true, json: async () => ({ merged: true, sha: 'merge-sha-102' }), text: async () => '' };
     }
-
+    if (checkUrl.includes('/commits/head-sha-102/status')) {
+      return { ok: true, json: async () => ({ state: 'success', total_count: 1 }), text: async () => '' };
+    }
+    if (checkUrl.includes('/commits/head-sha-102/check-runs')) {
+      return { ok: true, json: async () => ({ total_count: 0, check_runs: [] }), text: async () => '' };
+    }
     if (checkUrl.includes('/pulls/102/files')) {
       return { ok: true, json: async () => [{ filename: 'src/index.js' }], text: async () => '' };
     }

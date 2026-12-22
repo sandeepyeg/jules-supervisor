@@ -3,6 +3,7 @@ node_modules/
 .DS_Store
 *.log
 web/dist/
+web/dist-public/
 web/test-results/
 web/playwright-report/
 web/.vite/
@@ -14,3 +15,14 @@ web/.vite/
 /docs/agent-supervisor/evidence.md
 /docs/agent-supervisor/live-smoke.md
 /docs/agent-supervisor/pr-body.md
+
+# Private planning/research and generated evidence stay off the release branch
+/*_PLAN.md
+/*_RESEARCH.md
+/docs/design/
+/docs/agent-supervisor/m5-*
+/docs/agent-supervisor/stabilization-results.md
+/docs/agent-supervisor/evaluation-plan.md
+/docs/agent-supervisor/case-study.md
+/docs/agent-supervisor/demo-walkthrough.md
+/artifacts/

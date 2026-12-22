@@ -24,11 +24,13 @@ export function buildTaskPrompt({ task, followUp = null }) {
 
   const sections = [
     '# Agent Supervisor task',
+    task.title ? `Task title: ${task.title}` : null,
     'You are running in an isolated disposable checkout. Work only inside this workspace.',
     `Task reference: ${task.taskReference}`,
     `Repository: ${task.repositoryId}`,
     `Base commit: ${task.baseCommit}`,
     issueSection,
+    task.description ? `What should change:\n${task.description}` : null,
     `Acceptance criteria:\n${formatList(task.acceptanceCriteria)}`,
     `Approved scope: ${task.approvedScope.summary}\nAllowed paths:\n${scopePaths}\nOut of scope:\n${outOfScope}`,
     `Check profile: ${task.checkProfile.id}@${task.checkProfile.version}`,

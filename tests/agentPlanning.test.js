@@ -9,6 +9,7 @@ import { getPortalSecret } from '../src/api/auth.js';
 import planningRouter from '../src/api/planning.js';
 import { setRunnerConfig } from '../src/agent/runnerConfig.js';
 import { setRunnerReadiness, clearRunnerReadiness } from '../src/agent/runnerRegistry.js';
+import { claimSpecificRun, submitRunnerResult } from '../src/agent/runEngine.js';
 
 const REPO = 'acme/permits';
 const REPO_B = 'acme/other';
@@ -317,6 +318,62 @@ test('expanded planning screens API: epics, stories/tasks, issue options, depend
       process.env.GITHUB_OWNER = originalOwner;
       process.env.GITHUB_REPO = originalRepo;
     }
+  });
+
+  await t.test('reworking a blocked planning item records corrected instructions and the parent run', async () => {
+    const created = await server.api(`/api/planning/epics/${epicId}/items`, {
+      method: 'POST',
+      body: {
+        type: 'task',
+        title: 'Blocked contract mismatch rework',
+        ...readyTaskFields({ taskReference: 'plan-rework-task' })
+      }
+    });
+    assert.strictEqual(created.status, 201);
+    const itemId = created.body.item.id;
+
+    const first = await server.api(`/api/planning/items/${itemId}/start-run`, {
+      method: 'POST',
+      body: { actor: 'planner-alice' }
+    });
+    assert.strictEqual(first.status, 201);
+    const firstRunId = first.body.run.id;
+    assert.strictEqual(first.body.run.attempt, 1);
+    assert.strictEqual(first.body.run.parentRunId, null);
+
+    const claimed = await claimSpecificRun(firstRunId, 'planning-worker');
+    assert.strictEqual(claimed.status, 'running');
+    const blocked = await submitRunnerResult(firstRunId, {
+      outcome: 'blocked',
+      reason: 'contract_mismatch',
+      summary: 'The response fixture does not match the contract'
+    }, {
+      workerId: 'planning-worker',
+      attempt: 1
+    });
+    assert.strictEqual(blocked.applied, true);
+    assert.strictEqual(blocked.run.status, 'blocked');
+
+    const correctedInstructions = 'Update src/form.js to return contactPreference and update fixtures/api-responses.json to match the actual response.';
+    const patched = await server.api(`/api/planning/items/${itemId}`, {
+      method: 'PATCH',
+      body: { instructions: correctedInstructions }
+    });
+    assert.strictEqual(patched.status, 200);
+    assert.strictEqual(patched.body.item.instructions, correctedInstructions);
+
+    const retry = await server.api(`/api/planning/items/${itemId}/start-run`, {
+      method: 'POST',
+      body: { actor: 'planner-bob' }
+    });
+    assert.strictEqual(retry.status, 201, JSON.stringify(retry.body));
+    assert.strictEqual(retry.body.run.attempt, 2);
+    assert.strictEqual(retry.body.run.parentRunId, firstRunId);
+    assert.strictEqual(retry.body.run.status, 'queued');
+    assert.strictEqual(retry.body.run.taskContract.instructions, correctedInstructions);
+    assert.strictEqual(retry.body.item.currentRunId, retry.body.run.id);
+    assert.strictEqual(inMemoryDb.agent_runs.at(-1).parent_run_id, firstRunId);
+    assert.strictEqual(inMemoryDb.agent_runs.find(run => run.id === firstRunId).status, 'blocked');
   });
 
   await t.test('rejects start-run without criteria/fields and validates issue snapshot route shape', async () => {

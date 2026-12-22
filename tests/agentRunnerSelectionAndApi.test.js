@@ -15,6 +15,7 @@ import {
   launchRun,
   claimSpecificRun,
   applyWorkerProgress,
+  submitRunnerResult,
   recordCheckResult,
   recoverInterruptedRuns
 } from '../src/agent/runEngine.js';
@@ -298,7 +299,7 @@ test('AS-31, AS-32 and AS-08 runner configuration, launch resolution and scoped 
   await t.test('read APIs scope lookups to configured repositories and paginate ordered events', async () => {
     const runA = await launchRun({ task: makeTask(REPO_A, 'scoped-task') });
     const runB = await launchRun({ task: makeTask(REPO_B, 'other-repo-task') });
-    await claimSpecificRun(runA.id, 'worker-api');
+    const claimedA = await claimSpecificRun(runA.id, 'worker-api');
     for (let i = 1; i <= 4; i += 1) {
       await applyWorkerProgress(
         runA.id,
@@ -306,11 +307,42 @@ test('AS-31, AS-32 and AS-08 runner configuration, launch resolution and scoped 
         { workerId: 'worker-api', attempt: 1, dedupeKey: `api-progress-${i}` }
       );
     }
+    await submitRunnerResult(runA.id, {
+      outcome: 'completed',
+      summary: 'Scoped candidate ready',
+      resultRevision: BASE,
+      patchDigest: 'sha256:api-check-patch',
+      patchText: 'diff --git a/src/a.js b/src/a.js\n+export const a = 1;\n',
+      changedFiles: ['src/a.js']
+    }, { workerId: 'worker-api', attempt: 1 });
+    const now = new Date();
+    const verificationToken = 'api-verification-token';
+    const tokenUpdate = await updateRunConditional(runA.id, {
+      expectedStatus: RUN_STATES.VERIFYING,
+      expectedClaimedBy: claimedA.claimed_by,
+      expectedClaimToken: claimedA.claim_token,
+      requireNoVerificationClaim: true,
+      fields: {
+        verification_token: verificationToken,
+        heartbeat_at: now,
+        lease_expires_at: new Date(now.getTime() + 60000)
+      }
+    });
+    assert.strictEqual(tokenUpdate.affectedRows, 1);
     await recordCheckResult(runA.id, {
       checkKey: 'unit-tests',
       status: 'passed',
       exitCode: 0,
-      candidateRevision: BASE
+      candidateRevision: BASE,
+      candidatePatchDigest: 'sha256:api-check-patch'
+    }, {
+      verification: {
+        owner: claimedA.claimed_by,
+        verificationToken,
+        attempt: 1,
+        candidateRevision: BASE,
+        candidatePatchDigest: 'sha256:api-check-patch'
+      }
     });
 
     const listA = await api(`/api/runs?repositoryId=${encodeURIComponent(REPO_A)}`);

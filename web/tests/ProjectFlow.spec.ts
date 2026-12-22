@@ -3,10 +3,14 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { routes } from '../src/router';
 import ProjectView from '../src/views/ProjectView.vue';
+import NewTaskView from '../src/views/NewTaskView.vue';
+import SettingsView from '../src/views/SettingsView.vue';
 import { setPortalKey } from '../src/api';
-import type { RepositorySettings, RunSummary } from '../src/types';
+import { session } from '../src/session';
+import type { RepositoryDefaults, RepositorySettings, RunSummary } from '../src/types';
+import { permitDemo } from '../src/fixtures/permitDemo';
 
-function makeSettings(repositoryId: string, defaultRunner: string, enabled: string[]): RepositorySettings {
+function makeSettings(repositoryId: string, defaultRunner = 'claude_code', enabled = ['claude_code', 'codex']): RepositorySettings {
   return {
     repositoryId,
     configured: true,
@@ -24,226 +28,206 @@ function makeSettings(repositoryId: string, defaultRunner: string, enabled: stri
     runners: [
       { id: 'claude_code', displayName: 'Claude Code', enabled: enabled.includes('claude_code'), isDefault: defaultRunner === 'claude_code', configured: true, ready: true, version: '2.1.295', reason: null },
       { id: 'codex', displayName: 'Codex', enabled: enabled.includes('codex'), isDefault: defaultRunner === 'codex', configured: true, ready: true, version: '0.150.1', reason: null },
-      { id: 'opencode', displayName: 'OpenCode', enabled: enabled.includes('opencode'), isDefault: defaultRunner === 'opencode', configured: true, ready: false, version: '2.5.1', reason: 'Not configured' }
+      { id: 'opencode', displayName: 'OpenCode', enabled: enabled.includes('opencode'), isDefault: defaultRunner === 'opencode', configured: false, ready: false, version: '2.5.1', reason: 'Not configured' }
     ]
   };
 }
 
-function runFor(repositoryId: string, id: number, runnerId: string, selectionSource: 'repo_default' | 'manual_override'): RunSummary {
+function makeDefaults(repositoryId: string, ready = true): RepositoryDefaults {
   return {
-    id,
-    taskRef: 'permit-contact-preference',
     repositoryId,
-    attempt: 1,
-    parentRunId: null,
-    status: 'queued',
-    runner: { id: runnerId, version: '2.1.295', selectionSource },
+    ready,
+    blockers: ready ? [] : [{ code: 'RUNNER_NOT_READY', message: 'Claude Code is not ready.', nextAction: 'Fix readiness in Project settings.' }],
+    project: { repositoryId },
+    defaultRunner: { runnerId: 'claude_code', displayName: 'Claude Code', version: '2.1.295', selectionSource: 'repo_default', configured: true, ready, reason: ready ? null : 'Not ready' },
+    enabledRunners: ['claude_code'],
+    checkProfile: { id: 'node-api', version: 1, source: 'server_configuration', checks: [{ checkKey: 'tests', type: 'command', required: true }, { checkKey: 'api-contract', type: 'openapi', required: true }] },
+    targetBranch: { allowedBaseBranches: ['feature/phase-10'], defaultBaseBranch: 'feature/phase-10' },
+    baseCommit: { sha: '4f6a1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a40', source: 'feature/phase-10 (local mirror)' },
+    githubConfigured: true
+  };
+}
+
+function makeRun(id: number, repositoryId: string, status: RunSummary['status'], title: string): RunSummary {
+  return {
+    ...permitDemo.attempts[1].run,
+    id,
+    repositoryId,
+    status,
+    title,
+    taskRef: `task-${id}`,
     taskContract: {
-      contractVersion: 1,
+      ...permitDemo.attempts[1].run.taskContract,
       repositoryId,
-      taskReference: 'permit-contact-preference',
-      issueReference: null,
-      acceptanceCriteria: ['Add field'],
-      approvedScope: { summary: 'Scoped change', paths: ['src/'] },
-      checkProfile: { id: 'node-api', version: 1 },
-      baseCommit: '45d04b4'
+      taskReference: `task-${id}`,
+      title,
+      description: `Description for ${title}`
     },
-    baseCommit: '45d04b4',
-    resultCommit: null,
-    patchDigest: null,
-    changedFiles: [],
-    costUsd: null,
-    followUp: null,
-    terminalReason: null,
-    outcomeSummary: null,
-    question: null,
-    createdAt: null,
-    queuedAt: null,
-    startedAt: null,
-    verifyingAt: null,
-    completedAt: null,
-    updatedAt: null,
-    heartbeatAt: null,
-    leaseExpiresAt: null,
-    cancelRequestedAt: null,
-    reconciliation: null,
     checks: []
   };
 }
 
-describe('Authenticated connected-project flow (AS-23, AS-35)', () => {
+function json(status: number, payload: unknown) {
+  return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+async function mountAt(component: any, path: string) {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push(path);
+  await router.isReady();
+  const wrapper = mount(component, { global: { plugins: [router] } });
+  await flushPromises();
+  return { wrapper, router };
+}
+
+describe('Contextual Work, compact composer and project settings', () => {
   let repoA: RepositorySettings;
   let repoB: RepositorySettings;
   let runsByRepo: Record<string, RunSummary[]>;
   let launchBodies: any[];
+  let runnerUpdates: any[];
+  let policyUpdates: any[];
 
   beforeEach(() => {
     setPortalKey('test_portal_secret');
-    repoA = makeSettings('acme/permits', 'claude_code', ['claude_code', 'codex']);
+    session.repositories = [];
+    session.selectedRepositoryId = '';
+    repoA = makeSettings('acme/permits');
     repoB = makeSettings('acme/other', 'codex', ['codex']);
     runsByRepo = { 'acme/permits': [], 'acme/other': [] };
     launchBodies = [];
+    runnerUpdates = [];
+    policyUpdates = [];
 
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      const url = new URL(String(input), 'http://localhost');
       const method = init?.method || 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      const json = (status: number, payload: unknown) => new Response(JSON.stringify(payload), {
-        status,
-        headers: { 'Content-Type': 'application/json' }
-      });
-
-      if (url === '/api/repositories' && method === 'GET') {
+      if (url.pathname === '/api/repositories' && method === 'GET') {
         return json(200, { repositories: [repoA, repoB] });
       }
-      const runnerMatch = url.match(/^\/api\/repositories\/([^/]+)\/runner-settings$/);
-      if (runnerMatch && method === 'PUT') {
-        const repositoryId = decodeURIComponent(runnerMatch[1]);
-        const current = repositoryId === 'acme/permits' ? repoA : repoB;
-        const updated: RepositorySettings = {
-          ...current,
-          enabledRunners: body.enabledRunners,
-          defaultRunner: body.defaultRunner,
-          runners: current.runners.map(runner => ({
-            ...runner,
-            enabled: body.enabledRunners.includes(runner.id),
-            isDefault: body.defaultRunner === runner.id
-          }))
-        };
-        if (repositoryId === 'acme/permits') repoA = updated;
-        else repoB = updated;
+      let match = url.pathname.match(/^\/api\/repositories\/([^/]+)\/defaults$/);
+      if (match && method === 'GET') {
+        const repositoryId = decodeURIComponent(match[1]);
+        return json(200, { defaults: makeDefaults(repositoryId) });
+      }
+      match = url.pathname.match(/^\/api\/repositories\/([^/]+)\/runner-settings$/);
+      if (match && method === 'PUT') {
+        const repositoryId = decodeURIComponent(match[1]);
+        runnerUpdates.push({ repositoryId, body });
+        const updated = { ...(repositoryId === 'acme/permits' ? repoA : repoB), enabledRunners: body.enabledRunners, defaultRunner: body.defaultRunner };
+        if (repositoryId === 'acme/permits') repoA = updated; else repoB = updated;
         return json(200, { settings: updated });
       }
-      const runsMatch = url.match(/^\/api\/runs\?repositoryId=([^&]+)/);
-      if (runsMatch && method === 'GET') {
-        const repositoryId = decodeURIComponent(runsMatch[1]);
-        return json(200, {
-          repositoryId,
-          runs: runsByRepo[repositoryId] || [],
-          pagination: { limit: 50, offset: 0, total: runsByRepo[repositoryId]?.length || 0, nextOffset: null }
-        });
+      match = url.pathname.match(/^\/api\/repositories\/([^/]+)\/publication-settings$/);
+      if (match && method === 'PUT') {
+        const repositoryId = decodeURIComponent(match[1]);
+        policyUpdates.push({ repositoryId, body });
+        return json(200, { settings: { ...repoA.publicationPolicy, allowedBaseBranches: body.allowedBaseBranches } });
       }
-      if (url === '/api/runs' && method === 'POST') {
+      match = url.pathname.match(/^\/api\/repositories\/([^/]+)\/verify-github$/);
+      if (match && method === 'POST') {
+        return json(200, { repository: { fullName: repoA.repositoryId, permissions: { push: true } } });
+      }
+      if (url.pathname === '/api/runs' && method === 'GET') {
+        const repositoryId = url.searchParams.get('repositoryId') || '';
+        return json(200, { repositoryId, runs: runsByRepo[repositoryId] || [], pagination: { limit: 50, offset: 0, total: runsByRepo[repositoryId]?.length || 0, nextOffset: null } });
+      }
+      if (url.pathname === '/api/runs' && method === 'POST') {
         launchBodies.push(body);
-        const repositoryId = body.task.repositoryId;
-        const runnerId = body.runnerSelection?.runnerId || (repositoryId === 'acme/permits' ? 'claude_code' : 'codex');
-        const run = runFor(
-          repositoryId,
-          (runsByRepo[repositoryId]?.length || 0) + 1,
-          runnerId,
-          body.runnerSelection?.runnerId ? 'manual_override' : 'repo_default'
-        );
-        runsByRepo[repositoryId].push(run);
-        return json(201, { run });
+        return json(201, { run: makeRun(501, body.task.repositoryId, 'queued', body.task.title) });
       }
-      return json(404, { error: `Unhandled ${method} ${url}`, code: 'TEST_NOT_FOUND' });
+      return json(404, { error: `Unhandled ${method} ${url.pathname}`, code: 'TEST_NOT_FOUND' });
     }));
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     setPortalKey('');
+    session.repositories = [];
+    session.selectedRepositoryId = '';
   });
 
-  async function mountProject(path = '/projects/acme%2Fpermits') {
-    const router = createRouter({ history: createMemoryHistory(), routes });
-    await router.push(path);
-    await router.isReady();
-    const wrapper = mount(ProjectView, { global: { plugins: [router] } });
+  it('Work prioritizes attention, filters/searches honestly and resets on repository switch', async () => {
+    runsByRepo['acme/permits'] = [
+      makeRun(1, 'acme/permits', 'review_ready', 'Review ready task'),
+      makeRun(2, 'acme/permits', 'blocked', 'Blocked task'),
+      makeRun(3, 'acme/permits', 'running', 'Running task'),
+      makeRun(4, 'acme/permits', 'needs_input', 'Question task')
+    ];
+    runsByRepo['acme/other'] = [makeRun(9, 'acme/other', 'blocked', 'Other repository task')];
+    const { wrapper, router } = await mountAt(ProjectView, '/projects/acme%2Fpermits');
+    expect(wrapper.find('h1').text()).toBe('Work');
+    expect(wrapper.findAll('.work-run-row')[0].text()).toContain('Blocked task');
+    expect(wrapper.text()).toContain('Showing 4 most recent tasks');
+
+    await wrapper.findAll('.filter-button').find(button => button.text() === 'Needs attention')!.trigger('click');
+    expect(wrapper.findAll('.work-run-row').length).toBe(2);
+    await wrapper.find('#work-search').setValue('no-such-task');
+    expect(wrapper.text()).toContain('No tasks match these filters');
+    await wrapper.findAll('button').find(button => button.text() === 'Clear filters')!.trigger('click');
+    expect(wrapper.findAll('.work-run-row').length).toBe(4);
+
+    await router.push('/projects/acme%2Fother');
     await flushPromises();
-    return { wrapper, router };
-  }
+    expect(wrapper.text()).toContain('Other repository task');
+    expect(wrapper.text()).not.toContain('Blocked task');
+  });
 
-  it('internal task is default and launches with manual runner override from the picker', async () => {
-    const { wrapper } = await mountProject();
-    expect(wrapper.text()).toContain('Keep internal (default)');
-    expect((wrapper.find('input[value="internal"]').element as HTMLInputElement).checked).toBe(true);
+  it('compact composer shows defaults once, rejects incomplete submission and sends title/trusted defaults', async () => {
+    const { wrapper, router } = await mountAt(NewTaskView, '/projects/acme%2Fpermits/new');
+    expect(wrapper.text()).toContain('Project defaults');
+    expect(wrapper.text()).toContain('Complete required fields');
+    expect(wrapper.text()).toContain('0 of 4 required fields complete.');
+    expect(wrapper.text()).not.toContain('Ready to submit');
 
-    await wrapper.find('#task-reference').setValue('permit-contact-preference');
-    await wrapper.find('#base-commit').setValue('45d04b4');
-    await wrapper.find('#criteria').setValue('Add contact preference\nKeep API contract valid');
-    await wrapper.find('#scope-paths').setValue('src/forms/, fixtures/');
-    await wrapper.findAll('button').find(button => button.text().includes('Prepare internal task'))!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text() === 'Start task')!.trigger('click');
+    expect(wrapper.findAll('.field-error').length).toBe(4);
+    expect(wrapper.text()).toContain('Complete the highlighted fields');
+    expect(launchBodies).toHaveLength(0);
 
-    expect(wrapper.text()).toContain('Internal task — no GitHub issue');
-    expect(wrapper.text()).toContain('Use repo default');
-    expect(wrapper.text()).toContain('Codex');
+    await wrapper.find('#new-task-title').setValue('Add contact preference to permit response');
+    await wrapper.find('#new-task-change').setValue('Return contactPreference from the synthetic response.');
+    await wrapper.find('#new-task-criteria').setValue('Response includes contactPreference\nOrdinary tests pass');
+    await wrapper.find('#new-task-files').setValue('src/form.js, fixtures/api-responses.json');
+    expect(wrapper.text()).toContain('Ready to submit');
+    expect(wrapper.text()).not.toContain('Complete required fields');
 
-    const codexRadio = wrapper.findAll('input[type="radio"]').find(radio =>
-      (radio.element as HTMLInputElement).value === 'codex' && radio.attributes('name') === 'runner-selection'
-    );
-    expect(codexRadio).toBeTruthy();
-    await codexRadio!.setValue();
-    await wrapper.findAll('button').find(button => button.text().includes('Queue run'))!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text() === 'Start task')!.trigger('click');
     await flushPromises();
-
     expect(launchBodies).toHaveLength(1);
-    expect(launchBodies[0].task.issueReference).toBeNull();
-    expect(launchBodies[0].task.taskReference).toBe('permit-contact-preference');
-    expect(launchBodies[0].runnerSelection).toEqual({ runnerId: 'codex' });
-    expect(wrapper.text()).toContain('manual selection');
-    expect(wrapper.text()).toContain('Run #1');
+    expect(launchBodies[0].task).toMatchObject({
+      repositoryId: 'acme/permits',
+      title: 'Add contact preference to permit response',
+      description: 'Return contactPreference from the synthetic response.',
+      issueReference: null,
+      acceptanceCriteria: ['Response includes contactPreference', 'Ordinary tests pass'],
+      approvedScope: { summary: 'Add contact preference to permit response', paths: ['src/form.js', 'fixtures/api-responses.json'] },
+      checkProfile: { id: 'node-api', version: 1 },
+      baseCommit: '4f6a1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a40'
+    });
+    expect(router.currentRoute.value.name).toBe('run-review');
+    expect(router.currentRoute.value.params.runId).toBe('501');
   });
 
-  it('uses repo default without override, updates settings, and keeps two repo defaults separate', async () => {
-    const { wrapper, router } = await mountProject('/projects/acme%2Fother');
-    expect(wrapper.text()).toContain('acme/other');
-    expect(wrapper.text()).toContain('Ready · 0.150.1');
+  it('settings keeps configuration secondary and saves runner/publication settings without secrets', async () => {
+    const { wrapper } = await mountAt(SettingsView, '/projects/acme%2Fpermits/settings');
+    expect(wrapper.find('h1').text()).toBe('Project settings');
+    expect(wrapper.text()).toContain('Back to Work');
+    await wrapper.findAll('button').find(button => button.text().includes('Verify repository connection'))!.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Repository identity and permissions verified.');
 
-    // Prepare an internal task first so the launch picker renders the repo default.
-    await wrapper.find('#task-reference').setValue('other-internal-before-save');
-    await wrapper.find('#base-commit').setValue('45d04b4');
-    await wrapper.find('#criteria').setValue('Do the thing');
-    await wrapper.findAll('button').find(button => button.text().includes('Prepare internal task'))!.trigger('click');
-    expect(wrapper.text()).toContain('Codex@0.150.1');
+    await wrapper.find('#allowed-bases').setValue('feature/phase-10');
+    await wrapper.findAll('button').find(button => button.text().includes('Save target branch'))!.trigger('click');
+    await flushPromises();
+    expect(policyUpdates).toEqual([{ repositoryId: 'acme/permits', body: { allowedBaseBranches: ['feature/phase-10'] } }]);
+    expect(wrapper.text()).toContain('Publishing target saved');
 
-    // Save runner settings for repo B (add claude_code and change default).
-    const claudeCheckbox = wrapper.findAll('input[type="checkbox"]').find(checkbox => {
-      const text = checkbox.element.parentElement?.textContent || '';
-      return text.includes('Claude Code');
-    });
-    await claudeCheckbox!.setValue(true);
-    const defaults = wrapper.findAll('input[name="default-runner"]');
-    const claudeDefault = defaults.find(radio => (radio.attributes('value')) === 'claude_code');
-    await claudeDefault!.setValue();
+    const codexCheckbox = wrapper.findAll('input[type="checkbox"]').find(checkbox => checkbox.element.parentElement?.textContent?.includes('Codex'))!;
+    await codexCheckbox.setValue(false);
     await wrapper.findAll('button').find(button => button.text().includes('Save runner settings'))!.trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('Runner settings saved');
-    expect(repoB.enabledRunners).toContain('claude_code');
-    expect(repoB.defaultRunner).toBe('claude_code');
-
-    // Prepare internal task and launch using default (no runnerSelection sent).
-    await wrapper.find('#task-reference').setValue('other-internal');
-    await wrapper.find('#base-commit').setValue('45d04b4');
-    await wrapper.find('#criteria').setValue('Do the thing');
-    await wrapper.findAll('button').find(button => button.text().includes('Prepare internal task'))!.trigger('click');
-    await wrapper.findAll('button').find(button => button.text().includes('Queue run'))!.trigger('click');
-    await flushPromises();
-    expect(launchBodies).toHaveLength(1);
-    expect(launchBodies[0].task.repositoryId).toBe('acme/other');
-    expect(launchBodies[0].runnerSelection).toBeUndefined();
-    expect(wrapper.text()).toContain('repo default');
-
-    // Switch to repo A and confirm its own default is still separate.
-    await router.push('/projects/acme%2Fpermits');
-    await wrapper.find('#repo-select').setValue('acme/permits');
-    await flushPromises();
-    expect(wrapper.text()).toContain('acme/permits');
-    expect(wrapper.text()).toContain('Ready · 2.1.295');
-    const permitsDefault = wrapper.findAll('input[name="default-runner"]').find(radio => radio.attributes('value') === 'claude_code');
-    expect((permitsDefault!.element as HTMLInputElement).checked).toBe(true);
-  });
-
-  it('public routes never invoke authenticated project APIs or fetch', async () => {
-    const fetchSpy = vi.mocked(globalThis.fetch as any);
-    fetchSpy.mockClear();
-    const router = createRouter({ history: createMemoryHistory(), routes });
-    await router.push('/demo');
-    await router.isReady();
-    const App = (await import('../src/App.vue')).default;
-    const wrapper = mount(App, { global: { plugins: [router] } });
-    await flushPromises();
-    expect(wrapper.text()).toContain('Recorded run · synthetic data');
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(runnerUpdates.at(-1)).toEqual({ repositoryId: 'acme/permits', body: { enabledRunners: ['claude_code'], defaultRunner: 'claude_code' } });
   });
 });

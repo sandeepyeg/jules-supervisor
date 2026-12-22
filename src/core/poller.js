@@ -1,5 +1,6 @@
 import * as queries from '../db/queries.js';
 import * as sessionHandler from './sessionHandler.js';
+import { isValidNonProtectedTarget } from './branchPolicy.js';
 import * as taskManager from './taskManager.js';
 import * as telegram from '../services/telegram.js';
 import * as github from '../services/github.js';
@@ -174,15 +175,15 @@ export async function runPollCycle(phaseId) {
     const tasks = await queries.getTasksForPhase(phaseId);
     const hasUnfinishedTasks = tasks.some(t => t.status === 'queued' || t.status === 'running' || t.status === 'waiting_answer' || t.status === 'pr_open');
 
-    // 5. Check for phase completion (all tasks finished processing)
-    const isComplete = tasks.length > 0 && tasks.every(t => t.status === 'merged' || t.status === 'skipped' || t.status === 'unreviewed' || t.status === 'failed');
+    // 5. Check for phase completion (all tasks merged/skipped, or failed for a failed phase)
+    const isComplete = tasks.length > 0 && tasks.every(t => t.status === 'merged' || t.status === 'skipped' || t.status === 'failed');
     if (isComplete) {
       const hasFailures = tasks.some(t => t.status === 'failed');
       const finalStatus = hasFailures ? 'failed' : 'complete';
 
       console.log(`All tasks in phase ${phaseId} completed processing (Status: ${finalStatus}).`);
       await queries.updatePhaseStatus(phaseId, finalStatus, { completed_at: new Date() });
-      
+
       try {
         if (finalStatus === 'complete') {
           await telegram.sendPhaseCompleteNotification(phase.phase_branch, phase.title);
@@ -193,30 +194,27 @@ export async function runPollCycle(phaseId) {
         console.warn('Failed to send Telegram phase completion notification:', tgErr.message);
       }
 
-      if (config.CREATE_FINAL_DRAFT_PR) {
-        try {
-          // If this phase was branched off a parent feature/epic branch, merge it into its parent branch
-          if (phase.phase_branch && phase.main_branch && phase.phase_branch !== phase.main_branch) {
-            console.log(`Auto-merging completed phase branch ${phase.phase_branch} into parent base branch ${phase.main_branch}...`);
-            await github.mergeBranch(
-              phase.phase_branch,
-              phase.main_branch,
-              `Supervisor: Auto-merge completed phase "${phase.title}" into ${phase.main_branch}`
-            );
-          }
-        } catch (prErr) {
-          console.error(`Auto-merge for phase branch ${phase.phase_branch} into ${phase.main_branch} encountered notice/error:`, prErr.message);
-        }
-      }
+      // Final PR creation and merges into base/main branches are always manual
+      // human actions. Phase completion never auto-merges or opens a final PR.
 
-      // Check for queued dependent phases ready to start
+      // Check for queued dependent phases ready to start. A child only starts
+      // when its parent phase completed and has a valid non-protected phase
+      // branch; the child branch is based on that parent phase branch so it
+      // actually contains the parent's merged work.
       try {
-        const readyPhases = await queries.getQueuedPhasesReadyToStart();
-        for (const readyPhase of readyPhases) {
+        const allReadyPhases = await queries.getQueuedPhasesReadyToStart();
+        // Only phases that depend on the phase that just completed may unlock
+        // here, and only from this phase's own validated branch.
+        const readyPhases = allReadyPhases.filter(p => Number(p.depends_on_phase_id) === Number(phaseId));
+        const parentBaseBranch = finalStatus === 'complete' ? phase.phase_branch : null;
+        const canUnlockDependents = isValidNonProtectedTarget(parentBaseBranch);
+        if (readyPhases.length > 0 && !canUnlockDependents) {
+          console.warn(`[PhaseChaining] Not unlocking dependent phase(s) for completed phase #${phaseId}: parent phase branch "${phase.phase_branch || ''}" is missing or protected. Manual review required.`);
+        }
+        for (const readyPhase of (canUnlockDependents ? readyPhases : [])) {
           console.log(`Unlocking ready dependent phase #${readyPhase.id} ("${readyPhase.title}")...`);
           
           let childBranch = readyPhase.phase_branch;
-          const parentBaseBranch = phase.main_branch || 'develop';
           if (!childBranch) {
             childBranch = `feature/phase-${readyPhase.id}-${Date.now()}`;
           }
@@ -225,6 +223,7 @@ export async function runPollCycle(phaseId) {
             await github.createBranch(childBranch, parentBaseBranch);
           } catch (bErr) {
             console.warn(`Branch creation for phase #${readyPhase.id} notice:`, bErr.message);
+            continue;
           }
 
           await queries.updatePhaseStatus(readyPhase.id, 'active', {

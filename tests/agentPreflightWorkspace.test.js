@@ -111,7 +111,11 @@ test('AS-09 worker env, isolated disposable checkout and independent verificatio
     assert.strictEqual(ws.baseCommit, baseSha);
     assert.ok(fs.existsSync(path.join(ws.path, 'src/form.js')));
     const stat = fs.statSync(ws.root);
-    assert.strictEqual(stat.mode & 0o777, 0o700);
+    if (process.platform === 'win32') {
+      assert.ok(stat.isDirectory());
+    } else {
+      assert.strictEqual(stat.mode & 0o777, 0o700);
+    }
     const remotes = repo.run(['-C', ws.path, 'remote']);
     assert.strictEqual(remotes, '');
     assert.strictEqual(repo.run(['-C', ws.path, 'rev-parse', 'HEAD']), baseSha);
@@ -357,7 +361,9 @@ test('AS-09 shared operator preflight verifies pinned CLIs, provider config and 
           opencode: 'opencode v2.5.1'
         })
       });
-      assert.ok(report.runners.claude_code.issues.some(issue => issue.includes('accessible by group/other')));
+      if (process.platform !== 'win32') {
+        assert.ok(report.runners.claude_code.issues.some(issue => issue.includes('accessible by group/other')));
+      }
       assert.ok(report.runners.claude_code.issues.some(issue => issue.includes('must pin a tested CLI version')));
       assert.strictEqual(extractVersion('opencode v2.5.1'), '2.5.1');
       assert.strictEqual(extractVersion('no version'), null);

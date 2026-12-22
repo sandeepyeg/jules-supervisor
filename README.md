@@ -4,17 +4,54 @@ Agent Supervisor is a developer tool for coordinating coding-agent tasks and rev
 
 ## Getting started
 
-The Vue dashboard includes a synthetic demo and a private operator workspace. Use the [runner setup](./docs/agent-supervisor/runner-setup.md) and [GitHub setup](./docs/agent-supervisor/github-setup.md) guides to configure a self-hosted instance. Existing operators can follow the [cutover and rollback guide](./docs/agent-supervisor/cutover.md).
+The repository builds two separate Vue artifacts:
+
+- **Private operator app:** `npm run web:build` writes `web/dist`, served by Express at `/app/`. It requires a configured MySQL instance and `PORTAL_SECRET` and shows operator sign-in when unauthenticated.
+- **Standalone public site/demo:** `npm run web:public:build` writes `web/dist-public`, a static artifact with public home, browser-only fictional demo and docs index. It requires no backend or credentials and must never be published together with `.env`, `server.js`, worker artifacts or the private build.
+
+Use the [runner setup](./docs/agent-supervisor/runner-setup.md) and [GitHub setup](./docs/agent-supervisor/github-setup.md) guides (or the [self-hosting index](./docs/self-hosting/README.md)) to configure a self-hosted instance. Existing operators can follow the [cutover and rollback guide](./docs/agent-supervisor/cutover.md).
 
 ```bash
 npm ci
 npm ci --prefix web
 npm run web:build
+npm run web:public:build
 ```
 
-After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for the Vue homepage, `/app/demo` for the synthetic replay, or `/app/projects` for the operator workspace. The original dashboard remains at `/`.
+After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for the private operator workspace (the legacy public homepage/demo routes there redirect to Work/sign-in); the original legacy dashboard remains at `/`. Preview the separate static public build with `npm run web:public:preview` (see [`docs/public-site-deployment.md`](./docs/public-site-deployment.md)).
 
 > **Google Jules wind-down:** Google made Jules read-only after November 11, 2026 and listed December 31, 2026 as the service wind-down date. The original supervisor requires Jules to launch coding sessions, so its legacy release cannot launch new agent work after that cutoff. Existing code, branches, and pull requests remain in GitHub. Google provides an export for Jules session history and settings. [Google Jules wind-down and export instructions](https://jules.google/docs/changelog#jules-turndown)
+
+## Self-hosting
+
+Agent Supervisor runs on your own infrastructure. There is no hosted account or visitor repository connection. Start with the [self-hosting index](./docs/self-hosting/README.md), then verify the three separate checkpoints:
+
+1. **Web/API available:** Node.js 24, MySQL 8, locked installs or tested image, persistent `PORTAL_SECRET`, `/health` reports the expected database mode, and the private workspace is available at `/app/`.
+2. **Worker ready:** supported host/boundary, pinned runner CLI/version, provider configuration, mirror and isolation checks. A healthy app container does not prove worker readiness.
+3. **Synthetic task completed:** explicitly authorized synthetic repository/provider/server run following the [synthetic trial runbook](./docs/agent-supervisor/synthetic-trial.md); failed-check correction, human approval and draft-PR publication remain human-gated.
+
+Detailed guides: [Deployment](./docs/agent-supervisor/deployment.md) · [Runner setup and operations](./docs/agent-supervisor/runner-setup.md) · [GitHub setup](./docs/agent-supervisor/github-setup.md) · [Trust boundary](./docs/agent-supervisor/trust-boundary.md) · [Public site deployment](./docs/public-site-deployment.md).
+
+Supported adapters are Claude Code, Codex and OpenCode with pinned versions and readiness checks, not arbitrary plug-and-play agents. Self-hosting does not mean offline: configured providers and GitHub may receive task/code data according to their configuration and terms. The public demo is fictional and browser-only; it is not live execution evidence. No public licence has been selected yet.
+
+## New workflow entry point
+
+- **Private operator Vue app:** `/app/` redirects to `/app/projects`; unauthenticated deep links show sign-in with destination preservation. Authenticated routes include `/app/projects`, `/app/projects/:repositoryId/new`, `/app/projects/:repositoryId/runs/:runId`, `/app/projects/:repositoryId/settings`, and `/app/planning/:repositoryId?`.
+- **Standalone public site/demo:** `web/dist-public` (local hash routes `/#/`, `/#/demo/`, `/#/docs/`), served separately from the operator instance.
+- **Flow:** versioned task contract -> durable queued run -> self-hosted runner CLI in a disposable checkout -> independent check evidence bound to the candidate patch digest -> review gate -> explicit human approval -> explicit single draft-PR publication. Publication never merges; final merges are human actions.
+- **Setup and deployment:** [`deployment.md`](./docs/agent-supervisor/deployment.md), [`runner-setup.md`](./docs/agent-supervisor/runner-setup.md), [`github-setup.md`](./docs/agent-supervisor/github-setup.md), [`cutover.md`](./docs/agent-supervisor/cutover.md), [`public-site-deployment.md`](./docs/public-site-deployment.md).
+
+## Legacy Jules vs new Agent Supervisor behaviour
+
+| Area | Legacy Jules workflow | New Agent Supervisor workflow |
+| --- | --- | --- |
+| Task source | Phases/tasks launched as Jules sessions | Versioned task contract with internal task default or imported/created GitHub issue |
+| Runner | Google Jules cloud session | Self-hosted Claude Code, Codex, or OpenCode CLI selected per repo/run |
+| Verification | AI diff review plus check status; legacy low-risk phase auto-merge is opt-in only | Fresh disposable checkout checks (`tests` + OpenAPI contract) bound to candidate patch digest; fails closed on missing/unknown/stale evidence |
+| Approval | Legacy review/escalation; high-risk always human-blocked | Explicit human approval bound to exact candidate revision/patch digest; candidate change invalidates approval |
+| Merge | Final merge into main/base is human; legacy low-risk task-to-phase merge is opt-in with passing CI and reviewed SHA | Only explicit draft-PR publication; no merge endpoint; merges remain manual human actions |
+| Phase completion | Records completion and notifies manual final PR/merge; does not auto-merge | Same manual final PR/merge; dependent phase starts only from validated parent phase branch |
+| Persistence | Legacy `epics`/`phases`/`tasks`/`qa_log`/`telegram_pending` preserved | Additive `agent_*`, planning, repository policy/config tables |
 
 ## What it does
 
@@ -43,7 +80,7 @@ Jules Supervisor is built around those constraints.
 
 | Layer | Technology |
 | --- | --- |
-| Runtime | Node.js 20+, ES modules |
+| Runtime | Node.js 24 (tested on 24.18.0; frontend tooling requires Node ^22.12 or ^24) |
 | API | Express 4 |
 | Database | MySQL 8, `mysql2` |
 | Dashboard | Vue 3, TypeScript, and Vite, served by Express |
@@ -194,30 +231,54 @@ graph TD
 
 ## Safety Model
 
-Jules Supervisor is designed around conservative automation.
+Jules Supervisor / Agent Supervisor is designed around conservative automation.
 
-- **Phase branch isolation:** Work is routed into a phase branch instead of directly into `main`.
-- **No automatic main merges:** Final merges into `main` are left to a human developer.
-- **Wrong-target blocking:** Pull requests targeting protected branches are blocked and corrected.
-- **Risk classification:** Auth, security, schema, migration, environment, secret, and automation-sensitive changes are treated as high risk.
-- **Human escalation:** Low-confidence answers and blocked PRs are routed to Telegram.
+- **Phase branch isolation:** Legacy work is routed into a phase branch instead of directly into `main`/`master`/`develop`.
+- **Protected targets cannot be disabled:** Automated merges into `main`, `master`, or `develop` are always blocked, even if old environment flags such as `NEVER_MERGE_TO_MAIN=false` are present.
+- **No automatic final merges:** Completing a phase never merges it into a base/main branch and never opens a final PR automatically. A human creates the final PR and performs the final merge.
+- **High-risk review is mandatory:** Auth, security, schema, migration, environment, secret, and automation-sensitive changes always require human review. The deprecated `BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH` flag cannot disable this.
+- **Affirmative CI evidence required:** Legacy low-risk phase auto-merge is opt-in (`TASK_AUTO_MERGE_TO_PHASE_BRANCH=true`), off by default, and requires affirmatively passing checks for the exact reviewed head SHA and exact phase branch target. Missing/unknown/pending/cancelled/failed/incomplete checks never auto-merge; a 2xx merge response without GitHub-confirmed `merged: true` does not mark a task merged.
+- **Revision exhaustion escalates:** Rejected work that exhausts auto-revision rounds is never merged, even if the deprecated `AUTO_MERGE_WITH_NOTES=true` is set. It stays open and escalates to a human.
+- **New workflow gates fail closed:** Draft-PR publication requires current trusted profile checks bound to the candidate patch digest, explicit human approval for that exact candidate, an allowed non-protected base branch, and confirmed publication. Duplicate publication is rejected and ambiguous responses are reconciled. The publication path has no merge endpoint.
+- **Wrong-target blocking:** Pull requests targeting protected or mismatched branches are blocked and corrected.
+- **Human escalation:** Low-confidence answers, high-risk blocks, and blocked PRs are routed to Telegram with bounded deduplication.
 - **Sensitive path blocking:** The Express middleware blocks direct requests for dotfiles, configuration files, package metadata, and source paths.
 - **Secret hygiene:** Real secrets live in `.env`, which is ignored by Git.
 
 ## Testing
 
-Run the test suite:
+Run the backend test suite (uses fake runner CLIs, intercepted HTTP, and the in-memory database; no provider keys or live network calls are needed):
 
 ```bash
 npm test
 ```
 
-The tests cover:
+Install the Playwright-managed Chromium browser once, then run the full check (backend tests, frontend type-check, component tests, production build, and browser E2E):
 
+```bash
+npx --prefix web playwright install chromium
+npm run test:all
+```
+
+Run the real MySQL 8 persistence suite in a disposable Docker container (or pass `-- --external` with a disposable `jules_supervisor_it_*` database):
+
+```bash
+npm run test:mysql
+```
+
+CI workflow: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs backend/frontend/browser checks, MySQL 8 integration, and a container packaging smoke test. Packaging and Compose port/health details are in [`deployment.md`](./docs/agent-supervisor/deployment.md).
+
+The tests cover:
 - Task dependency behavior
-- Safety and branch isolation rules
+- Safety, protected-branch, high-risk, CI-evidence, and revision-exhaustion rules
 - Webhook and portal security behavior
+- New verification/approval/publication gate integrity, overlap, and duplicate-publication behavior
 - System-level supervisor flows
+
+Test boundaries and limitations:
+- Automated tests do not execute real agent CLIs or call real GitHub/AI/Jules/Telegram services.
+- The browser tests use intercepted API responses and the public synthetic replay; they are not live end-to-end proof.
+- On Windows, backend test files run serially to avoid a Node 24 libuv teardown assertion; the macOS `sandbox-exec` boundary test is skipped because that OS sandbox is unavailable. Linux worker verification uses the built-in Docker `linux-container` boundary (`npm run test:linux-sandbox` on Linux+Docker with a local Node/npm image); Windows is not a supported live worker boundary.
 
 ## Public Release Notes
 
@@ -227,8 +288,8 @@ Before making a fork or deployment public:
 - Rotate any previously shared `PORTAL_SECRET`.
 - Use a GitHub token with the smallest permissions needed.
 - Use a dedicated Telegram bot and chat for escalation.
+- Keep `NEVER_MERGE_TO_MAIN=true`: protected-branch and high-risk blocks are mandatory and old `false` values are ignored.
 - Review model-provider privacy terms before sending sensitive project context.
-- Keep `NEVER_MERGE_TO_MAIN=true` unless you are intentionally changing the safety policy.
 
 ## License
 

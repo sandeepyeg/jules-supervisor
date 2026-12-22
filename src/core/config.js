@@ -10,11 +10,20 @@ export let GOOGLE_FALLBACK_MODELS = process.env.GOOGLE_FALLBACK_MODELS || 'gemin
 
 export let AI_CONFIDENCE_THRESHOLD = parseFloat(process.env.AI_CONFIDENCE_THRESHOLD || '8');
 export let TASK_AUTO_MERGE_TO_PHASE_BRANCH = process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH === 'true'; // default false
-export let NEVER_MERGE_TO_MAIN = process.env.NEVER_MERGE_TO_MAIN !== 'false'; // default true
-export let HUMAN_APPROVAL_REQUIRED_FOR_MAIN = process.env.HUMAN_APPROVAL_REQUIRED_FOR_MAIN !== 'false'; // default true
-export let BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH === 'true'; // default false
-export let AUTO_MERGE_WITH_NOTES = process.env.AUTO_MERGE_WITH_NOTES !== 'false'; // default true: merge PRs into phase branch with notes rather than holding dependent tasks
-export let CREATE_FINAL_DRAFT_PR = process.env.CREATE_FINAL_DRAFT_PR !== 'false'; // default true
+
+// Protected-branch and high-risk guards are mandatory. These names are kept
+// for compatibility only; environment flags cannot disable them.
+export let NEVER_MERGE_TO_MAIN = true;
+export let HUMAN_APPROVAL_REQUIRED_FOR_MAIN = true;
+export let BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = true;
+
+// Deprecated legacy switches. They are ignored and retained only so old
+// deployments and code paths see a truthful, always-safe value.
+// AUTO_MERGE_WITH_NOTES=true previously merged rejected work; rejected work now
+// always escalates to a human. CREATE_FINAL_DRAFT_PR is ignored; final PR
+// creation and merges are always manual human actions.
+export let AUTO_MERGE_WITH_NOTES = false;
+export let CREATE_FINAL_DRAFT_PR = false;
 
 export let MAX_PR_DIFF_CHARS = parseInt(process.env.MAX_PR_DIFF_CHARS || '120000', 10);
 export let PR_REVIEW_CHUNK_CHARS = parseInt(process.env.PR_REVIEW_CHUNK_CHARS || '20000', 10);
@@ -58,11 +67,13 @@ export function reloadConfig() {
 
   AI_CONFIDENCE_THRESHOLD = parseFloat(process.env.AI_CONFIDENCE_THRESHOLD || '8');
   TASK_AUTO_MERGE_TO_PHASE_BRANCH = process.env.TASK_AUTO_MERGE_TO_PHASE_BRANCH === 'true';
-  NEVER_MERGE_TO_MAIN = process.env.NEVER_MERGE_TO_MAIN !== 'false';
-  HUMAN_APPROVAL_REQUIRED_FOR_MAIN = process.env.HUMAN_APPROVAL_REQUIRED_FOR_MAIN !== 'false';
-  BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = process.env.BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH === 'true';
-  AUTO_MERGE_WITH_NOTES = process.env.AUTO_MERGE_WITH_NOTES !== 'false';
-  CREATE_FINAL_DRAFT_PR = process.env.CREATE_FINAL_DRAFT_PR !== 'false';
+
+  NEVER_MERGE_TO_MAIN = true;
+  HUMAN_APPROVAL_REQUIRED_FOR_MAIN = true;
+  BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH = true;
+
+  AUTO_MERGE_WITH_NOTES = false;
+  CREATE_FINAL_DRAFT_PR = false;
 
   MAX_PR_DIFF_CHARS = parseInt(process.env.MAX_PR_DIFF_CHARS || '120000', 10);
   PR_REVIEW_CHUNK_CHARS = parseInt(process.env.PR_REVIEW_CHUNK_CHARS || '20000', 10);

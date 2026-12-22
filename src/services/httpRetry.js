@@ -1,7 +1,7 @@
-import nodeFetch from 'node-fetch';
+import { safeFetch } from './safeFetch.js';
 import { recordRetry } from '../core/metrics.js';
 
-const baseFetch = (...args) => (globalThis.__mockFetch || nodeFetch)(...args);
+const baseFetch = (...args) => safeFetch(...args);
 
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 const DEFAULT_MAX_RETRIES = 2;

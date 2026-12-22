@@ -9,6 +9,7 @@
     "test:mysql": "node scripts/run-mysql-integration.js",
     "agent:preflight": "node scripts/agent-preflight.js",
     "agent:isolation-check": "node scripts/agent-isolation-check.js",
+    "m5:create-synthetic-repo": "node scripts/create-synthetic-permit-repo.js",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
     "web:type-check": "npm --prefix web run type-check",

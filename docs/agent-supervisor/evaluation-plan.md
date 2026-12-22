@@ -34,6 +34,8 @@ The API contract check validates supplied response fixture samples against an Op
 
 ## Authorized live-trial protocol (when M5 is unblocked)
 
+Setup runbook and fixture generator: [`m5-live-runbook.md`](./m5-live-runbook.md) (`npm run m5:create-synthetic-repo -- <target>`).
+
 1. Choose a small synthetic permit-style application repository with no real client data, allowed phase branch, repository policy, check profile, runner settings, and pinned runner CLI.
 2. Run `npm run agent:preflight` and `npm run agent:isolation-check` in the actual worker environment; a failure stops live/private execution.
 3. Demonstrate one task through authenticated UI/API launch, real CLI output, independent checks, human review, and explicit draft publication (never merge). Demonstrate a first attempt blocked by a real API-contract mismatch despite passing ordinary tests, followed by a human-triggered corrected attempt.

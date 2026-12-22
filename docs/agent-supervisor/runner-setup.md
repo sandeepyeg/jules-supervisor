@@ -122,6 +122,8 @@ Or configure profiles through `AGENT_CHECK_PROFILES_JSON` / registered definitio
 
 ## Automated validation
 
+For an authorized live M5 synthetic workflow, use the setup checklist in [`m5-live-runbook.md`](./m5-live-runbook.md). Live execution is gated on an explicitly authorized synthetic repository, pinned runner/provider configuration, and a supported isolation environment; Windows is not a supported live worker boundary.
+
 Run backend tests with fake CLIs, intercepted HTTP, and the in-memory database:
 
 ```bash

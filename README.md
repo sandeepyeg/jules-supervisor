@@ -21,7 +21,7 @@ After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for t
 - **Vue app:** `/app/` (homepage), `/app/demo` (synthetic recorded replay), `/app/projects` (operator workspace), `/app/projects/:repositoryId/runs/:runId` (run review).
 - **Flow:** versioned task contract -> durable queued run -> self-hosted runner CLI in a disposable checkout -> independent check evidence bound to the candidate patch digest -> review gate -> explicit human approval -> explicit single draft-PR publication. Publication never merges; final merges are human actions.
 - **Setup and deployment:** [`deployment.md`](./docs/agent-supervisor/deployment.md), [`runner-setup.md`](./docs/agent-supervisor/runner-setup.md), [`github-setup.md`](./docs/agent-supervisor/github-setup.md), [`cutover.md`](./docs/agent-supervisor/cutover.md).
-- **Evidence and limits:** [`stabilization-results.md`](./docs/agent-supervisor/stabilization-results.md), [`trust-boundary.md`](./docs/agent-supervisor/trust-boundary.md), [`evaluation-plan.md`](./docs/agent-supervisor/evaluation-plan.md), [`demo-walkthrough.md`](./docs/agent-supervisor/demo-walkthrough.md), [`case-study.md`](./docs/agent-supervisor/case-study.md).
+- **Evidence and limits:** [`stabilization-results.md`](./docs/agent-supervisor/stabilization-results.md), [`trust-boundary.md`](./docs/agent-supervisor/trust-boundary.md), [`evaluation-plan.md`](./docs/agent-supervisor/evaluation-plan.md), [`m5-live-runbook.md`](./docs/agent-supervisor/m5-live-runbook.md), [`demo-walkthrough.md`](./docs/agent-supervisor/demo-walkthrough.md), [`case-study.md`](./docs/agent-supervisor/case-study.md).
 
 ## Legacy Jules vs new Agent Supervisor behaviour
 

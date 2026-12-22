@@ -208,14 +208,23 @@ Review target commit: `78f9925` on branch `codex/goa-readiness-plan`.
   - `npm test -- tests/mergeSafetyPolicy.test.js tests/safety.test.js` → pass (including R1.1–R1.7).
   - `npm test -- tests/verificationLeaseFencing.test.js` → 11 tests, 11 pass.
   - `npm test -- tests/agentVerificationGate.test.js tests/agentRunLifecycle.test.js` → pass/skip only pre-existing macOS sandbox boundary test skipped on Windows.
-- Final aggregate (run after fixes): **`npm run test:all` passed**; backend **223 tests, 222 pass, 0 fail, 1 skipped** (pre-existing macOS `sandbox-exec` boundary test on Windows); frontend type-check passed; component tests **5 files / 16 tests pass**; production build passed; Chromium E2E **10 passed**.
+- Final aggregate (run after fixes): **`npm run test:all` passed**; backend **224 tests, 223 pass, 0 fail, 1 skipped** (pre-existing macOS `sandbox-exec` boundary test on Windows); frontend type-check passed; component tests **5 files / 16 tests pass**; production build passed; Chromium E2E **10 passed**.
 - `npm run test:mysql`: **6 tests, 6 pass, 0 fail** on disposable MySQL 8; `git diff --check` clean.
 - No live external mutations, real provider calls, Telegram sends, or production credentials were used. Remote GitHub Actions was not executed; M5 remains unauthorized/blocked.
+
+## M5 setup preparation (not live execution)
+
+While live execution remains unauthorized/unconfigured, the repository now includes the setup artifacts for an authorized synthetic M5 run:
+
+- [`m5-live-runbook.md`](./m5-live-runbook.md): required operator selections, environment template, preflight/isolation gate, synthetic repository configuration, required live evidence sequence, and current blockers (selection of synthetic GitHub repository, pinned runner/provider config, supported isolation host, live server/MySQL, and explicit write/call authorization).
+- `scripts/create-synthetic-permit-repo.js` / `npm run m5:create-synthetic-repo -- <target>`: creates a local fictional permit application repository with `main` and `feature/phase-10`, ordinary unit test passing at base, and an intentional OpenAPI response-fixture mismatch for the M5 blocked-attempt/corrected-follow-up demonstration. Performs no network/remote mutation.
+- `tests/m5Setup.test.js`: verifies generator output, branch/base commit, ordinary test pass, base OpenAPI contract mismatch, corrected fixture pass, and refusal to overwrite non-empty directories.
+- Environment inspection (read-only): local workstation is Windows with Claude Code `2.1.101` (not the documented `2.1.295` pin; no `codex`/`opencode`); reachable remote host `10.0.0.50` is Ubuntu Linux with Node `20.20.2`, Docker, and no runner CLIs, and no tested Linux worker isolation boundary exists yet. No live workflow, external issue/PR, provider call, Telegram send, or deployment was performed.
 
 ## Known boundaries and deferred work
 
 - **M4 CI remote status:** workflow is committed locally but not executed on GitHub (no push/PR). Local equivalents (backend, frontend, browser, MySQL integration, container packaging, Compose smoke) passed.
-- **M5 blocked:** R1/R2 and local M4 readiness gates are satisfied, but no live authorized synthetic GitHub repository, pinned real runner CLI/provider configuration, or reviewed worker isolation environment was provided. No real runner, external issue/PR, Telegram, or production mutation was attempted; live workflow and redacted run evidence remain unproven.
+- **M5 setup prepared; live execution blocked:** R1/R2 and local M4 readiness gates are satisfied, and the synthetic fixture/runbook are prepared, but no live authorized synthetic GitHub repository, pinned real runner CLI/provider configuration, or reviewed worker isolation environment has been selected/provided. No real runner, external issue/PR, Telegram, or production mutation was attempted; live workflow and redacted run evidence remain unproven.
 - **M6 partially complete:** deterministic evaluation task matrix, trust-boundary/data-flow documentation, fixture-OpenAPI limits, and operator recovery guidance are complete; live real-model quality trials depend on M5 and were not run. No comparative model claims are made.
 - **M7 partially complete:** README entry point/architecture/evidence table, synthetic demo walkthrough, and safety/migration case study are complete. Authentic applicant personal examples, education/employment claims, and live evidence remain for the applicant and depend on genuine records/M5.
 - **Fixture-based OpenAPI checks** validate supplied response samples, not every runtime behavior; checks run in a disposable checkout but test/fixture files modified by a candidate remain part of the verified artifact.
@@ -228,9 +237,10 @@ Review target commit: `78f9925` on branch `codex/goa-readiness-plan`.
 | --- | --- | --- | --- |
 | M0 baseline | Complete | Environment recorded; baseline 194 tests/167 pass/26 fail/1 skip; focused baseline 40/36/4 | None |
 | M1 safety | Implemented; R1/R2 corrective gate passed | Section 13 fixes + R1.1–R1.7 and R2.1–R2.11 regressions pass; no unresolved branch-isolation/verifier-ownership defect | None |
-| M2 tests | Verified passing after corrective tests | Backend 223 tests/222 pass/1 macOS-only skip; frontend 16 pass; browser 10 pass; type-check/build pass; `git diff --check` clean | `--test-force-exit` limitation documented |
+| M2 tests | Verified passing after corrective tests | Backend 224 tests/223 pass/1 macOS-only skip; frontend 16 pass; browser 10 pass; type-check/build pass; `git diff --check` clean | `--test-force-exit` limitation documented |
 | M3 stabilization | Complete with corrective evidence | Implementation `78f9925` + R1/R2 corrective commit; docs/evidence updated; aggregate passed | Keep evidence current |
 | M4 CI/persistence/deployment | Implemented locally; remote CI unverified | MySQL 8 integration 6/6 pass; packaging/Compose smoke passed locally; CI workflow present | Remote workflow execution not independently observed |
-| M5 live workflow | Blocked | R1/R2 acceptance and local M4 readiness satisfied; no authorized live workflow observed | Explicit authorization/scope for synthetic repo, runner/provider, and isolation environment required |
+| M5 live workflow | Setup prepared; live execution blocked | `m5-live-runbook.md`, synthetic fixture generator + setup test; R1/R2 acceptance and local M4 readiness satisfied; no authorized live workflow observed | Explicit authorization/scope for synthetic repo, runner/provider, and supported isolation environment required |
 | M6 evaluation/operations | Partially complete | Deterministic evaluation matrix, trust-boundary doc, operator recovery, OpenAPI/fixture limits documented | Live real-model quality trials require M5 authorised environment |
 | M7 portfolio | Partially complete | README entry point/behaviour table, demo walkthrough, case study, evidence links | Applicant's genuine personal/application examples and live M5 evidence still required |
+

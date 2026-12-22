@@ -1,6 +1,6 @@
 # Public website, interactive demo, and self-hosting release plan
 
-Status: implementation specification, not implemented or deployed by this document.
+Status: implementation specification; local static artifact build and browser checks are implemented for the public site/demo, **not deployed**. See [`docs/design/implementation-evidence.md`](./docs/design/implementation-evidence.md) and [`docs/public-site-deployment.md`](./docs/public-site-deployment.md).
 
 ## 1. Product and distribution decision
 

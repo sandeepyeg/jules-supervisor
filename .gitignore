@@ -3,6 +3,7 @@ node_modules/
 .DS_Store
 *.log
 web/dist/
+web/dist-public/
 web/test-results/
 web/playwright-report/
 web/.vite/

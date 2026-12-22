@@ -1,6 +1,6 @@
 # State and navigation matrix
 
-Status: proposed design contract for Stage B implementation; **not implemented in the application yet**. Linked acceptance criteria: [`AC-01`–`AC-03`, `AC-05`, `AC-07`–`AC-10`, `AC-13`, `AC-16`, `AC-17`](./acceptance-criteria.md).
+Status: implemented contract for Stage B, verified locally per [`implementation-evidence.md`](./implementation-evidence.md). Linked acceptance criteria: [`AC-01`–`AC-03`, `AC-05`, `AC-07`–`AC-10`, `AC-13`, `AC-16`, `AC-17`](./acceptance-criteria.md).
 
 ## 1. Core principle
 

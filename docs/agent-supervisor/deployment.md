@@ -29,7 +29,7 @@ curl -fsS http://127.0.0.1:8084/health
 curl -fsS -H "x-portal-key: $PORTAL_SECRET" http://127.0.0.1:8084/api/phases
 ```
 
-Open `http://127.0.0.1:8084/app/` for the Vue app, `/app/demo` for the synthetic replay, `/app/projects` for the authenticated operator workspace, and `/` for the legacy dashboard.
+Open `http://127.0.0.1:8084/app/` for the private operator workspace and `/` for the legacy dashboard. The public site/demo is now a separate static artifact (`web/dist-public`, built with `npm run web:public:build` and deployed separately; see [`docs/public-site-deployment.md`](../public-site-deployment.md)); old `/app/demo` and other former public paths redirect to the gated operator workspace.
 
 For non-Compose local runs (`npm start`), configure MySQL in `.env` and use `DB_HOST=127.0.0.1`, `DB_PORT=3307` with the Compose `db` service alone (`docker compose up -d db`).
 

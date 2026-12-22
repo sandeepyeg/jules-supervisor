@@ -9,7 +9,11 @@
     "preview": "vite preview",
     "type-check": "vue-tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "npm run test:e2e:private && npm run test:e2e:public",
+    "test:e2e:private": "playwright test --config playwright.config.ts",
+    "test:e2e:public": "playwright test --config playwright.public.config.ts",
+    "build:public": "vite build --config vite.public.config.ts",
+    "preview:public": "node scripts/serve-public.mjs"
   },
   "dependencies": {
     "vue": "^3.5.48",

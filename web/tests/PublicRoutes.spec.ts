@@ -3,6 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import App from '../src/App.vue';
 import { routes } from '../src/router';
+import { setPortalKey } from '../src/api';
+import { session } from '../src/session';
 
 async function mountAt(path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes });
@@ -13,71 +15,98 @@ async function mountAt(path: string) {
   return { wrapper, router };
 }
 
-describe('Public homepage and static demo replay (AS-24, AS-25)', () => {
+function json(status: number, payload: unknown) {
+  return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+describe('Private operator shell separation and sign-in gate', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    setPortalKey('');
+    session.repositories = [];
+    session.selectedRepositoryId = '';
+    session.authMessage = '';
   });
 
-  it('homepage uses Agent Supervisor identity, both actions and Formerly Jules Supervisor without API calls', async () => {
+  it('private deep links show only sign-in before auth, preserve the destination and make no API calls', async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
-    const { wrapper, router } = await mountAt('/');
-    expect(wrapper.find('h1').text()).toBe('Agent Supervisor');
-    expect(wrapper.text()).toContain('Formerly Jules Supervisor');
-    const demoLink = wrapper.findAll('a').find(link => link.text().includes('Try the demo'));
-    const connectLink = wrapper.findAll('a').find(link => link.text().includes('Connect your repo'));
-    expect(demoLink?.exists()).toBe(true);
-    expect(connectLink?.exists()).toBe(true);
-    expect(demoLink?.attributes('href')).toBe('/demo');
-    expect(connectLink?.attributes('href')).toBe('/connect');
+    const { wrapper, router } = await mountAt('/projects/acme%2Fpermits/runs/42');
 
-    await demoLink!.trigger('click');
+    expect(wrapper.find('h1').text()).toBe('Sign in to continue');
+    expect(wrapper.find('#portal-key').attributes('type')).toBe('password');
+    expect(wrapper.text()).not.toContain('Formerly Jules Supervisor');
+    expect(wrapper.find('nav[aria-label="Public navigation"]').exists()).toBe(false);
+    expect(wrapper.findAll('a').some(link => /Try interactive demo|Self-host on GitHub/.test(link.text()))).toBe(false);
+    expect(wrapper.find('#main-content').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Run #');
+    expect(router.currentRoute.value.fullPath).toBe('/projects/acme%2Fpermits/runs/42');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await wrapper.find('#portal-key').setValue('test_portal_secret');
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/runs/42') {
+        return json(200, { run: null, review: null });
+      }
+      return json(200, { run: null });
+    });
+    await wrapper.find('form').trigger('submit');
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/demo');
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(session.portalKey).toBe('test_portal_secret');
+    expect(router.currentRoute.value.fullPath).toBe('/projects/acme%2Fpermits/runs/42');
+    expect(fetchSpy).toHaveBeenCalled();
   });
 
-  it('connect page explains self-hosted setup without private API calls', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const { wrapper } = await mountAt('/connect');
-    expect(wrapper.text()).toContain('Connect your repository');
-    expect(wrapper.text()).toContain('agent-isolation-check.js');
-    expect(wrapper.text()).toContain('Open operator workspace');
-    expect(fetchSpy).not.toHaveBeenCalled();
+  it('private legacy public paths redirect to Work instead of rendering a public marketing page', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const home = await mountAt('/');
+    expect(home.router.currentRoute.value.name).toBe('project');
+    expect(home.wrapper.find('h1').text()).toBe('Sign in to continue');
+
+    const demo = await mountAt('/demo');
+    expect(demo.router.currentRoute.value.name).toBe('project');
+    expect(demo.wrapper.find('h1').text()).toBe('Sign in to continue');
+
+    const connect = await mountAt('/connect');
+    expect(connect.router.currentRoute.value.name).toBe('project');
+    expect(connect.wrapper.find('h1').text()).toBe('Sign in to continue');
   });
 
-  it('static demo replays blocked first attempt and passing second attempt without model/GitHub/API access', async () => {
-    const fetchSpy = vi.fn(() => {
-      throw new Error('public demo must not call the API');
+  it('sign-out clears the portal key and repository session then returns to recoverable sign-in', async () => {
+    setPortalKey('test_portal_secret');
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/repositories') {
+        return json(200, {
+          repositories: [{
+            repositoryId: 'acme/permits',
+            configured: true,
+            enabledRunners: ['claude_code'],
+            defaultRunner: 'claude_code',
+            updatedAt: null,
+            githubConfigured: true,
+            publicationPolicy: { repositoryId: 'acme/permits', configured: true, allowedBaseBranches: ['feature/phase-10'], updatedAt: null, protectedBaseBranches: ['main', 'master', 'develop'] },
+            runners: [{ id: 'claude_code', displayName: 'Claude Code', enabled: true, isDefault: true, configured: true, ready: true, version: '2.1.295', reason: null }]
+          }]
+        });
+      }
+      if (url.pathname === '/api/runs') {
+        return json(200, { repositoryId: 'acme/permits', runs: [], pagination: { limit: 50, offset: 0, total: 0, nextOffset: null } });
+      }
+      return json(404, { error: 'unhandled', code: 'TEST_NOT_FOUND' });
     });
     vi.stubGlobal('fetch', fetchSpy);
-    const { wrapper } = await mountAt('/demo');
+    const { wrapper, router } = await mountAt('/projects/acme%2Fpermits');
+    expect(wrapper.find('h1').text()).toBe('Work');
+    expect(session.repositories).toHaveLength(1);
 
-    expect(wrapper.text()).toContain('Recorded run · synthetic data');
-    expect(wrapper.text()).toContain('Fictional permit-form walkthrough');
-    expect(wrapper.text()).toContain('Publication blocked');
-    expect(wrapper.text()).toContain('api-contract');
-    expect(wrapper.findAll('button').find(button => button.text().includes('Attempt 1'))?.attributes('aria-pressed')).toBe('true');
-
-    const secondButton = wrapper.findAll('button').find(button => button.text().includes('Attempt 2'));
-    expect(secondButton).toBeTruthy();
-    await secondButton!.trigger('click');
-    expect(secondButton!.attributes('aria-pressed')).toBe('true');
-    expect(wrapper.text()).toContain('Review ready');
-    const prLink = wrapper.find('a[href="https://github.com/example/permits/pull/17"]');
-    expect(prLink.exists()).toBe(true);
-    expect(prLink.text()).toContain('PR #17');
-    expect(wrapper.text()).toContain('Draft PR');
-    expect(wrapper.text()).not.toContain('Publication blocked');
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('has keyboard-accessible skip link and focusable controls', async () => {
-    const { wrapper } = await mountAt('/');
-    expect(wrapper.find('a.skip-link').attributes('href')).toBe('#main-content');
-    expect(wrapper.find('main').attributes('id')).toBe('main-content');
-    const buttonsAndLinks = wrapper.findAll('a, button');
-    expect(buttonsAndLinks.length).toBeGreaterThan(3);
+    await wrapper.findAll('button').find(button => button.text().includes('Account'))!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click');
+    await flushPromises();
+    expect(session.portalKey).toBe('');
+    expect(session.repositories).toEqual([]);
+    expect(wrapper.find('h1').text()).toBe('Sign in to continue');
+    expect(router.currentRoute.value.name).toBe('project');
   });
 });

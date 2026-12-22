@@ -76,6 +76,16 @@ function runTitle(run: RunSummary) {
   return run.title || run.taskContract.title || run.taskContract.issueSnapshot?.title || run.taskRef;
 }
 
+const newTaskTarget = computed(() => repositoryId.value
+  ? { name: 'new-task', params: { repositoryId: repositoryId.value } }
+  : { name: 'project' });
+const planningTarget = computed(() => repositoryId.value
+  ? { name: 'planning', params: { repositoryId: repositoryId.value } }
+  : { name: 'project' });
+const settingsTarget = computed(() => repositoryId.value
+  ? { name: 'settings', params: { repositoryId: repositoryId.value } }
+  : { name: 'project' });
+
 const filteredRuns = computed(() => {
   const query = search.value.trim().toLowerCase();
   return runs.value
@@ -169,7 +179,7 @@ onBeforeUnmount(() => {
         <h1>Work</h1>
         <p class="lead">Tasks needing attention and active work come first. Select a row to inspect its evidence or next action.</p>
       </div>
-      <RouterLink class="button primary" :to="{ name: 'new-task', params: { repositoryId } }">New task</RouterLink>
+      <RouterLink class="button primary" :to="newTaskTarget">New task</RouterLink>
     </header>
 
     <div class="work-controls">
@@ -201,7 +211,7 @@ onBeforeUnmount(() => {
       <section v-if="runs.length === 0" class="card empty-state" aria-live="polite">
         <h2>No tasks yet</h2>
         <p class="subtle">Describe a scoped change and start your first task.</p>
-        <RouterLink class="button primary" :to="{ name: 'new-task', params: { repositoryId } }">New task</RouterLink>
+        <RouterLink class="button primary" :to="newTaskTarget">New task</RouterLink>
       </section>
 
       <section v-else-if="filteredRuns.length === 0" class="card empty-state" aria-live="polite">
@@ -237,9 +247,9 @@ onBeforeUnmount(() => {
           {{ hasFilters ? `Showing ${filteredRuns.length} of ${runs.length} tasks` : `Showing ${runs.length} most recent tasks` }}
         </span>
         <span class="work-secondary">
-          <RouterLink :to="{ name: 'planning', params: { repositoryId } }">Planning</RouterLink>
+          <RouterLink :to="planningTarget">Planning</RouterLink>
           <span aria-hidden="true">·</span>
-          <RouterLink :to="{ name: 'settings', params: { repositoryId } }">Project settings</RouterLink>
+          <RouterLink :to="settingsTarget">Project settings</RouterLink>
         </span>
       </div>
     </template>

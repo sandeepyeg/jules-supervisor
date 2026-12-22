@@ -1,6 +1,6 @@
 # Product design packet (Stage A, revised)
 
-Status: **Stage A design artifacts only. No application UI code has been changed or implemented.** These are annotated, interactive wireframes and evaluation materials for review before Vue implementation. Revised after review to add working full-patch/file navigation, remove internal design commentary from product copy, compact the composer, and explicitly align the public site/demo boundary with the public release plan.
+Status: **Stage A design baseline, retained as the implementation contract.** Stage B slices implement the private operator workspace and the separate public static site/demo locally; commands, screenshots and remaining gaps are recorded in [`implementation-evidence.md`](./implementation-evidence.md). These artifacts do not claim any live M5 execution, production deployment, WCAG certification or participant feedback.
 
 Source documents (preserved in the repository handoff):
 
@@ -41,7 +41,8 @@ The wireframe never sends requests and does not import `web/src`. Simulation not
 | Artifact | File | Purpose |
 | --- | --- | --- |
 | Wireframes | [`wireframes.html`](./wireframes.html) | Clickable desktop/mobile screens with loading, error, empty, blocked, review, per-file diff/full-patch access, compact composer, approval and publication states |
-| Public release alignment | [`public-release-alignment.md`](./public-release-alignment.md) | Reconciles the public static site/demo and GitHub self-hosting journey with the private operator instance and `PUBLIC_WEBSITE_RELEASE_PLAN.md` |
+| [Public release alignment](./public-release-alignment.md) | Reconciles the public static site/demo and GitHub self-hosting journey with the private operator instance and `PUBLIC_WEBSITE_RELEASE_PLAN.md` |
+| [Implementation evidence](./implementation-evidence.md) | Local commands/results, screenshot index, automated checks and remaining limits for the Stage B implementation slices |
 | State and navigation matrix | [`state-navigation-matrix.md`](./state-navigation-matrix.md) | Shell, header, navigation, content and action contract for every session/setup/work state; public/operator separation; route and stale-response rules |
 | Copy inventory | [`copy-inventory.md`](./copy-inventory.md) | Proposed public and product copy, status/action labels, plain-language error mapping, and removed internal/migration copy |
 | API and data dependencies | [`api-dependencies.md`](./api-dependencies.md) | Existing API reuse, missing per-file diff/full-patch/review/defaults/title data, public boundary constraints and recommended contracts |

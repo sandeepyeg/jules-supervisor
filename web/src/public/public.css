@@ -1,0 +1,280 @@
+.public-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.public-shell main {
+  flex: 1;
+}
+
+.public-site-header {
+  justify-content: flex-start;
+  gap: 0.9rem;
+}
+
+.public-site-header .brand-link {
+  flex: 0 0 auto;
+}
+
+.public-site-header nav {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.public-site-header nav a {
+  text-decoration: none;
+  padding: 0.42rem 0.65rem;
+  border-radius: 6px;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.public-site-header nav a:hover {
+  background: var(--surface-muted);
+}
+
+.public-site-header nav a.router-link-active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.public-home,
+.public-docs,
+.public-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.public-hero {
+  padding: clamp(1.5rem, 4vw, 2.6rem);
+}
+
+.public-hero h1 {
+  max-width: 20ch;
+  font-size: clamp(2rem, 5vw, 3rem);
+  letter-spacing: -0.025em;
+}
+
+.public-hero .hero-lead {
+  font-size: 1.1rem;
+  max-width: 66ch;
+}
+
+.public-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.public-example h2 {
+  margin: 0.25rem 0 0.55rem;
+  line-height: 1.2;
+}
+
+.example-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0.35rem 1.1rem;
+}
+
+.example-row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 0.4fr) minmax(0, 1fr);
+  gap: 0.7rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.example-row:first-child {
+  border-top: 0;
+}
+
+.example-row strong {
+  color: var(--ink-muted);
+  font-size: 0.86rem;
+}
+
+.public-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.public-section > h2 {
+  margin: 0 0 0.25rem;
+  line-height: 1.2;
+}
+
+.public-section > p {
+  max-width: 78ch;
+  margin: 0;
+}
+
+.public-section .feature-grid {
+  margin-top: 0.45rem;
+}
+
+.public-section .card h3 {
+  margin: 0 0 0.4rem;
+}
+
+.public-section .card p {
+  margin: 0;
+}
+
+.public-demo {
+  gap: 1rem;
+}
+
+.demo-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  align-items: baseline;
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid #d8c89f;
+  background: var(--warning-soft);
+  color: #5f430e;
+  font-size: 0.86rem;
+}
+
+.demo-label strong {
+  font-weight: 750;
+}
+
+.demo-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.attempt-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.public-demo-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 0.85rem;
+}
+
+.public-demo .section-head h2 {
+  margin: 0.15rem 0 0;
+  font-size: 1.12rem;
+}
+
+.public-demo .check-card + .check-card {
+  margin-top: 0.65rem;
+}
+
+.public-demo .notice.warning {
+  background: var(--warning-soft);
+  border-color: #e7d1a0;
+  color: #67420c;
+}
+
+.public-demo .check-card .check-head {
+  justify-content: space-between;
+}
+
+.public-demo .details-box summary,
+.public-demo details summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.public-docs .page-header {
+  margin-bottom: 0.1rem;
+}
+
+.public-docs > .card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.public-docs h2 {
+  margin: 0;
+}
+
+.public-docs p {
+  margin: 0;
+}
+
+.not-found {
+  max-width: 44rem;
+  margin: 2rem auto;
+  text-align: left;
+}
+
+.site-footer.public-site-footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+}
+
+.noscript-public {
+  padding: 1.5rem;
+}
+
+@media (max-width: 860px) {
+  .public-site-header {
+    justify-content: space-between;
+  }
+
+  .public-site-header nav {
+    margin-left: 0;
+    width: 100%;
+    order: 3;
+  }
+
+  .public-example {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .public-site-header {
+    padding: 0.75rem;
+  }
+
+  .public-site-header .button.primary {
+    margin-left: auto;
+  }
+
+  .public-shell main {
+    padding: 0.85rem;
+  }
+
+  .public-hero {
+    padding: 1.25rem;
+  }
+
+  .example-row {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .public-demo-footer .button {
+    flex: 1 1 auto;
+  }
+
+  .demo-label {
+    font-size: 0.8rem;
+  }
+}

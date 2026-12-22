@@ -1,6 +1,6 @@
 # Copy inventory
 
-Status: proposed copy for the Stage A wireframes and Stage B implementation; **not implemented and not user-tested**. Linked acceptance criteria: [`AC-14`, `AC-15`, `AC-17`, `AC-19`](./acceptance-criteria.md).
+Status: implemented Stage B copy baseline (see [`implementation-evidence.md`](./implementation-evidence.md)); **not user-tested**. Linked acceptance criteria: [`AC-14`, `AC-15`, `AC-17`, `AC-19`](./acceptance-criteria.md).
 
 ## 1. Public presentation copy
 

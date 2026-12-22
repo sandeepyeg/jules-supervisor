@@ -1,13 +1,13 @@
 # Public release alignment
 
-Status: design-level alignment with [`PUBLIC_WEBSITE_RELEASE_PLAN.md`](../../PUBLIC_WEBSITE_RELEASE_PLAN.md); **not implemented or deployed**. This document reconciles the Stage A design packet with the separately planned public website/static demo build while keeping the private operator application and its existing `/app/` UX separate. Application UI code remains unchanged.
+Status: implementation alignment delivered as a separate static public entry/build; **not deployed**. See [`implementation-evidence.md`](./implementation-evidence.md) for local commands, screenshots and remaining gates. This document reconciles the Stage A design packet with the separately built public website/static demo while keeping the private operator application and its existing `/app/` surface separate. The former shared public routes in the private app now redirect to the gated operator workspace.
 
 ## 1. Two products, two deployment surfaces
 
 | Surface | Purpose | Artifact / boundary | Authentication / data |
 | --- | --- | --- | --- |
-| Public website + browser-only demo | Explain the product, let visitors try a fictional walkthrough, and send them to GitHub self-hosting docs | Separate static public build (`web/dist-public` in the release plan; **not implemented here**) | No backend required, no portal key, no operator API/session code, no cookies/telemetry identifiers, no real repository/provider/GitHub calls |
-| Private operator application | Run scoped task attempts in a self-hosted workspace, inspect evidence, approve and publish a draft PR | Existing Express/Vue operator app and `/app/` base (unchanged by this packet) | Requires self-hosted server/DB/portal secret and configured worker boundary; shared portal secret is existing operator access, not public account onboarding |
+| Public website + browser-only demo | Explain the product, let visitors try a fictional walkthrough, and send them to GitHub self-hosting docs | Separate static public build `web/dist-public` (separate entry/build; local regression checks passed, not deployed) | No backend required, no portal key, no operator API/session code, no cookies/telemetry identifiers, no real repository/provider/GitHub calls |
+| Private operator application | Run scoped task attempts in a self-hosted workspace, inspect evidence, approve and publish a draft PR | Existing Express/Vue operator app and `/app/` base (private artifact; local checks passed, not deployed) | Requires self-hosted server/DB/portal secret and configured worker boundary; shared portal secret is existing operator access, not public account onboarding |
 
 Public visitors must not see Planning, Operator workspace, Connect repository, account controls, or a portal-key/sign-in form. The private operator sign-in state in the wireframe (`signin`, `signin-error`) is reachable only by opening the private operator instance/deep link directly; it is **not linked from the public site**.
 
@@ -24,7 +24,7 @@ Public visitors must not see Planning, Operator workspace, Connect repository, a
 | Not found | Useful explanation and links to Home, Demo, Docs | Pattern documented here; production build must implement |
 | `/app/...` (private) | Existing operator routes and deep links remain private and unchanged | `work`, `new-task`, `detail-*`, `settings`, `planning`, `signin*` |
 
-Production public demo requirements from the release plan remain future work: dedicated public entry/build, local simulation state with reset, accessible diff/log text, coherent fixtures/timestamps, no operator API/session imports, and desktop/390/320 + subpath-host checks (`PUB-01`–`PUB-14` in the release plan). The design-preview `wireframes.html` is a review artifact and must **not** be shipped as the production demo.
+The local public artifact implements the dedicated entry/build, hash-routed route paths (`/#/`, `/#/demo/`, `/#/docs/`), fictional local simulation state with reset, escaped diff/log text, no operator API/session imports, and desktop/390/320 browser checks. Production hosting/HTTPS smoke (`PUB-14`) remains future work after host selection. The design-preview `wireframes.html` is a review artifact and is **not** the production demo.
 
 ## 3. Content and copy alignment
 

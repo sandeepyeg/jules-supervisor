@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError, getPortalKey, setPortalKey } from '../api';
 import type { IssueSummary, PlanningEpic, PlanningItem, RepositorySettings } from '../types';
@@ -18,10 +18,19 @@ const busy = ref('');
 
 const epicForm = reactive({ title: '', description: '' });
 const itemForms = reactive<Record<number, any>>({});
+const dependencySelection = reactive<Record<number, string>>({});
+let activeController: AbortController | null = null;
+let repositoriesSeq = 0;
+let boardSeq = 0;
 
 const selectedRepo = computed(() => repositories.value.find(repo => repo.repositoryId === selectedRepoId.value) || null);
 
+function isAbortError(err: unknown) {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 function errorMessage(err: unknown) {
+  if (isAbortError(err)) return '';
   if (err instanceof ApiError) {
     return err.code === 'DEPENDENCIES_INCOMPLETE' && err.details
       ? `${err.message}`
@@ -41,7 +50,7 @@ function resetItemForm(epicId: number) {
     issueUrl: '',
     issueSnapshot: null as Record<string, unknown> | null,
     fetchedIssue: null as IssueSummary | null,
-    issuePreview: null as { title: string; body: string; acceptanceCriteria: string[] } | null,
+    issuePreview: null as { title: string; body: string; acceptanceCriteria: string[]; description: string; labels?: string[] } | null,
     acceptanceCriteriaText: '',
     taskReference: '',
     baseCommit: '',
@@ -50,7 +59,9 @@ function resetItemForm(epicId: number) {
     checkProfileId: 'node-api',
     checkProfileVersion: 1,
     instructions: '',
-    dependsOnItemId: ''
+    dependsOnItemId: '',
+    createdItemId: null as number | null,
+    createdTitle: ''
   };
 }
 
@@ -59,30 +70,71 @@ function ensureItemForm(epicId: number) {
   return itemForms[epicId];
 }
 
+function invalidateIssuePreview(form: any) {
+  if (!form) return;
+  if (form.issuePreview) form.issuePreview = null;
+}
+
+function invalidateFetchedIssue(form: any) {
+  if (!form) return;
+  form.fetchedIssue = null;
+  form.issueReference = '';
+  form.issueUrl = '';
+  form.issueSnapshot = null;
+}
+
+function resetRepositoryScopedState() {
+  epics.value = [];
+  error.value = '';
+  message.value = '';
+  busy.value = '';
+  for (const key of Object.keys(itemForms)) delete itemForms[Number(key)];
+  for (const key of Object.keys(dependencySelection)) delete dependencySelection[Number(key)];
+}
+
 async function loadRepositories() {
   if (!getPortalKey()) return;
+  const seq = ++repositoriesSeq;
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
   loading.value = true;
   error.value = '';
   try {
-    const result = await api.listRepositories();
+    const result = await api.listRepositories({ signal: controller.signal });
+    if (seq !== repositoriesSeq) return;
     repositories.value = result.repositories;
-    if (!selectedRepoId.value && repositories.value.length > 0) selectedRepoId.value = repositories.value[0].repositoryId;
-    await loadBoard();
+    const routeId = typeof route.params.repositoryId === 'string' ? route.params.repositoryId : '';
+    if (routeId && routeId !== selectedRepoId.value) {
+      selectedRepoId.value = routeId;
+      resetRepositoryScopedState();
+    } else if (!selectedRepoId.value && repositories.value.length > 0) {
+      selectedRepoId.value = repositories.value[0].repositoryId;
+      await router.replace({ name: 'planning', params: { repositoryId: selectedRepoId.value } });
+    }
+    if (seq === repositoriesSeq) await loadBoard();
   } catch (err) {
-    error.value = errorMessage(err);
+    if (seq === repositoriesSeq) error.value = errorMessage(err);
   } finally {
-    loading.value = false;
+    if (controller === activeController) activeController = null;
+    if (seq === repositoriesSeq) loading.value = false;
   }
 }
 
 async function loadBoard() {
   if (!selectedRepoId.value || !getPortalKey()) return;
+  const requestedRepo = selectedRepoId.value;
+  const seq = ++boardSeq;
   try {
-    const result = await api.getPlanningBoard(selectedRepoId.value);
+    const result = await api.getPlanningBoard(requestedRepo);
+    if (seq !== boardSeq || selectedRepoId.value !== requestedRepo) return;
     epics.value = result.epics;
     for (const epic of epics.value) ensureItemForm(epic.id);
+    for (const item of epics.value.flatMap(epic => epic.items)) {
+      if (dependencySelection[item.id] === undefined) dependencySelection[item.id] = '';
+    }
   } catch (err) {
-    error.value = errorMessage(err);
+    if (seq === boardSeq && selectedRepoId.value === requestedRepo) error.value = errorMessage(err);
   }
 }
 
@@ -94,15 +146,38 @@ function signIn() {
 function signOut() {
   setPortalKey('');
   portalKey.value = '';
+  repositoriesSeq += 1;
+  boardSeq += 1;
+  activeController?.abort();
+  activeController = null;
   repositories.value = [];
-  epics.value = [];
+  selectedRepoId.value = '';
+  loading.value = false;
+  resetRepositoryScopedState();
 }
 
 async function chooseRepo(repositoryId: string) {
+  if (!repositoryId || repositoryId === selectedRepoId.value) return;
   selectedRepoId.value = repositoryId;
-  router.replace({ name: 'planning', params: { repositoryId } });
+  resetRepositoryScopedState();
+  await router.replace({ name: 'planning', params: { repositoryId } });
   await loadBoard();
 }
+
+watch(() => route.params.repositoryId, value => {
+  const routeId = typeof value === 'string' ? value : '';
+  if (!routeId || routeId === selectedRepoId.value || !getPortalKey()) return;
+  selectedRepoId.value = routeId;
+  resetRepositoryScopedState();
+  loadBoard();
+});
+
+onBeforeUnmount(() => {
+  repositoriesSeq += 1;
+  boardSeq += 1;
+  activeController?.abort();
+  activeController = null;
+});
 
 function parseLines(text: string) {
   return String(text || '').split(/\r?\n/).map(line => line.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
@@ -167,23 +242,34 @@ async function fetchIssueForForm(epicId: number) {
 async function previewCreateIssue(epicId: number) {
   const form = ensureItemForm(epicId);
   return runAction(`preview-issue-${epicId}`, async () => {
+    const descriptionSnapshot = form.description;
+    const criteriaSnapshot = parseLines(form.acceptanceCriteriaText);
     const result = await api.previewIssue(selectedRepoId.value, {
       title: form.title,
-      description: form.description,
-      acceptanceCriteria: parseLines(form.acceptanceCriteriaText)
+      description: descriptionSnapshot,
+      acceptanceCriteria: criteriaSnapshot
     });
-    form.issuePreview = result.preview;
+    form.issuePreview = {
+      ...result.preview,
+      description: descriptionSnapshot,
+      acceptanceCriteria: criteriaSnapshot
+    };
     message.value = 'Issue preview ready. Nothing has been created on GitHub yet.';
   });
 }
 
 async function publishCreateIssue(epicId: number) {
   const form = ensureItemForm(epicId);
+  const snapshot = form.issuePreview;
+  if (!snapshot) {
+    error.value = 'Preview the issue again before publishing; the task fields changed.';
+    return;
+  }
   return runAction(`publish-issue-${epicId}`, async () => {
     const result = await api.createIssue(selectedRepoId.value, {
-      title: form.issuePreview.title,
-      description: form.description,
-      acceptanceCriteria: form.issuePreview.acceptanceCriteria,
+      title: snapshot.title,
+      description: snapshot.description,
+      acceptanceCriteria: snapshot.acceptanceCriteria,
       confirm: true
     });
     form.fetchedIssue = result.issue;
@@ -198,31 +284,50 @@ async function publishCreateIssue(epicId: number) {
 function createItem(epicId: number) {
   const form = ensureItemForm(epicId);
   return runAction(`create-item-${epicId}`, async () => {
-    if (form.issueMode === 'linked' && !form.issueReference) throw new Error('Fetch or enter a GitHub issue reference first.');
-    if (form.issueMode === 'created' && !form.issueReference) {
-      throw new Error('Preview and publish the GitHub issue first, or choose internal.');
+    let itemId = form.createdItemId as number | null;
+    let itemTitle = String(form.createdTitle || form.title || '').trim();
+    if (!itemId) {
+      if (form.issueMode === 'linked' && !form.issueReference) throw new Error('Fetch or enter a GitHub issue reference first.');
+      if (form.issueMode === 'created' && !form.issueReference) {
+        throw new Error('Preview and publish the GitHub issue first, or choose internal.');
+      }
+      const body: Record<string, unknown> = {
+        type: form.type,
+        title: form.title,
+        description: form.description,
+        issueMode: form.issueMode,
+        issueReference: form.issueMode === 'internal' ? null : form.issueReference || null,
+        issueUrl: form.issueMode === 'internal' ? null : form.issueUrl || null,
+        issueSnapshot: form.issueMode === 'internal' ? null : form.issueSnapshot,
+        taskReference: form.taskReference || null,
+        acceptanceCriteria: parseLines(form.acceptanceCriteriaText),
+        approvedScope: { summary: form.scopeSummary, paths: parseCsv(form.scopePaths) },
+        checkProfile: { id: form.checkProfileId, version: Number(form.checkProfileVersion) || 1 },
+        baseCommit: form.baseCommit || null,
+        instructions: form.instructions || null
+      };
+      const result = await api.createPlanningItem(epicId, body);
+      itemId = result.item.id;
+      itemTitle = result.item.title;
+      form.createdItemId = itemId;
+      form.createdTitle = itemTitle;
+      // Refresh immediately so a created item is visible even if its
+      // dependency save fails next.
+      await loadBoard();
     }
-    const body: Record<string, unknown> = {
-      type: form.type,
-      title: form.title,
-      description: form.description,
-      issueMode: form.issueMode,
-      issueReference: form.issueMode === 'internal' ? null : form.issueReference || null,
-      issueUrl: form.issueMode === 'internal' ? null : form.issueUrl || null,
-      issueSnapshot: form.issueMode === 'internal' ? null : form.issueSnapshot,
-      taskReference: form.taskReference || null,
-      acceptanceCriteria: parseLines(form.acceptanceCriteriaText),
-      approvedScope: { summary: form.scopeSummary, paths: parseCsv(form.scopePaths) },
-      checkProfile: { id: form.checkProfileId, version: Number(form.checkProfileVersion) || 1 },
-      baseCommit: form.baseCommit || null,
-      instructions: form.instructions || null
-    };
-    const result = await api.createPlanningItem(epicId, body);
-    if (form.dependsOnItemId) {
-      await api.addPlanningDependency(result.item.id, Number(form.dependsOnItemId));
+    const dependsOnItemId = Number(form.dependsOnItemId || 0);
+    if (dependsOnItemId) {
+      try {
+        await api.addPlanningDependency(itemId, dependsOnItemId);
+      } catch (err) {
+        message.value = `Added ${form.type} "${itemTitle}" (#${itemId}); dependency not saved yet.`;
+        error.value = `${errorMessage(err)} Retry Add item to save the dependency without creating another item.`;
+        await loadBoard();
+        return;
+      }
     }
+    message.value = `Added ${form.type} "${itemTitle}".`;
     resetItemForm(epicId);
-    message.value = `Added ${result.item.type} "${result.item.title}".`;
     await loadBoard();
   });
 }
@@ -236,16 +341,14 @@ function updateItem(item: PlanningItem, body: Record<string, unknown>, label: st
 }
 
 function addDependency(item: PlanningItem) {
-  const epic = epics.value.find(ep => ep.items.some(candidate => candidate.id === item.id));
-  const form = epic ? ensureItemForm(epic.id) : null;
-  const dependsOnItemId = Number(form?.dependsOnItemId || 0);
+  const dependsOnItemId = Number(dependencySelection[item.id] || 0);
   if (!dependsOnItemId) {
     error.value = 'Choose an item to depend on.';
     return;
   }
   return runAction(`item-${item.id}-dep`, async () => {
     await api.addPlanningDependency(item.id, dependsOnItemId);
-    if (form) form.dependsOnItemId = '';
+    dependencySelection[item.id] = '';
     message.value = `Added dependency to "${item.title}".`;
     await loadBoard();
   });
@@ -273,6 +376,16 @@ function itemTitle(itemId: number) {
     if (item) return item.title;
   }
   return `Item #${itemId}`;
+}
+
+function unmetDependencies(item: PlanningItem, epic: PlanningEpic) {
+  return (item.dependencies || [])
+    .map(depId => epic.items.find(candidate => candidate.id === depId))
+    .filter(dep => dep && dep.status !== 'done');
+}
+
+function hasUnmetDependencies(item: PlanningItem, epic: PlanningEpic) {
+  return unmetDependencies(item, epic).length > 0;
 }
 
 onMounted(loadRepositories);
@@ -349,9 +462,12 @@ onMounted(loadRepositories);
                 </div>
                 <div class="button-row">
                   <button v-if="item.status !== 'done'" type="button" class="button" :disabled="Boolean(busy)" @click="updateItem(item, { status: 'done' }, 'done')">Mark done</button>
-                  <button type="button" class="button primary" :disabled="Boolean(busy)" @click="startRun(item)">Start run</button>
+                  <button type="button" class="button primary" :disabled="Boolean(busy) || hasUnmetDependencies(item, epic)" :title="hasUnmetDependencies(item, epic) ? 'Finish dependencies before starting' : undefined" @click="startRun(item)">Start run</button>
                 </div>
               </div>
+              <p v-if="hasUnmetDependencies(item, epic)" class="field-hint" role="status">
+                Finish dependencies before starting: {{ unmetDependencies(item, epic).map(dep => `#${dep!.id} ${dep!.title} (${dep!.status})`).join(', ') }}
+              </p>
               <p v-if="item.description" class="subtle">{{ item.description }}</p>
               <p v-if="item.acceptanceCriteria.length" class="subtle">Criteria: {{ item.acceptanceCriteria.join(' · ') }}</p>
               <p v-if="item.currentRunId" class="subtle">
@@ -370,13 +486,13 @@ onMounted(loadRepositories);
               </div>
               <div class="inline-form">
                 <label :for="`dep-${item.id}`">Add dependency</label>
-                <select :id="`dep-${item.id}`" v-model="ensureItemForm(epic.id).dependsOnItemId">
+                <select :id="`dep-${item.id}`" v-model="dependencySelection[item.id]">
                   <option value="">Choose item…</option>
                   <option v-for="candidate in epic.items.filter(other => other.id !== item.id)" :key="candidate.id" :value="candidate.id">
                     #{{ candidate.id }} {{ candidate.title }} ({{ candidate.status }})
                   </option>
                 </select>
-                <button type="button" class="button" :disabled="Boolean(busy) || !ensureItemForm(epic.id).dependsOnItemId" @click="addDependency(item)">Add dependency</button>
+                <button type="button" class="button" :disabled="Boolean(busy) || !dependencySelection[item.id]" @click="addDependency(item)">Add dependency</button>
               </div>
             </article>
           </div>
@@ -399,23 +515,23 @@ onMounted(loadRepositories);
               </div>
               <div class="field-row">
                 <label :for="`item-title-${epic.id}`">Title</label>
-                <input :id="`item-title-${epic.id}`" v-model="ensureItemForm(epic.id).title" />
+                <input :id="`item-title-${epic.id}`" v-model="ensureItemForm(epic.id).title" @input="invalidateIssuePreview(ensureItemForm(epic.id))" />
               </div>
               <div class="field-row">
                 <label :for="`item-description-${epic.id}`">Description</label>
-                <textarea :id="`item-description-${epic.id}`" v-model="ensureItemForm(epic.id).description" rows="2"></textarea>
+                <textarea :id="`item-description-${epic.id}`" v-model="ensureItemForm(epic.id).description" rows="2" @input="invalidateIssuePreview(ensureItemForm(epic.id))"></textarea>
               </div>
 
               <fieldset class="issue-mode-fieldset">
                 <legend>GitHub issue option</legend>
                 <div class="mode-tabs">
-                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="internal" /> Keep internal (default)</label>
-                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="linked" /> Link existing issue</label>
-                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="created" /> Create new issue</label>
+                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="internal" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Keep internal (default)</label>
+                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="linked" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Link existing issue</label>
+                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="created" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Create new issue</label>
                 </div>
                 <div v-if="ensureItemForm(epic.id).issueMode === 'linked'" class="inline-form">
                   <label :for="`issue-num-${epic.id}`">Issue number</label>
-                  <input :id="`issue-num-${epic.id}`" v-model="ensureItemForm(epic.id).issueNumber" inputmode="numeric" placeholder="42" />
+                  <input :id="`issue-num-${epic.id}`" v-model="ensureItemForm(epic.id).issueNumber" inputmode="numeric" placeholder="42" @input="invalidateFetchedIssue(ensureItemForm(epic.id))" />
                   <button type="button" class="button" :disabled="Boolean(busy) || !ensureItemForm(epic.id).issueNumber" @click="fetchIssueForForm(epic.id)">Fetch issue snapshot</button>
                   <span v-if="ensureItemForm(epic.id).issueReference" class="subtle">Linked {{ ensureItemForm(epic.id).issueReference }}</span>
                 </div>
@@ -433,7 +549,7 @@ onMounted(loadRepositories);
 
               <div class="field-row">
                 <label :for="`criteria-${epic.id}`">Acceptance criteria (one per line)</label>
-                <textarea :id="`criteria-${epic.id}`" v-model="ensureItemForm(epic.id).acceptanceCriteriaText" rows="2"></textarea>
+                <textarea :id="`criteria-${epic.id}`" v-model="ensureItemForm(epic.id).acceptanceCriteriaText" rows="2" @input="invalidateIssuePreview(ensureItemForm(epic.id))"></textarea>
               </div>
               <div class="field-row two-col">
                 <div>
@@ -449,7 +565,18 @@ onMounted(loadRepositories);
                 <label :for="`scope-${epic.id}`">Approved paths (comma separated)</label>
                 <input :id="`scope-${epic.id}`" v-model="ensureItemForm(epic.id).scopePaths" placeholder="src/form.js, fixtures/" />
               </div>
-              <button type="submit" class="button primary" :disabled="Boolean(busy) || !ensureItemForm(epic.id).title">Add item</button>
+              <div class="field-row">
+                <label :for="`dep-new-${epic.id}`">Dependency (optional)</label>
+                <select :id="`dep-new-${epic.id}`" v-model="ensureItemForm(epic.id).dependsOnItemId">
+                  <option value="">None</option>
+                  <option v-for="candidate in epic.items" :key="candidate.id" :value="candidate.id">
+                    #{{ candidate.id }} {{ candidate.title }} ({{ candidate.status }})
+                  </option>
+                </select>
+              </div>
+              <button type="submit" class="button primary" :disabled="Boolean(busy) || !ensureItemForm(epic.id).title">
+                {{ ensureItemForm(epic.id).createdItemId ? 'Retry dependency for created item' : 'Add item' }}
+              </button>
             </form>
           </details>
         </section>

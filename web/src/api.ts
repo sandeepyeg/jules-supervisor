@@ -1,4 +1,5 @@
 import type {
+  DiffManifest,
   ExternalPullRequest,
   IssueImportResult,
   IssueSummary,
@@ -8,6 +9,7 @@ import type {
   PublicationPolicy,
   RepositorySettings,
   ReviewGate,
+  ReviewState,
   RunEvent,
   RunSummary,
   TaskContract
@@ -42,7 +44,7 @@ export class ApiError extends Error {
   }
 }
 
-async function apiRequest<T>(path: string, options: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+async function apiRequest<T>(path: string, options: { method?: string; body?: unknown; auth?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.auth !== false) {
@@ -52,6 +54,7 @@ async function apiRequest<T>(path: string, options: { method?: string; body?: un
   const response = await fetch(`/api${path}`, {
     method: options.method || 'GET',
     headers,
+    signal: options.signal,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined
   });
   let payload: any = null;
@@ -72,12 +75,32 @@ async function apiRequest<T>(path: string, options: { method?: string; body?: un
   return payload as T;
 }
 
+async function apiTextRequest(path: string, { signal }: { signal?: AbortSignal } = {}): Promise<string> {
+  const headers: Record<string, string> = {};
+  const key = getPortalKey();
+  if (key) headers['x-portal-key'] = key;
+  const response = await fetch(`/api${path}`, { method: 'GET', headers, signal });
+  const text = await response.text();
+  if (!response.ok) {
+    let payload: any = null;
+    try { payload = JSON.parse(text); } catch { payload = null; }
+    throw new ApiError(
+      payload?.error || `Request failed with status ${response.status}`,
+      response.status,
+      payload?.code || 'API_ERROR',
+      payload?.details,
+      payload?.errors
+    );
+  }
+  return text;
+}
+
 export const api = {
-  listRepositories() {
-    return apiRequest<{ repositories: RepositorySettings[] }>('/repositories');
+  listRepositories(options: { signal?: AbortSignal } = {}) {
+    return apiRequest<{ repositories: RepositorySettings[] }>('/repositories', { signal: options.signal });
   },
-  getRunnerSettings(repositoryId: string) {
-    return apiRequest<{ settings: RepositorySettings }>(`/repositories/${encodeURIComponent(repositoryId)}/runner-settings`);
+  getRunnerSettings(repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    return apiRequest<{ settings: RepositorySettings }>(`/repositories/${encodeURIComponent(repositoryId)}/runner-settings`, { signal: options.signal });
   },
   updateRunnerSettings(repositoryId: string, body: { enabledRunners: string[]; defaultRunner: string }) {
     return apiRequest<{ settings: RepositorySettings }>(
@@ -162,10 +185,16 @@ export const api = {
       `/repositories/${encodeURIComponent(repositoryId)}/pulls/${prNumber}`
     );
   },
-  launchRun(body: { task: TaskContract; runnerSelection?: { runnerId?: string } | null; attempt?: number }) {
+  launchRun(body: {
+    task: TaskContract;
+    runnerSelection?: { runnerId?: string } | null;
+    attempt?: number;
+    parentRunId?: number | null;
+    launchKey?: string | null;
+  }) {
     return apiRequest<{ run: RunSummary }>('/runs', { method: 'POST', body });
   },
-  listRuns(repositoryId: string, params: { status?: string; limit?: number; offset?: number } = {}) {
+  listRuns(repositoryId: string, params: { status?: string; limit?: number; offset?: number; signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
     if (params.status) query.set('status', params.status);
     if (params.limit) query.set('limit', String(params.limit));
@@ -174,13 +203,25 @@ export const api = {
       repositoryId: string;
       runs: RunSummary[];
       pagination: { limit: number; offset: number; total: number; nextOffset: number | null };
-    }>(`/runs?${query.toString()}`);
+    }>(`/runs?${query.toString()}`, { signal: params.signal });
   },
-  getRun(runId: number, repositoryId: string) {
+  getRun(runId: number, repositoryId: string, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
-    return apiRequest<{ run: RunSummary }>(`/runs/${runId}?${query.toString()}`);
+    return apiRequest<{ run: RunSummary; review?: ReviewState }>(`/runs/${runId}?${query.toString()}`, { signal: options.signal });
   },
-  getRunEvents(runId: number, repositoryId: string, params: { limit?: number; offset?: number } = {}) {
+  getRunReview(runId: number, repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    const query = new URLSearchParams({ repositoryId });
+    return apiRequest<{ review: ReviewState }>(`/runs/${runId}/review?${query.toString()}`, { signal: options.signal });
+  },
+  getRunDiff(runId: number, repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    const query = new URLSearchParams({ repositoryId });
+    return apiRequest<DiffManifest>(`/runs/${runId}/diff?${query.toString()}`, { signal: options.signal });
+  },
+  getRunDiffFull(runId: number, repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    const query = new URLSearchParams({ repositoryId });
+    return apiTextRequest(`/runs/${runId}/diff/full?${query.toString()}`, { signal: options.signal });
+  },
+  getRunEvents(runId: number, repositoryId: string, params: { limit?: number; offset?: number; signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
     if (params.limit) query.set('limit', String(params.limit));
     if (params.offset) query.set('offset', String(params.offset));
@@ -188,44 +229,44 @@ export const api = {
       runId: number;
       events: RunEvent[];
       pagination: { limit: number; offset: number; total: number; nextOffset: number | null };
-    }>(`/runs/${runId}/events?${query.toString()}`);
+    }>(`/runs/${runId}/events?${query.toString()}`, { signal: params.signal });
   },
-  verifyRun(runId: number, repositoryId: string) {
+  verifyRun(runId: number, repositoryId: string, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
-    return apiRequest<{ run: RunSummary; gate: ReviewGate }>(`/runs/${runId}/verify?${query.toString()}`, { method: 'POST', body: {} });
+    return apiRequest<{ run: RunSummary; gate: ReviewGate }>(`/runs/${runId}/verify?${query.toString()}`, { method: 'POST', body: {}, signal: options.signal });
   },
-  approveRun(runId: number, repositoryId: string, actor: string) {
+  approveRun(runId: number, repositoryId: string, actor: string, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
     return apiRequest<{ run: RunSummary; gate: ReviewGate; approval: Record<string, unknown> }>(
       `/runs/${runId}/approve?${query.toString()}`,
-      { method: 'POST', body: { actor } }
+      { method: 'POST', body: { actor }, signal: options.signal }
     );
   },
-  publishRun(runId: number, repositoryId: string, body: Record<string, unknown>) {
+  publishRun(runId: number, repositoryId: string, body: Record<string, unknown>, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
     return apiRequest<{ publication: Publication; reconciled: boolean; gate: ReviewGate }>(
       `/runs/${runId}/publish?${query.toString()}`,
-      { method: 'POST', body }
+      { method: 'POST', body, signal: options.signal }
     );
   },
-  getPublication(runId: number, repositoryId: string, refresh = false) {
+  getPublication(runId: number, repositoryId: string, refresh = false, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
     if (refresh) query.set('refresh', 'true');
-    return apiRequest<{ publication: Publication | null }>(`/runs/${runId}/publication?${query.toString()}`);
+    return apiRequest<{ publication: Publication | null }>(`/runs/${runId}/publication?${query.toString()}`, { signal: options.signal });
   },
-  cancelRun(runId: number, repositoryId: string, reason = 'cancelled_by_operator') {
+  cancelRun(runId: number, repositoryId: string, reason = 'cancelled_by_operator', options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
     return apiRequest<{ run: RunSummary; alreadyCancelled: boolean; cancellationRequested: boolean }>(
       `/runs/${runId}/cancel?${query.toString()}`,
-      { method: 'POST', body: { reason } }
+      { method: 'POST', body: { reason }, signal: options.signal }
     );
   },
-  reconcileRun(runId: number, repositoryId: string, body: { actor: string; action: 'retry' | 'fail' | 'cancel'; note?: string }) {
+  reconcileRun(runId: number, repositoryId: string, body: { actor: string; action: 'retry' | 'fail' | 'cancel'; note?: string }, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
-    return apiRequest<{ run: RunSummary }>(`/runs/${runId}/reconcile?${query.toString()}`, { method: 'POST', body });
+    return apiRequest<{ run: RunSummary }>(`/runs/${runId}/reconcile?${query.toString()}`, { method: 'POST', body, signal: options.signal });
   },
-  followUpRun(runId: number, repositoryId: string, body: { humanResponse: string; actor: string; runnerSelection?: { runnerId?: string } | null }) {
+  followUpRun(runId: number, repositoryId: string, body: { humanResponse: string; actor: string; runnerSelection?: { runnerId?: string } | null }, options: { signal?: AbortSignal } = {}) {
     const query = new URLSearchParams({ repositoryId });
-    return apiRequest<{ run: RunSummary }>(`/runs/${runId}/follow-up?${query.toString()}`, { method: 'POST', body });
+    return apiRequest<{ run: RunSummary }>(`/runs/${runId}/follow-up?${query.toString()}`, { method: 'POST', body, signal: options.signal });
   }
 };

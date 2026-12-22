@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError, getPortalKey, setPortalKey } from '../api';
 import type {
@@ -37,53 +37,107 @@ const inspectingPr = ref(false);
 
 const selectedRepo = computed(() => repositories.value.find(repo => repo.repositoryId === selectedRepoId.value) || null);
 
+const activeRequests = new Set<AbortController>();
+let repositoriesRequestSeq = 0;
+let runsRequestSeq = 0;
+
+function isAbortError(err: unknown) {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 function errorMessage(err: unknown) {
+  if (isAbortError(err)) return '';
   return err instanceof ApiError ? `${err.message} (${err.code})` : err instanceof Error ? err.message : 'Request failed';
+}
+
+function beginRequest() {
+  const controller = new AbortController();
+  activeRequests.add(controller);
+  return controller;
+}
+
+function endRequest(controller: AbortController) {
+  activeRequests.delete(controller);
+}
+
+function cancelActiveRequests() {
+  for (const controller of activeRequests) controller.abort();
+  activeRequests.clear();
+}
+
+function resetRepositoryState() {
+  cancelActiveRequests();
+  preparedTask.value = null;
+  runnerChoice.value = '';
+  verifiedRepository.value = null;
+  inspectedPr.value = null;
+  loadingRuns.value = false;
+  error.value = '';
+  message.value = '';
+  runs.value = [];
+  const repo = selectedRepo.value;
+  allowedBaseText.value = repo?.publicationPolicy.allowedBaseBranches.join(', ') || '';
 }
 
 async function loadRepositories() {
   if (!getPortalKey()) return;
+  const controller = beginRequest();
+  const seq = ++repositoriesRequestSeq;
   loading.value = true;
   error.value = '';
   try {
-    const result = await api.listRepositories();
+    const result = await api.listRepositories({ signal: controller.signal });
+    if (seq !== repositoriesRequestSeq) return;
     repositories.value = result.repositories;
-    if (!selectedRepoId.value && repositories.value.length > 0) {
+    const routeRepositoryId = typeof route.params.repositoryId === 'string' ? route.params.repositoryId : '';
+    if (routeRepositoryId && repositories.value.some(repo => repo.repositoryId === routeRepositoryId)) {
+      if (routeRepositoryId !== selectedRepoId.value) {
+        selectedRepoId.value = routeRepositoryId;
+        resetRepositoryState();
+      }
+    } else if (routeRepositoryId && repositories.value.length > 0) {
+      // An unknown/unavailable route repository should not silently display a different repo's work.
+      selectedRepoId.value = routeRepositoryId;
+      resetRepositoryState();
+    } else if (!selectedRepoId.value && repositories.value.length > 0) {
       selectedRepoId.value = repositories.value[0].repositoryId;
+      router.replace({ name: 'project', params: { repositoryId: selectedRepoId.value } });
     }
     const repo = selectedRepo.value;
     if (repo) {
       allowedBaseText.value = repo.publicationPolicy.allowedBaseBranches.join(', ');
     }
   } catch (err) {
-    error.value = errorMessage(err);
+    if (seq === repositoriesRequestSeq) error.value = errorMessage(err);
   } finally {
-    loading.value = false;
+    endRequest(controller);
+    if (seq === repositoriesRequestSeq) loading.value = false;
   }
 }
 
 async function selectRepo(repositoryId: string) {
+  if (!repositoryId || repositoryId === selectedRepoId.value) return;
   selectedRepoId.value = repositoryId;
-  router.replace({ name: 'project', params: { repositoryId } });
-  const repo = selectedRepo.value;
-  allowedBaseText.value = repo?.publicationPolicy.allowedBaseBranches.join(', ') || '';
-  preparedTask.value = null;
-  runnerChoice.value = '';
-  verifiedRepository.value = null;
-  inspectedPr.value = null;
+  resetRepositoryState();
+  await router.replace({ name: 'project', params: { repositoryId } });
   await loadRuns();
 }
 
 async function loadRuns() {
   if (!selectedRepoId.value || !getPortalKey()) return;
+  const requestedRepo = selectedRepoId.value;
+  const controller = beginRequest();
+  const seq = ++runsRequestSeq;
   loadingRuns.value = true;
   try {
-    const result = await api.listRuns(selectedRepoId.value, { limit: 50 });
+    const result = await api.listRuns(requestedRepo, { limit: 50, signal: controller.signal });
+    if (seq !== runsRequestSeq || selectedRepoId.value !== requestedRepo) return;
     runs.value = result.runs;
   } catch (err) {
-    error.value = errorMessage(err);
+    if (seq === runsRequestSeq && selectedRepoId.value === requestedRepo) error.value = errorMessage(err);
   } finally {
-    loadingRuns.value = false;
+    endRequest(controller);
+    if (seq === runsRequestSeq) loadingRuns.value = false;
   }
 }
 
@@ -95,104 +149,142 @@ function signIn() {
 function signOut() {
   setPortalKey('');
   portalKey.value = '';
+  repositoriesRequestSeq += 1;
+  runsRequestSeq += 1;
+  cancelActiveRequests();
+  repositoryResetAll();
+}
+
+function repositoryResetAll() {
   repositories.value = [];
+  selectedRepoId.value = '';
   runs.value = [];
   preparedTask.value = null;
+  runnerChoice.value = '';
+  verifiedRepository.value = null;
+  inspectedPr.value = null;
+  allowedBaseText.value = '';
+  error.value = '';
+  message.value = '';
+  loading.value = false;
+  loadingRuns.value = false;
 }
 
 async function saveRunnerSettings(payload: { enabledRunners: string[]; defaultRunner: string }) {
   if (!selectedRepoId.value) return;
+  const repositoryId = selectedRepoId.value;
+  const controller = beginRequest();
   savingSettings.value = true;
   error.value = '';
   message.value = '';
   try {
-    const result = await api.updateRunnerSettings(selectedRepoId.value, payload);
-    const index = repositories.value.findIndex(repo => repo.repositoryId === selectedRepoId.value);
+    const result = await api.updateRunnerSettings(repositoryId, payload);
+    if (selectedRepoId.value !== repositoryId) return;
+    const index = repositories.value.findIndex(repo => repo.repositoryId === repositoryId);
     if (index >= 0) repositories.value[index] = result.settings;
     message.value = 'Runner settings saved. Changes affect future runs only.';
   } catch (err) {
-    error.value = errorMessage(err);
+    if (selectedRepoId.value === repositoryId) error.value = errorMessage(err);
   } finally {
-    savingSettings.value = false;
+    endRequest(controller);
+    if (selectedRepoId.value === repositoryId) savingSettings.value = false;
   }
 }
 
 async function savePublicationPolicy() {
   if (!selectedRepoId.value) return;
+  const repositoryId = selectedRepoId.value;
   savingPolicy.value = true;
   error.value = '';
   message.value = '';
   try {
     const branches = allowedBaseText.value.split(',').map(item => item.trim()).filter(Boolean);
-    const result = await api.updatePublicationSettings(selectedRepoId.value, { allowedBaseBranches: branches });
+    const result = await api.updatePublicationSettings(repositoryId, { allowedBaseBranches: branches });
+    if (selectedRepoId.value !== repositoryId) return;
     const repo = selectedRepo.value;
     if (repo) repo.publicationPolicy = result.settings;
     message.value = 'Publishing settings saved.';
   } catch (err) {
-    error.value = errorMessage(err);
+    if (selectedRepoId.value === repositoryId) error.value = errorMessage(err);
   } finally {
-    savingPolicy.value = false;
+    if (selectedRepoId.value === repositoryId) savingPolicy.value = false;
   }
 }
 
 async function verifyRepository() {
   if (!selectedRepoId.value) return;
+  const repositoryId = selectedRepoId.value;
   error.value = '';
   try {
-    const result = await api.verifyRepository(selectedRepoId.value);
+    const result = await api.verifyRepository(repositoryId);
+    if (selectedRepoId.value !== repositoryId) return;
     verifiedRepository.value = result.repository;
     message.value = 'GitHub repository identity and permissions verified.';
   } catch (err) {
-    error.value = errorMessage(err);
+    if (selectedRepoId.value === repositoryId) error.value = errorMessage(err);
   }
 }
 
 async function launch() {
   if (!preparedTask.value || !selectedRepoId.value) return;
+  const repositoryId = selectedRepoId.value;
+  const task = preparedTask.value;
+  const controller = beginRequest();
   launching.value = true;
   error.value = '';
   message.value = '';
   try {
-    const body = {
-      task: preparedTask.value,
+    const body: Parameters<typeof api.launchRun>[0] = {
+      task,
       ...(runnerChoice.value ? { runnerSelection: { runnerId: runnerChoice.value } } : {})
     };
     const result = await api.launchRun(body);
+    if (selectedRepoId.value !== repositoryId) return;
     message.value = `Queued run #${result.run.id} with ${result.run.runner.id} (${result.run.runner.selectionSource === 'manual_override' ? 'manual selection' : 'repo default'}).`;
+    preparedTask.value = null;
     await loadRuns();
   } catch (err) {
-    error.value = errorMessage(err);
+    if (selectedRepoId.value === repositoryId) error.value = errorMessage(err);
   } finally {
-    launching.value = false;
+    endRequest(controller);
+    if (selectedRepoId.value === repositoryId) launching.value = false;
   }
 }
 
 async function inspectPr() {
   if (!selectedRepoId.value || !prNumber.value) return;
+  const repositoryId = selectedRepoId.value;
   inspectingPr.value = true;
   error.value = '';
   inspectedPr.value = null;
   try {
-    const result = await api.inspectPullRequest(selectedRepoId.value, Number(prNumber.value));
+    const result = await api.inspectPullRequest(repositoryId, Number(prNumber.value));
+    if (selectedRepoId.value !== repositoryId) return;
     inspectedPr.value = result.pullRequest;
   } catch (err) {
-    error.value = errorMessage(err);
+    if (selectedRepoId.value === repositoryId) error.value = errorMessage(err);
   } finally {
-    inspectingPr.value = false;
+    if (selectedRepoId.value === repositoryId) inspectingPr.value = false;
   }
 }
 
-onMounted(async () => {
-  if (portalKey.value) {
-    await loadRepositories();
-    await loadRuns();
-  }
+async function initializeProject() {
+  if (!getPortalKey()) return;
+  await loadRepositories();
+  await loadRuns();
+}
+
+onMounted(initializeProject);
+
+watch(() => route.params.repositoryId, value => {
+  const routeId = typeof value === 'string' ? value : '';
+  if (!routeId || routeId === selectedRepoId.value || !getPortalKey()) return;
+  selectedRepoId.value = routeId;
+  resetRepositoryState();
+  loadRuns();
 });
 
-watch(selectedRepoId, () => {
-  const repo = selectedRepo.value;
-  if (repo) allowedBaseText.value = repo.publicationPolicy.allowedBaseBranches.join(', ');
-});
+onBeforeUnmount(cancelActiveRequests);
 </script>
 
 <template>
@@ -262,7 +354,13 @@ watch(selectedRepoId, () => {
         </div>
 
         <div class="two-panel-grid">
-          <IssueImportPanel :repository-id="selectedRepo.repositoryId" :busy="launching" @task-ready="preparedTask = $event" />
+          <IssueImportPanel
+            :key="selectedRepo.repositoryId"
+            :repository-id="selectedRepo.repositoryId"
+            :busy="launching"
+            @task-ready="preparedTask = $event"
+            @task-invalidated="preparedTask = null"
+          />
 
           <section class="card" aria-labelledby="launch-heading">
             <h3 id="launch-heading">Launch run</h3>

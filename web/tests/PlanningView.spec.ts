@@ -30,6 +30,8 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
   let items: any[];
   let dependencies: Array<{ itemId: number; dependsOnItemId: number }>;
   let issueRequests: string[];
+  let createdItemTitles: string[];
+  let failNextDependency: boolean;
 
   beforeEach(() => {
     setPortalKey('test_portal_secret');
@@ -37,6 +39,8 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
     items = [];
     dependencies = [];
     issueRequests = [];
+    createdItemTitles = [];
+    failNextDependency = false;
 
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -94,6 +98,7 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
           ...body
         };
         items.push(item);
+        createdItemTitles.push(String(body.title));
         return json(201, { item: decoratedItem(item) });
       }
       const itemMatch = url.match(/^\/api\/planning\/items\/(\d+)$/);
@@ -106,6 +111,10 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
       if (depMatch && method === 'POST') {
         const itemId = Number(depMatch[1]);
         const dependsOnItemId = Number(body.dependsOnItemId);
+        if (failNextDependency) {
+          failNextDependency = false;
+          return json(500, { error: 'Dependency service temporarily unavailable', code: 'DEPENDENCY_SAVE_FAILED' });
+        }
         if (dependencies.some(dep => dep.itemId === itemId && dep.dependsOnItemId === dependsOnItemId)) {
           return json(409, { error: 'Dependency already exists', code: 'DEPENDENCY_EXISTS' });
         }
@@ -251,11 +260,12 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
     expect(wrapper.text()).toContain('Depends on:');
     expect(wrapper.text()).toContain('#1 API: add contactPreference');
 
-    // Start run blocked until dependency is done.
+    // Start run is disabled with an explanation until the known dependency is done.
     const uiCardBlocked = wrapper.findAll('.planning-item')[1];
-    await uiCardBlocked.findAll('button').find(button => button.text() === 'Start run')!.trigger('click');
-    await flushPromises();
-    expect(wrapper.find('[role="alert"]').text()).toContain('Dependencies must be merged/done');
+    const blockedStart = uiCardBlocked.findAll('button').find(button => button.text() === 'Start run')!;
+    expect(blockedStart.attributes('disabled')).toBeDefined();
+    expect(uiCardBlocked.text()).toContain('Finish dependencies before starting');
+    expect(uiCardBlocked.text()).toContain('#1 API: add contactPreference (planned)');
 
     // Mark dependency done then start the dependent task.
     const apiCardAfter = wrapper.findAll('.planning-item')[0];
@@ -310,5 +320,65 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
     await card.find('form.planning-form').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('GitHub issue acme-permits#88');
+  });
+
+  it('keeps dependency selectors per item and retries a failed dependency without duplicating the item', async () => {
+    const { wrapper } = await mountPlanning();
+    await wrapper.find('#epic-title').setValue('Retry epic');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    const epicCard = wrapper.find('.epic-card');
+
+    await epicCard.find('input[id^="task-ref-"]').setValue('first');
+    await epicCard.find('input[id^="item-title-"]').setValue('First item');
+    await epicCard.find('textarea[id^="criteria-"]').setValue('Criterion');
+    await epicCard.find('input[id^="base-commit-"]').setValue('45d04b4');
+    await epicCard.find('input[id^="scope-"]').setValue('src/a.js');
+    await epicCard.find('form.planning-form').trigger('submit');
+    await flushPromises();
+
+    await epicCard.find('input[id^="task-ref-"]').setValue('second');
+    await epicCard.find('input[id^="item-title-"]').setValue('Second item');
+    await epicCard.find('textarea[id^="criteria-"]').setValue('Criterion');
+    await epicCard.find('input[id^="base-commit-"]').setValue('45d04b4');
+    await epicCard.find('input[id^="scope-"]').setValue('src/b.js');
+    await epicCard.find('form.planning-form').trigger('submit');
+    await flushPromises();
+
+    let cards = wrapper.findAll('.planning-item');
+    expect(cards.length).toBe(2);
+    const firstSelect = cards[0].find('select[id^="dep-"]');
+    const secondSelect = cards[1].find('select[id^="dep-"]');
+    await firstSelect.setValue('2');
+    expect((firstSelect.element as HTMLSelectElement).value).toBe('2');
+    expect((secondSelect.element as HTMLSelectElement).value).toBe('');
+
+    // Partial save: the item is created, then the dependency fails.
+    failNextDependency = true;
+    cards = wrapper.findAll('.planning-item');
+    await cards[1].find('select[id^="dep-"]').setValue('1');
+    await epicCard.find('input[id^="task-ref-"]').setValue('partial');
+    await epicCard.find('input[id^="item-title-"]').setValue('Partial dependency item');
+    await epicCard.find('textarea[id^="criteria-"]').setValue('Criterion');
+    await epicCard.find('input[id^="base-commit-"]').setValue('45d04b4');
+    await epicCard.find('input[id^="scope-"]').setValue('src/c.js');
+    const depSelects = epicCard.findAll('select[id^="dep-"]');
+    await depSelects[depSelects.length - 1].setValue('1');
+    await epicCard.find('form.planning-form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toContain('Dependency service temporarily unavailable');
+    expect(wrapper.find('[role="alert"]').text()).toContain('without creating another item');
+    expect(createdItemTitles.filter(title => title === 'Partial dependency item').length).toBe(1);
+    expect(wrapper.text()).toContain('Partial dependency item');
+
+    // Retry saves only the dependency against the already-created item.
+    const retryForm = wrapper.find('.add-item-panel form.planning-form');
+    await retryForm.trigger('submit');
+    await flushPromises();
+    expect(createdItemTitles.filter(title => title === 'Partial dependency item').length).toBe(1);
+    const partialItem = wrapper.findAll('.planning-item').find(card => card.find('.planning-item-head strong').text() === 'Partial dependency item')!;
+    expect(partialItem.text()).toContain('Depends on:');
+    expect(partialItem.text()).toContain('#1 First item');
   });
 });

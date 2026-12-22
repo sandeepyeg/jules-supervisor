@@ -4,7 +4,18 @@
 
 Agent Supervisor is evolving from a Google Jules orchestration dashboard into a self-hosted developer tool for taking a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human PR review. The existing Jules workflow and dashboard remain in place until the new flow is verified.
 
-Agent Supervisor foundation docs: [`docs/agent-supervisor/`](./docs/agent-supervisor/).
+Agent Supervisor docs: [`docs/agent-supervisor/`](./docs/agent-supervisor/) · [repo-level plan tracker](./PLAN.md) · [release notes](./docs/agent-supervisor/release-notes.md) · [runner setup](./docs/agent-supervisor/runner-setup.md) · [GitHub setup](./docs/agent-supervisor/github-setup.md) · [cutover/rollback](./docs/agent-supervisor/cutover.md).
+
+New Vue app (after `npm run web:build`) is served under `/app`: public homepage `/app/`, synthetic recorded demo `/app/demo`, operator workspace `/app/projects`. The legacy dashboard remains at `/` until cutover.
+
+```bash
+npm run agent:preflight
+npm run agent:isolation-check
+npm run web:build
+npm run web:type-check
+npm run web:test
+npm run web:test:e2e
+```
 
 The original Jules Supervisor is a Node.js orchestration dashboard for supervising Google Jules coding sessions. It coordinates task execution, handles task dependencies, monitors session state, routes Jules questions to AI models or a human developer, and keeps pull-request automation inside a safer phase-branch workflow.
 

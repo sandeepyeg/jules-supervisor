@@ -40,6 +40,7 @@ import {
   syncPublicationStatus
 } from '../agent/publication.js';
 import { getCheckResults as loadCheckResults } from '../agent/runRepository.js';
+import { launchFallbackAttempt } from '../agent/routingFallback.js';
 
 const router = express.Router();
 router.use(portalAuth);
@@ -330,6 +331,28 @@ router.get('/:id/publication', async (req, res) => {
       });
     }
     res.json({ publication: presentPublication(publication) });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/runs/:id/fallback
+ * Controlled fallback to another runner as a distinct recorded attempt, only
+ * after the prior attempt stopped/reconciled and policy permits it.
+ */
+router.post('/:id/fallback', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const nextRun = await launchFallbackAttempt({
+      runId: run.id,
+      actor: req.body?.actor,
+      nextRunnerId: req.body?.nextRunnerId,
+      approved: req.body?.approved === true,
+      env: process.env
+    });
+    res.status(201).json({ run: presentRun(nextRun) });
   } catch (error) {
     sendError(res, error);
   }

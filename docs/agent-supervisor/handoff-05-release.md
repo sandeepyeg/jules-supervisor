@@ -1,0 +1,12 @@
+# Handoff 05 — Release and later milestone (AS-27–30, AS-36–39)
+
+- AS-27 `[x]`: cutover guard `AGENT_LEGACY_JULES_ENABLED=false` (server poller + task launch), explicit per-repo defaults required, UI/API manual selection verified for all runners in tests, additive schema preserves legacy data, pause/rollback documented (`cutover.md`).
+- AS-28 `[x]`: release/setup/cutover/docs: `runner-setup.md`, `github-setup.md`, `cutover.md`, `release-notes.md`, `routing.md`; demo vs real modes, logs, runner contract extension, per-repo defaults/follow-up.
+- AS-29 `[~]`: automated tests, schema/cutover checks, server smoke, CLI versions and blockers recorded in `evidence.md`; live isolated runner smoke and live MySQL old-data copy pending environmental blockers.
+- AS-30 `[~]`: feature branch contains complete change set and PR summary/evidence; remote push/PR publication pending explicit authorization.
+- AS-36 `[x]`: routing evidence API with elapsed/check/rework/cost and explicit unknowns.
+- AS-37 `[x]`: validated opt-in policy + recommendation mode API; no auto launch/persist.
+- AS-38 `[x]`: automatic selection filters ineligible then ranks; manual authoritative; repo default retained; policy version/reason/recommendation recorded on attempt and event.
+- AS-39 `[x]`: controlled fallback policy/enforcement (approval, reason allowlist, denied runners, attempt/budget limits, unknown cost, reconciliation, no concurrent duplicate, distinct attempt, context sharing allowlist).
+
+Tests: `tests/agentRouting.test.js`, `tests/agentSchemaCutover.test.js`.

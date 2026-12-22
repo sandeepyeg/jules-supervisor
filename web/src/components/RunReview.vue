@@ -35,6 +35,16 @@ function formatTimestamp(value: string | null) {
   if (!value) return '—';
   return value.replace('T', ' ').replace(/\.\d+Z$/, 'Z');
 }
+
+function selectionSourceLabel(source: string) {
+  const labels: Record<string, string> = {
+    manual_override: 'Manual selection',
+    repo_default: 'Repo default',
+    routing_policy: 'Routing policy',
+    fallback: 'Approved fallback'
+  };
+  return labels[source] || source;
+}
 </script>
 
 <template>
@@ -73,7 +83,7 @@ function formatTimestamp(value: string | null) {
           <div class="runner-chip">
             <span>Runner</span>
             <strong>{{ run.runner.id }}@{{ run.runner.version || 'unknown' }}</strong>
-            <span class="subtle">{{ run.runner.selectionSource === 'manual_override' ? 'Manual selection' : 'Repo default' }}</span>
+            <span class="subtle">{{ selectionSourceLabel(run.runner.selectionSource) }}</span>
           </div>
           <slot name="actions" />
         </div>

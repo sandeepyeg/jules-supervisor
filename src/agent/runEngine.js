@@ -23,6 +23,7 @@ import {
 } from './runStates.js';
 import { assertRepositoryAuthorized } from './repositoryAccess.js';
 import { resolveRunnerSelection, RunnerUnavailableError } from './runnerConfig.js';
+import { resolveLaunchRunner } from './routingPolicy.js';
 import {
   normalizeProgressEvent,
   normalizeRunnerResult
@@ -69,7 +70,9 @@ export async function launchRun({
   attempt = 1,
   parentRunId = null,
   launchKey = null,
-  followUpContext = null
+  followUpContext = null,
+  selectionSourceOverride = null,
+  routingMetadata = null
 }) {
   const contract = assertTaskContract(task);
   const repositoryId = contract.repositoryId;
@@ -118,7 +121,9 @@ export async function launchRun({
     }
   }
 
-  const selection = await resolveRunnerSelection({ repositoryId, explicitRunnerId });
+  const selection = await resolveLaunchRunner({ repositoryId, explicitRunnerId, task: contract });
+  const effectiveSelectionSource = selectionSourceOverride || selection.selectionSource;
+  const routing = routingMetadata || selection.routing || null;
 
   const created = await createRunRecord({
     taskRef,
@@ -127,11 +132,14 @@ export async function launchRun({
     parentRunId,
     runnerId: selection.runnerId,
     runnerVersion: selection.runnerVersion,
-    runnerSelectionSource: selection.selectionSource,
+    runnerSelectionSource: effectiveSelectionSource,
     taskContract: contract,
     baseCommit: contract.baseCommit,
     launchKey,
-    followUpContext
+    followUpContext,
+    routingPolicyVersion: routing?.policyVersion ?? null,
+    routingReason: routing?.reason ?? null,
+    routingRecommendation: routing?.recommendation ?? null
   });
 
   await appendRunEvent(created.id, {
@@ -142,7 +150,10 @@ export async function launchRun({
       attempt,
       runnerId: selection.runnerId,
       runnerVersion: selection.runnerVersion,
-      selectionSource: selection.selectionSource,
+      selectionSource: effectiveSelectionSource,
+      routingPolicyVersion: routing?.policyVersion ?? null,
+      routingReason: routing?.reason ?? null,
+      routingRecommendation: routing?.recommendation ?? null,
       baseCommit: contract.baseCommit,
       contractVersion: contract.contractVersion
     },

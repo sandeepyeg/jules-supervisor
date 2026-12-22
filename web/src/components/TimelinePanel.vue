@@ -7,10 +7,20 @@ function payloadOf(event: RunEvent): Record<string, any> {
   return (event.payload || {}) as Record<string, any>;
 }
 
+function selectionLabel(source: string) {
+  const labels: Record<string, string> = {
+    manual_override: 'manual override',
+    repo_default: 'repo default',
+    routing_policy: 'routing policy',
+    fallback: 'approved fallback'
+  };
+  return labels[source] || source;
+}
+
 function describeEvent(event: RunEvent): string {
   const p = payloadOf(event);
   const runnerSelection = p.selectionSource
-    ? `resolved runner ${p.runnerId}@${p.runnerVersion} (${p.selectionSource === 'manual_override' ? 'manual override' : 'repo default'})`
+    ? `resolved runner ${p.runnerId}@${p.runnerVersion} (${selectionLabel(String(p.selectionSource))})`
     : null;
   switch (event.type) {
     case 'run.created':
@@ -46,6 +56,8 @@ function describeEvent(event: RunEvent): string {
       return describePublicationEvent(event.type, p);
     case 'publication.status':
       return `PR #${p.prNumber ?? ''} status ${p.from || ''} → ${p.to || ''}`;
+    case 'fallback.created':
+      return `Fallback attempt #${p.nextAttempt ?? ''} queued on ${p.nextRunnerId || 'runner'} after ${p.previousFailureReason || 'failure'}`;
     default:
       return p.message || event.type;
   }

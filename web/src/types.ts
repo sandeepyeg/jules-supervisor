@@ -40,7 +40,7 @@ export interface TaskContract {
 export interface RunnerRef {
   id: string;
   version: string | null;
-  selectionSource: 'manual_override' | 'repo_default';
+  selectionSource: 'manual_override' | 'repo_default' | 'routing_policy' | 'fallback';
 }
 
 export interface CheckResult {
@@ -72,6 +72,12 @@ export interface RunSummary {
   changedFiles: string[];
   costUsd: number | null;
   followUp: Record<string, unknown> | null;
+  routing?: {
+    policyVersion: number | null;
+    reason: string | null;
+    recommendation: string | null;
+  };
+  reviewReworkCount?: number;
   terminalReason: string | null;
   outcomeSummary: string | null;
   question: string | null;

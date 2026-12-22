@@ -26,6 +26,18 @@ import {
 import {
   inspectExternalPullRequest
 } from '../agent/publication.js';
+import {
+  getRoutingPolicy,
+  setRoutingPolicy,
+  presentRoutingPolicy,
+  recommendRunner
+} from '../agent/routingPolicy.js';
+import {
+  collectRoutingEvidence
+} from '../agent/routingEvidence.js';
+import {
+  validateTaskContract
+} from '../agent/taskContract.js';
 
 const router = express.Router();
 router.use(portalAuth);
@@ -56,6 +68,10 @@ async function loadSettings(repositoryId) {
     repositoryId,
     await getPublicationPolicy(repositoryId)
   );
+  const routingPolicy = presentRoutingPolicy(
+    repositoryId,
+    await getRoutingPolicy(repositoryId)
+  );
   let githubConfigured = false;
   try {
     const gh = getGitHubConfig(process.env);
@@ -63,12 +79,80 @@ async function loadSettings(repositoryId) {
   } catch {
     githubConfigured = false;
   }
-  return { ...settings, publicationPolicy, githubConfigured };
+  return { ...settings, publicationPolicy, routingPolicy, githubConfigured };
 }
 
 function repositoryIdFromParam(req) {
   return decodeURIComponent(req.params.repositoryId);
 }
+
+/**
+ * GET/PUT /api/repositories/:repositoryId/routing-settings
+ * Smart-routing policy is opt-in and off by default; manual choice remains authoritative.
+ */
+router.get('/:repositoryId/routing-settings', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const policy = await getRoutingPolicy(repositoryId);
+    res.json({ settings: presentRoutingPolicy(repositoryId, policy) });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+router.put('/:repositoryId/routing-settings', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const policy = await setRoutingPolicy(repositoryId, req.body || {});
+    res.json({ settings: presentRoutingPolicy(repositoryId, policy) });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/repositories/:repositoryId/routing-recommendation
+ * Proposes a runner + reason; does not launch or persist a run.
+ */
+router.post('/:repositoryId/routing-recommendation', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const validation = validateTaskContract(req.body?.task);
+    if (!validation.ok) {
+      return res.status(400).json({
+        error: `Invalid task contract: ${validation.errors.join('; ')}`,
+        code: 'INVALID_TASK_CONTRACT',
+        errors: validation.errors
+      });
+    }
+    const result = await recommendRunner({
+      repositoryId,
+      task: validation.contract,
+      env: process.env
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/repositories/:repositoryId/routing-evidence
+ * Comparable per-runner evidence with unknowns explicit; no claim of best runner.
+ */
+router.get('/:repositoryId/routing-evidence', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const evidence = await collectRoutingEvidence({ repositoryId, env: process.env });
+    res.json({ evidence });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
 
 /**
  * POST /api/repositories/:repositoryId/verify-github

@@ -35,7 +35,18 @@ export function buildTaskPrompt({ task, followUp = null }) {
     task.instructions ? `Additional instructions:\n${task.instructions}` : null
   ].filter(Boolean);
 
-  if (followUp) {
+  if (followUp?.fallbackFromRunId) {
+    const shared = followUp.sharedContext || {};
+    sections.push([
+      '## Fallback context',
+      'This is a distinct attempt on a different runner after the previous attempt stopped.',
+      `Previous attempt: ${followUp.previousAttempt} (${followUp.previousRunnerId || 'unknown runner'})`,
+      `Previous failure reason: ${followUp.previousFailureReason || 'unknown'}`,
+      shared.previousSummary ? `Shared previous summary: ${shared.previousSummary}` : 'Shared previous summary: (not shared by policy)',
+      shared.previousQuestion ? `Shared previous question: ${shared.previousQuestion}` : 'Shared previous question: (not shared by policy)',
+      shared.issueSnapshot?.title ? `Issue snapshot: ${shared.issueSnapshot.title}` : null
+    ].filter(Boolean).join('\n'));
+  } else if (followUp) {
     sections.push([
       '## Follow-up context',
       'A previous attempt stopped for human input. Retain this context while producing the corrected attempt.',

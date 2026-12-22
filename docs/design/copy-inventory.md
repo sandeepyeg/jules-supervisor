@@ -30,7 +30,7 @@ Status: proposed copy for the Stage A wireframes and Stage B implementation; **n
 | Signed in, no repository | `Agent Supervisor` · `Help` · account menu; screen title `Connect your first project` |
 | Setup incomplete | Project selector (`sample/permits`) · `Help` · account menu; nav `Work (finish setup)`, `Project settings` |
 | Project ready | Project selector (`sample/permits`) · `Help` · account menu; nav `Work`, `Planning` (secondary), `Project settings` (secondary) |
-| Task detail | `← Work` · task title · `Attempt 2` · status; tabs `Overview`, `Changes`, `Checks`, `Activity` |
+| Task detail | `Back to Work`; task title; `Attempt 2`; status; tabs `Overview`, `Changes`, `Checks`, `Activity` |
 
 ## 3. Work screen copy
 

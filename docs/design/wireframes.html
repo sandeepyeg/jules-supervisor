@@ -83,6 +83,11 @@
   .wireframe .btn.danger { color: var(--red); border-color: #d6aeae; background: #fff; }
   .wireframe .btn.small { min-height: 30px; padding: 5px 9px; font-size: 12.5px; }
   .wireframe .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .back-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 7px 11px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; color: var(--green-dark); font-weight: 700; white-space: nowrap; text-decoration: none; box-shadow: 0 1px 0 rgba(18,38,27,.04); }
+  .back-button:hover { background: var(--green-soft); border-color: #a9c8b5; }
+  .back-button:active { background: #e0eee5; }
+  .back-arrow { font-size: 16px; line-height: 1; }
+  .page-back-row { margin: 0 0 10px; }
   .link-button { border: 0; background: transparent; padding: 4px 2px; color: var(--green-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .link-btn { cursor: default; }
   .link { color: var(--green-dark); font-weight: 600; text-decoration: none; }
@@ -301,6 +306,7 @@
   .device-frame.mobile .detail-action-buttons { width: 100%; }
   .device-frame.mobile .detail-action-buttons .btn { flex: 1 1 auto; }
   .device-frame.mobile .detail-header .header-left { gap: 6px; }
+  .device-frame.mobile .back-button { min-height: 44px; padding: 8px 12px; }
   .device-frame.mobile .detail-title { flex: 1 1 100%; order: 3; font-size: 15px; }
   .device-frame.mobile .tabs { gap: 0; }
   .device-frame.mobile .tab-btn { padding: 8px 7px; font-size: 13px; }
@@ -1669,9 +1675,9 @@ diff --git a/src/form.js b/src/form.js
       ${workspaceHeader({ active: 'settings' })}
       ${prototypeNoteHtml()}
       <main class="setup-main">
+        <div class="page-back-row"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="page-heading">
           <div><p class="eyebrow">Secondary tool</p><h1>Project settings</h1><p class="muted">Connection, default agent, checks and draft-publication target for sample/permits.</p></div>
-          <button type="button" class="btn" data-action="back-work">← Work</button>
         </div>
         <div class="settings-grid">
           <section class="card settings-card" data-note="1">
@@ -1717,9 +1723,9 @@ diff --git a/src/form.js b/src/form.js
     return `<div class="setup-shell">
       ${workspaceHeader({ active: 'planning' })}
       <main class="setup-main">
+        <div class="page-back-row"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="page-heading">
           <div><p class="eyebrow">Secondary tool</p><h1>Planning</h1><p class="muted">Use Planning for multi-step stories and dependencies. For a single scoped change, start from Work with New task.</p></div>
-          <button type="button" class="btn" data-action="back-work">← Work</button>
         </div>
         <section class="card" data-note="1">
           <h2>Planning items</h2>
@@ -1856,9 +1862,9 @@ diff --git a/src/form.js b/src/form.js
       ${workspaceHeader({ active: 'work' })}
       ${prototypeNoteHtml()}
       <main class="workspace-main">
+        <div class="page-back-row"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="page-heading">
           <div><p class="eyebrow">Project work</p><h1>New task</h1><p class="muted">Describe one scoped change. Review the defaults and approved files before starting.</p></div>
-          <button type="button" class="btn" data-action="back-work">← Work</button>
         </div>
         ${task.submitError ? `<div class="notice error" role="alert" data-note="1"><strong>${escapeHtml(task.submitError.message)}</strong> ${escapeHtml(task.submitError.recovery)}<details class="details-box"><summary>Details</summary><code>${escapeHtml(task.submitError.code)}</code></details></div>` : ''}
         <div class="composer-layout">
@@ -1921,7 +1927,7 @@ diff --git a/src/form.js b/src/form.js
     const data = detailData['detail-review-ready'];
     return `<div class="detail-shell">
       <header class="wf-header detail-header">
-        <div class="header-left"><button type="button" class="link-button back-link" data-action="back-work">← Work</button><span class="divider" aria-hidden="true">·</span><span class="detail-title">${escapeHtml(data.title)}</span></div>
+        <div class="header-left"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button><span class="divider" aria-hidden="true">·</span><span class="detail-title">${escapeHtml(data.title)}</span></div>
         <div class="header-right"><span class="muted">Loading task…</span></div>
       </header>
       <main class="detail-main" data-note="1">
@@ -1936,7 +1942,7 @@ diff --git a/src/form.js b/src/form.js
   function renderDetailError() {
     return `<div class="detail-shell">
       <header class="wf-header detail-header">
-        <div class="header-left"><button type="button" class="link-button back-link" data-action="back-work">← Work</button></div>
+        <div class="header-left"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="header-right"><span class="muted">Task details unavailable</span></div>
       </header>
       <main class="detail-main" data-note="1">
@@ -1953,7 +1959,7 @@ diff --git a/src/form.js b/src/form.js
   function taskDetailHeader(data, scenarioId) {
     return `<header class="wf-header detail-header">
       <div class="header-left">
-        <button type="button" class="link-button back-link" data-action="back-work">← Work</button>
+        <button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button>
         <span class="divider" aria-hidden="true">·</span>
         <span class="detail-title">${escapeHtml(data.title)}</span>
         <span class="attempt-badge">Attempt ${escapeHtml(data.attempt)}</span>

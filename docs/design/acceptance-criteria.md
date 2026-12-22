@@ -45,7 +45,8 @@ Each criterion states observable behaviour, linked source fix, design artifact/s
 - **when** it loads, reloads, changes via link, or browser back/forward is used,
 - **then** header/nav/main/action match the matrix and the target content is loaded for the current route identity (not only on first mount).
 - Direct links to task/run and planning routes survive refresh, repository switching, and sign-in without rendering stale state from another route/repository.
-- **Evidence:** route-level/component tests for same-component navigation and back/forward; E2E deep links; screenshot matrix of desktop/mobile states.
+- Back navigation is a clearly labelled `Back to Work` button (not a small underlined text link) with arrow affordance, visible hover/focus/active states and a larger mobile hit area (44px minimum height); it appears in task detail and secondary pages before/above the page title and returns to Work without losing the current project context.
+- **Evidence:** route-level/component tests for same-component navigation and back/forward; E2E deep links; screenshot matrix of desktop/mobile states; keyboard/touch-target check for back navigation.
 
 ### AC-03 — Sign-in preserves destination; rejection stays recoverable; sign-out clears private state
 

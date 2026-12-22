@@ -186,7 +186,7 @@ export async function publishRunToDraftPR({
   }
   const cleanHead = headBranch.trim();
   const cleanBase = baseBranch.trim();
-  if (cleanHead.toLowerCase() === cleanBase.toLowerCase() || PROTECTED_BASE_BRANCHES.includes(cleanHead.toLowerCase())) {
+  if (cleanHead === cleanBase || PROTECTED_BASE_BRANCHES.includes(cleanHead.toLowerCase())) {
     throw new PublicationError('headBranch must be a dedicated non-protected branch distinct from baseBranch', 'INVALID_HEAD_BRANCH', 400);
   }
 

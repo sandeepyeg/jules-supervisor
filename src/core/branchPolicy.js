@@ -2,8 +2,8 @@
  * Shared merge-target safety policy.
  *
  * Protected branches can never be the target of an automated merge, regardless
- * of environment flags. Comparisons are case-insensitive for protection checks
- * without rewriting the original branch names.
+ * of environment flags. Protection checks are case-insensitive; branch identity
+ * comparisons are exact/case-sensitive because Git refs are distinct by case.
  */
 export const PROTECTED_MERGE_BRANCHES = Object.freeze(['main', 'master', 'develop']);
 
@@ -15,9 +15,7 @@ export function isProtectedBranch(branch) {
 
 export function branchesMatch(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string') return false;
-  const left = actual.trim();
-  const right = expected.trim();
-  return left !== '' && right !== '' && left.toLowerCase() === right.toLowerCase();
+  return actual !== '' && expected !== '' && actual === expected;
 }
 
 export function isValidNonProtectedTarget(branch) {

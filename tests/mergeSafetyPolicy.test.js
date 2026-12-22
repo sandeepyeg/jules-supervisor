@@ -4,10 +4,13 @@ import assert from 'node:assert';
 import { pool, resetInMemoryDb } from '../src/db/connection.js';
 import * as queries from '../src/db/queries.js';
 import * as config from '../src/core/config.js';
+import { branchesMatch, isProtectedBranch } from '../src/core/branchPolicy.js';
 import * as github from '../src/services/github.js';
 import * as prReviewer from '../src/core/prReviewer.js';
 import * as poller from '../src/core/poller.js';
 import * as sessionHandler from '../src/core/sessionHandler.js';
+import tasksRouter from '../src/api/tasks.js';
+import { getPortalSecret } from '../src/api/auth.js';
 import { bot } from '../src/services/telegram.js';
 import { getPRChecks } from '../src/services/github.js';
 import { safeFetch } from '../src/services/safeFetch.js';
@@ -80,6 +83,20 @@ function response(status, data) {
   };
 }
 
+test('R1.1 shared branch helper compares exact case-sensitive branch identity', () => {
+  assert.strictEqual(branchesMatch('feature/phase-1', 'feature/Phase-1'), false);
+  assert.strictEqual(branchesMatch('feature/Phase-1', 'feature/phase-1'), false);
+  assert.strictEqual(branchesMatch('feature/phase-1', 'feature/phase-1'), true);
+  assert.strictEqual(branchesMatch('', ''), false);
+  assert.strictEqual(branchesMatch(null, 'feature/phase-1'), false);
+  assert.strictEqual(branchesMatch('feature/phase-1 ', 'feature/phase-1'), false);
+  // Protected classification remains case-insensitive while identity is exact.
+  for (const name of ['main', 'MAIN', 'Master', 'DeVeLoP', ' develop ']) {
+    assert.strictEqual(isProtectedBranch(name), true, name);
+  }
+  assert.strictEqual(isProtectedBranch('feature/main'), false);
+});
+
 test('S1 mandatory safety configuration ignores permissive legacy flags', async () => {
   const saved = {};
   for (const key of CONFIG_KEYS) saved[key] = process.env[key];
@@ -125,7 +142,7 @@ test('S3 mergePR requires explicit non-protected target, reviewed head SHA and c
     let requests = installGithubMock(() => {
       throw new Error('should not be called');
     });
-    for (const protectedBase of ['main', 'master', 'develop', 'MAIN']) {
+    for (const protectedBase of ['main', 'master', 'develop', 'MAIN', 'Master', 'DeVeLoP']) {
       await assert.rejects(
         () => github.mergePR(7, 'title', protectedBase, 'reviewed-sha-1'),
         /blocked|forbidden/i
@@ -146,6 +163,14 @@ test('S3 mergePR requires explicit non-protected target, reviewed head SHA and c
     });
     await assert.rejects(
       () => github.mergePR(7, 'title', 'feature/phase-2', 'reviewed-sha-1'),
+      /does not match expected branch/
+    );
+    assert.ok(!requests.some(r => r.method === 'PUT'));
+
+    // Case-only target difference is a different Git ref and must reject before PUT.
+    prState = makePr({ base: { ref: 'feature/Phase-1' } });
+    await assert.rejects(
+      () => github.mergePR(7, 'title', 'feature/phase-1', 'reviewed-sha-1'),
       /does not match expected branch/
     );
     assert.ok(!requests.some(r => r.method === 'PUT'));
@@ -195,8 +220,9 @@ test('S3 mergePR requires explicit non-protected target, reviewed head SHA and c
     });
     const merged = await github.mergePR(7, 'title', 'feature/phase-1', 'reviewed-sha-1');
     assert.strictEqual(merged.merged, true);
-    const put = requests.find(r => r.method === 'PUT');
-    assert.ok(put);
+    const puts = requests.filter(r => r.method === 'PUT' && r.path.includes('/pulls/7/merge'));
+    assert.strictEqual(puts.length, 1, 'valid merge writes exactly once');
+    const put = puts[0];
     assert.strictEqual(put.body.merge_method, 'squash');
     assert.strictEqual(put.body.sha, 'reviewed-sha-1');
   } finally {
@@ -213,7 +239,11 @@ test('S3 mergeBranch blocks every protected branch unconditionally and supports 
       ['feature/phase-1', 'main'],
       ['feature/phase-1', 'master'],
       ['feature/phase-1', 'develop'],
-      ['main', 'feature/phase-1']
+      ['feature/phase-1', 'MAIN'],
+      ['feature/phase-1', 'Master'],
+      ['feature/phase-1', 'DeVeLoP'],
+      ['main', 'feature/phase-1'],
+      ['MAIN', 'feature/phase-1']
     ]) {
       await assert.rejects(
         () => github.mergeBranch(head, base, 'blocked'),
@@ -344,6 +374,7 @@ async function setupLegacyReviewTask() {
 }
 
 function installReviewMock({
+  baseBranch = 'feature/phase-1',
   filenames = ['src/util/math.js'],
   aiApproved = true,
   aiRisk = 'low',
@@ -359,7 +390,10 @@ function installReviewMock({
     telegramMessages: [],
     getCount: 0
   };
-  const prBase = makePr({ head: { ref: 'feature/task-1', sha: 'reviewed-sha-1' } });
+  const prBase = makePr({
+    base: { ref: baseBranch },
+    head: { ref: 'feature/task-1', sha: 'reviewed-sha-1' }
+  });
   globalThis.__mockFetch = async (url, options = {}) => {
     const parsed = new URL(String(url));
     const path = parsed.pathname + parsed.search;
@@ -440,6 +474,166 @@ async function withMockedTelegram(fn) {
     bot.sendMessage = original;
   }
 }
+
+test('R1.3 reviewer blocks a case-only wrong phase target with no writes or downstream release', async () => {
+  try {
+    await withEnv({
+      TASK_AUTO_MERGE_TO_PHASE_BRANCH: 'true',
+      BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH: 'false'
+    }, async () => {
+      config.reloadConfig();
+      await withMockedTelegram(async () => {
+        const { phaseId, taskId } = await setupLegacyReviewTask();
+        const [depRes] = await pool.query(
+          'INSERT INTO tasks (phase_id, title, description, mode, status, sort_order, depends_on) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [phaseId, 'Dependent after review', 'Must stay queued', 'ai_assisted', 'queued', 2, JSON.stringify([taskId])]
+        );
+        const mock = installReviewMock({
+          baseBranch: 'feature/Phase-1',
+          filenames: ['src/util/math.js']
+        });
+        const task = await queries.getTask(taskId);
+        const result = await prReviewer.reviewAndMerge(task);
+
+        assert.strictEqual(result.merged, false);
+        assert.strictEqual(result.blocked, true);
+        assert.ok(!mock.requests.some(r => r.method === 'PUT' && r.path.includes('/merge')), 'no merge write');
+        assert.ok(!mock.requests.some(r => r.method === 'POST' && r.path.includes('/pulls/7/reviews')), 'no approval write');
+        assert.ok(mock.julesMessages.some(message => message.includes('Retarget the PR to feature/phase-1')));
+        const updated = await queries.getTask(taskId);
+        assert.strictEqual(updated.status, 'pr_open');
+        assert.notStrictEqual(updated.status, 'merged');
+        const dependent = await queries.getTask(depRes.insertId);
+        assert.strictEqual(dependent.status, 'queued');
+        poller.stopPoller(phaseId);
+      });
+    });
+  } finally {
+    delete globalThis.__mockFetch;
+  }
+});
+
+test('R1.5 manual mark-merged rejects a case-different phase target without merged state or dependent launch', async () => {
+  resetInMemoryDb();
+  const [phaseRes] = await pool.query(
+    'INSERT INTO phases (title, description, status, phase_branch, main_branch) VALUES (?, ?, ?, ?, ?)',
+    ['Manual R1 Phase', 'Manual target check', 'active', 'feature/phase-1', 'main']
+  );
+  const phaseId = phaseRes.insertId;
+  const [taskRes] = await pool.query(
+    'INSERT INTO tasks (phase_id, title, description, mode, status, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
+    [phaseId, 'Manual merge task', 'Manual merged check', 'ai_assisted', 'pr_open', 1]
+  );
+  const taskId = taskRes.insertId;
+  const [depRes] = await pool.query(
+    'INSERT INTO tasks (phase_id, title, description, mode, status, sort_order, depends_on) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [phaseId, 'Manual dependent', 'Must remain queued', 'ai_assisted', 'queued', 2, JSON.stringify([taskId])]
+  );
+  await queries.updateTaskStatus(taskId, 'pr_open', {
+    pr_number: 7,
+    pr_url: 'https://github.com/owner/repo/pull/7',
+    jules_session_id: 'session_manual_r1'
+  });
+  installGithubMock((req) => {
+    if (req.method === 'GET' && /\/pulls\/7$/.test(req.path)) {
+      return response(200, makePr({
+        base: { ref: 'feature/Phase-1' },
+        state: 'closed',
+        merged: true
+      }));
+    }
+    return response(404, { message: `unhandled ${req.method} ${req.path}` });
+  });
+  try {
+    const req = {
+      method: 'POST',
+      url: `/${taskId}/mark-merged`,
+      params: { id: String(taskId) },
+      headers: { 'x-portal-key': getPortalSecret() }
+    };
+    let responseStatus = 200;
+    let responseBody = null;
+    const res = {
+      status(code) { responseStatus = code; return this; },
+      json(data) { responseBody = data; return this; }
+    };
+    await new Promise((resolve) => {
+      const originalJson = res.json;
+      res.json = (data) => {
+        originalJson.call(res, data);
+        resolve();
+        return res;
+      };
+      tasksRouter(req, res, () => resolve());
+    });
+    assert.strictEqual(responseStatus, 400);
+    assert.match(responseBody.error, /feature\/phase-1/);
+    const updated = await queries.getTask(taskId);
+    assert.strictEqual(updated.status, 'pr_open');
+    assert.notStrictEqual(updated.status, 'merged');
+    assert.strictEqual((await queries.getTask(depRes.insertId)).status, 'queued');
+  } finally {
+    delete globalThis.__mockFetch;
+  }
+});
+
+test('R1.6 mixed-case protected names stay blocked under permissive legacy env values', async () => {
+  try {
+    await withEnv({
+      NEVER_MERGE_TO_MAIN: 'false',
+      HUMAN_APPROVAL_REQUIRED_FOR_MAIN: 'false',
+      BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH: 'false',
+      TASK_AUTO_MERGE_TO_PHASE_BRANCH: 'true'
+    }, async () => {
+      config.reloadConfig();
+      const requests = installGithubMock(() => {
+        throw new Error('should not be called');
+      });
+      for (const protectedName of ['MaIn', 'MASTER', 'DeVeLoP']) {
+        assert.strictEqual(isProtectedBranch(protectedName), true);
+        await assert.rejects(
+          () => github.mergePR(7, 'title', protectedName, 'reviewed-sha-1'),
+          /blocked/i
+        );
+        await assert.rejects(
+          () => github.mergeBranch('feature/phase-1', protectedName, 'blocked'),
+          /protected branch/i
+        );
+      }
+      assert.strictEqual(requests.length, 0, 'protected mixed-case names must produce no GitHub calls');
+    });
+  } finally {
+    delete globalThis.__mockFetch;
+  }
+});
+
+test('R1.7 exact matching low-risk phase merge with affirmative CI succeeds once with SHA precondition', async () => {
+  try {
+    await withEnv({
+      TASK_AUTO_MERGE_TO_PHASE_BRANCH: 'true',
+      BLOCK_HIGH_RISK_AUTO_MERGE_TO_PHASE_BRANCH: 'false'
+    }, async () => {
+      config.reloadConfig();
+      await withMockedTelegram(async () => {
+        const { phaseId, taskId } = await setupLegacyReviewTask();
+        const mock = installReviewMock({
+          baseBranch: 'feature/phase-1',
+          filenames: ['src/util/math.js']
+        });
+        const task = await queries.getTask(taskId);
+        const result = await prReviewer.reviewAndMerge(task);
+        assert.strictEqual(result.merged, true);
+        const puts = mock.requests.filter(r => r.method === 'PUT' && r.path.includes('/pulls/7/merge'));
+        assert.strictEqual(puts.length, 1);
+        assert.strictEqual(puts[0].body.sha, 'reviewed-sha-1');
+        assert.strictEqual((await queries.getTask(taskId)).status, 'merged');
+        poller.stopPoller(phaseId);
+      });
+    });
+  } finally {
+    delete globalThis.__mockFetch;
+  }
+});
 
 test('S2/M1 matrix: high-risk, ordinary-looking-with-high-AI-risk, and unknown CI never auto-merge', async () => {
   try {
@@ -590,6 +784,12 @@ test('S3 reconciliation only marks a task merged for the validated phase branch 
       let updated = await queries.getTask(taskId);
       assert.strictEqual(updated.status, 'pr_open', 'PR merged into main must not mark task merged');
       assert.match(updated.last_review_feedback || '', /does not match valid phase branch/);
+      assert.strictEqual((await queries.getTask(dependentId)).status, 'queued');
+
+      prBase = 'feature/Phase-1';
+      await sessionHandler.handleSession(await queries.getTask(taskId));
+      updated = await queries.getTask(taskId);
+      assert.strictEqual(updated.status, 'pr_open', 'case-different phase target must not mark task merged');
       assert.strictEqual((await queries.getTask(dependentId)).status, 'queued');
 
       prBase = 'feature/phase-1';

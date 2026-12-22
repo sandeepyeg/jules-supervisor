@@ -247,8 +247,9 @@ export async function mergePR(prNumber, prTitle, expectedBaseBranch, expectedHea
     throw new Error(`Squash merge of PR #${prNumber} into protected or missing branch "${baseBranch || ''}" is strictly forbidden.`);
   }
 
-  // 2. Validate expected target, comparing protection case-insensitively.
-  if (baseBranch.trim().toLowerCase() !== expectedBase.toLowerCase()) {
+  // 2. Validate expected target with exact case-sensitive branch identity.
+  // Protection above remains case-insensitive; Git refs are case-sensitive.
+  if (baseBranch !== expectedBase) {
     throw new Error(`PR #${prNumber} base branch "${baseBranch}" does not match expected branch "${expectedBase}". Merge aborted.`);
   }
 

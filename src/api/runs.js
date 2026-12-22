@@ -26,6 +26,20 @@ import {
   presentEvent
 } from '../agent/runPresenter.js';
 import { ALL_RUN_STATES } from '../agent/runStates.js';
+import {
+  approveRunReview,
+  assertPublicationAllowed
+} from '../agent/reviewGate.js';
+import {
+  verifyRunCandidate
+} from '../agent/verification.js';
+import {
+  publishRunToDraftPR,
+  latestPublicationForRun,
+  presentPublication,
+  syncPublicationStatus
+} from '../agent/publication.js';
+import { getCheckResults as loadCheckResults } from '../agent/runRepository.js';
 
 const router = express.Router();
 router.use(portalAuth);
@@ -211,6 +225,111 @@ router.post('/:id/follow-up', async (req, res) => {
       launchKey: req.body?.launchKey ?? null
     });
     res.status(201).json({ run: presentRun(followUp) });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/runs/:id/verify
+ * Runs independent configured checks in a fresh verification workspace using
+ * server-configured repository source/workspace paths.
+ */
+router.post('/:id/verify', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const result = await verifyRunCandidate({
+      runId: run.id,
+      sourceRepoPath: process.env.AGENT_REPOSITORY_SOURCE_DIR || null,
+      workspaceRoot: process.env.AGENT_WORKSPACE_ROOT || null,
+      env: process.env
+    });
+    const checks = await loadCheckResults(run.id);
+    res.json({
+      run: presentRunSummary(result.run, { checks }),
+      gate: result.gate
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/runs/:id/approve
+ * Explicit human review approval; blocked by stale/failing/missing checks.
+ */
+router.post('/:id/approve', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const result = await approveRunReview(run.id, {
+      actor: req.body?.actor,
+      env: process.env
+    });
+    res.json({
+      run: presentRun(result.run),
+      gate: result.gate,
+      approval: {
+        id: result.approval.id,
+        actor: result.approval.actor,
+        candidateRevision: result.approval.candidate_revision,
+        candidatePatchDigest: result.approval.candidate_patch_digest,
+        approvedAt: result.approval.approved_at
+      }
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/runs/:id/publish
+ * Explicit operator action: publish the verified, approved candidate as a draft
+ * PR against a configured allowed base. Never merges.
+ */
+router.post('/:id/publish', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    const result = await publishRunToDraftPR({
+      runId: run.id,
+      actor: req.body?.actor,
+      headBranch: req.body?.headBranch,
+      baseBranch: req.body?.baseBranch,
+      title: req.body?.title,
+      body: req.body?.body,
+      env: process.env
+    });
+    res.status(201).json({
+      publication: presentPublication(result.publication),
+      reconciled: result.reconciled,
+      gate: result.gate
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/runs/:id/publication?refresh=true
+ * Returns publication/merge state separately from the run result.
+ */
+router.get('/:id/publication', async (req, res) => {
+  try {
+    const run = await loadAuthorizedRun(req, res);
+    if (!run) return;
+    let publication = await latestPublicationForRun(run.id);
+    if (!publication) {
+      return res.json({ publication: null });
+    }
+    if (req.query.refresh === 'true' && publication.pr_number) {
+      publication = await syncPublicationStatus({
+        publicationId: publication.id,
+        env: process.env
+      });
+    }
+    res.json({ publication: presentPublication(publication) });
   } catch (error) {
     sendError(res, error);
   }

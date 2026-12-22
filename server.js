@@ -30,15 +30,37 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const webDistDir = path.join(__dirname, 'web', 'dist');
+
+// Built Vue assets are static files with source-map-safe names; serve only the
+// dedicated /app/assets prefix before the sensitive-path blocker.
+if (fs.existsSync(path.join(webDistDir, 'assets'))) {
+  app.use('/app/assets', express.static(path.join(webDistDir, 'assets'), {
+    maxAge: '1h',
+    immutable: true
+  }));
+}
+
 // Strict Express-level request blocker to prevent sensitive/config file exposure and directory traversal
 app.use(securityBlocker);
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Serve web portal (with no-cache headers to ensure immediate UI updates)
+// Serve legacy web portal at / (kept until the new flow is verified/cut over)
 app.get('/', (req, res) => {
   res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.sendFile(path.join(__dirname, 'src/portal/index.html'));
+});
+
+// Serve the new Vue app under /app, including client-side routes and public
+// homepage/demo. Account onboarding does not exist yet, so it stays separate
+// from the legacy root UI until cutover.
+app.get(['/app', '/app/*'], (req, res) => {
+  const indexPath = path.join(webDistDir, 'index.html');
+  if (!fs.existsSync(indexPath)) {
+    return res.status(503).send('Agent Supervisor Vue app is not built. Run npm run build in web/.');
+  }
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.sendFile(indexPath);
 });
 
 app.get('/health', async (req, res) => {
@@ -144,17 +166,21 @@ if (process.env.AGENT_WORKER_ENABLED === 'true') {
   }
 }
 
-// Auto-resume active pollers on start
-try {
-  const [activePhases] = await pool.query("SELECT id FROM phases WHERE status = 'active'");
-  for (const phase of activePhases) {
-    startPoller(phase.id);
-    console.log(`Resumed background supervisor poller for phase #${phase.id}`);
+// Auto-resume legacy Jules pollers on start unless cutover disabled them.
+if (process.env.AGENT_LEGACY_JULES_ENABLED === 'false') {
+  console.log('Legacy Jules pollers disabled by AGENT_LEGACY_JULES_ENABLED=false. Historical records remain readable.');
+} else {
+  try {
+    const [activePhases] = await pool.query("SELECT id FROM phases WHERE status = 'active'");
+    for (const phase of activePhases) {
+      startPoller(phase.id);
+      console.log(`Resumed background supervisor poller for phase #${phase.id}`);
+    }
+    // Immediately scan GitHub for open PRs on running tasks (catches PRs opened while server was down)
+    startupGitHubScan().then(() => console.log('[StartupScan] GitHub PR scan complete.')).catch(e => console.warn('[StartupScan] Error:', e.message));
+  } catch (error) {
+    console.error('Failed to resume active pollers on startup:', error);
   }
-  // Immediately scan GitHub for open PRs on running tasks (catches PRs opened while server was down)
-  startupGitHubScan().then(() => console.log('[StartupScan] GitHub PR scan complete.')).catch(e => console.warn('[StartupScan] Error:', e.message));
-} catch (error) {
-  console.error('Failed to resume active pollers on startup:', error);
 }
 
 const PORT = process.env.PORT || 3000;

@@ -8,7 +8,7 @@ import { execFileSync } from 'child_process';
  */
 export function writeMockCli(name, source) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `agent-supervisor-mock-${name}-`));
-  const file = path.join(dir, `${name}.mjs`);
+  const file = path.join(dir, `${name}.cjs`);
   const shebang = `#!/usr/bin/env node\n`;
   fs.writeFileSync(file, `${shebang}${source}`, { mode: 0o755 });
   fs.chmodSync(file, 0o755);

@@ -121,10 +121,11 @@ export function prepareDisposableWorkspace({
   const workspacePath = path.join(parent, 'repo');
   const gitEnv = defaultGitEnv(env);
 
+  let head = null;
   try {
     runGit(['clone', '--no-hardlinks', '--no-checkout', resolvedRepo, workspacePath], { env: gitEnv });
     runGit(['checkout', '--detach', baseCommit], { cwd: workspacePath, env: gitEnv });
-    const head = runGit(['rev-parse', 'HEAD'], { cwd: workspacePath, env: gitEnv }).stdoutTrimmed.toLowerCase();
+    head = runGit(['rev-parse', 'HEAD'], { cwd: workspacePath, env: gitEnv }).stdoutTrimmed.toLowerCase();
     if (!head.startsWith(baseCommit.toLowerCase())) {
       throw new WorkspaceError(
         `checkout is at ${head}, expected base commit ${baseCommit}`,

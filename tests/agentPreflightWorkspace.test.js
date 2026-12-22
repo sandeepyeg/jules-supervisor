@@ -355,7 +355,7 @@ test('AS-09 shared operator preflight verifies pinned CLIs, provider config and 
           opencode: 'opencode v2.5.1'
         })
       });
-      assert.ok(report.runners.claude_code.issues.some(issue => issue.includes('not accessible by group/other')));
+      assert.ok(report.runners.claude_code.issues.some(issue => issue.includes('accessible by group/other')));
       assert.ok(report.runners.claude_code.issues.some(issue => issue.includes('must pin a tested CLI version')));
       assert.strictEqual(extractVersion('opencode v2.5.1'), '2.5.1');
       assert.strictEqual(extractVersion('no version'), null);

@@ -390,6 +390,155 @@ export async function invalidateReviewApprovals(runId, reason) {
   return result?.affectedRows ?? 0;
 }
 
+function normalizePolicyRow(row) {
+  if (!row) return null;
+  return {
+    repository_id: row.repository_id,
+    allowed_base_branches: parseMaybeJson(row.allowed_base_branches) || [],
+    updated_at: row.updated_at
+  };
+}
+
+function normalizePublicationRow(row) {
+  if (!row) return null;
+  return { ...row };
+}
+
+export async function getRepositoryPolicyRecord(repositoryId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM repository_policies WHERE repository_id = ?',
+    [repositoryId]
+  );
+  return normalizePolicyRow(rows[0] || null);
+}
+
+export async function saveRepositoryPolicyRecord(repositoryId, { allowedBaseBranches }) {
+  const now = new Date();
+  const serialized = JSON.stringify(allowedBaseBranches);
+  const existing = await getRepositoryPolicyRecord(repositoryId);
+  if (existing) {
+    await pool.query(
+      'UPDATE repository_policies SET allowed_base_branches = ?, updated_at = ? WHERE repository_id = ?',
+      [serialized, now, repositoryId]
+    );
+  } else {
+    await pool.query(
+      'INSERT INTO repository_policies (repository_id, allowed_base_branches, updated_at) VALUES (?, ?, ?)',
+      [repositoryId, serialized, now]
+    );
+  }
+  return getRepositoryPolicyRecord(repositoryId);
+}
+
+export async function createPublicationRecord({
+  runId,
+  repositoryId,
+  headBranch,
+  baseBranch,
+  title,
+  body = null,
+  status = 'pending',
+  candidateRevision = null,
+  candidatePatchDigest = null,
+  approvedBy = null,
+  publishedBy = null
+}) {
+  const now = new Date();
+  try {
+    const [result] = await pool.query(
+      `INSERT INTO agent_publications (
+        run_id, repository_id, head_branch, base_branch, title, body, status,
+        candidate_revision, candidate_patch_digest, approved_by, published_by,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        runId,
+        repositoryId,
+        headBranch,
+        baseBranch,
+        title,
+        body,
+        status,
+        candidateRevision,
+        candidatePatchDigest,
+        approvedBy,
+        publishedBy,
+        now,
+        now
+      ]
+    );
+    return getPublicationById(result.insertId);
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      throw new RunConflictError(
+        `A publication already exists for run #${runId} head branch ${headBranch}`,
+        'PUBLICATION_ALREADY_EXISTS',
+        409
+      );
+    }
+    throw error;
+  }
+}
+
+export async function getPublicationById(publicationId) {
+  const [rows] = await pool.query('SELECT * FROM agent_publications WHERE id = ?', [publicationId]);
+  return normalizePublicationRow(rows[0] || null);
+}
+
+export async function getPublicationByRunAndHead(runId, headBranch) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_publications WHERE run_id = ? AND head_branch = ? LIMIT 1',
+    [runId, headBranch]
+  );
+  return normalizePublicationRow(rows[0] || null);
+}
+
+export async function getLatestPublicationForRun(runId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_publications WHERE run_id = ? ORDER BY id DESC LIMIT 1',
+    [runId]
+  );
+  return normalizePublicationRow(rows[0] || null);
+}
+
+export async function listPublicationsForRun(runId) {
+  const [rows] = await pool.query(
+    'SELECT * FROM agent_publications WHERE run_id = ? ORDER BY id ASC',
+    [runId]
+  );
+  return rows.map(normalizePublicationRow);
+}
+
+const PUBLICATION_UPDATE_COLUMNS = new Set([
+  'status',
+  'pr_number',
+  'pr_url',
+  'head_sha',
+  'candidate_revision',
+  'candidate_patch_digest',
+  'approved_by',
+  'published_by',
+  'last_error',
+  'updated_at',
+  'title',
+  'body'
+]);
+
+export async function updatePublicationRecord(publicationId, fields) {
+  const entries = Object.entries(fields);
+  for (const [column] of entries) {
+    if (!PUBLICATION_UPDATE_COLUMNS.has(column)) {
+      throw new Error(`Unsupported agent_publications update column: ${column}`);
+    }
+  }
+  if (entries.length === 0) return getPublicationById(publicationId);
+  const sets = entries.map(([column]) => `${column} = ?`);
+  const values = entries.map(([, value]) => value);
+  values.push(publicationId);
+  await pool.query(`UPDATE agent_publications SET ${sets.join(', ')} WHERE id = ?`, values);
+  return getPublicationById(publicationId);
+}
+
 export async function listActiveWorkerRuns() {
   const [rows] = await pool.query(
     "SELECT * FROM agent_runs WHERE status IN ('running', 'verifying')"

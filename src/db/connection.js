@@ -17,6 +17,8 @@ export const inMemoryDb = {
   agent_run_events: [],
   agent_check_results: [],
   agent_review_approvals: [],
+  agent_publications: [],
+  repository_policies: [],
   repository_runner_configs: []
 };
 
@@ -32,6 +34,8 @@ export function resetInMemoryDb() {
   inMemoryDb.agent_run_events = [];
   inMemoryDb.agent_check_results = [];
   inMemoryDb.agent_review_approvals = [];
+  inMemoryDb.agent_publications = [];
+  inMemoryDb.repository_policies = [];
   inMemoryDb.repository_runner_configs = [];
   db_id_counter = 1;
 }
@@ -157,6 +161,31 @@ export function mockQuery(sql, params = []) {
       newRecord.invalidated_at = null;
       newRecord.invalidation_reason = null;
       inMemoryDb.agent_review_approvals.push(newRecord);
+    } else if (table === 'agent_publications') {
+      const duplicate = inMemoryDb.agent_publications.some(pub =>
+        Number(pub.run_id) === Number(newRecord.run_id) && pub.head_branch === newRecord.head_branch
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate entry for agent_publications');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.status = newRecord.status ?? 'pending';
+      newRecord.pr_number = newRecord.pr_number ?? null;
+      newRecord.pr_url = newRecord.pr_url ?? null;
+      newRecord.head_sha = newRecord.head_sha ?? null;
+      newRecord.candidate_revision = newRecord.candidate_revision ?? null;
+      newRecord.candidate_patch_digest = newRecord.candidate_patch_digest ?? null;
+      newRecord.approved_by = newRecord.approved_by ?? null;
+      newRecord.published_by = newRecord.published_by ?? null;
+      newRecord.last_error = newRecord.last_error ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.agent_publications.push(newRecord);
+    } else if (table === 'repository_policies') {
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.repository_policies.push(newRecord);
     } else if (table === 'repository_runner_configs') {
       newRecord.updated_at = newRecord.updated_at || new Date();
       inMemoryDb.repository_runner_configs.push(newRecord);
@@ -340,6 +369,73 @@ export function mockQuery(sql, params = []) {
       affectedRows += 1;
     }
     return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE id = ?')) {
+    const pub = inMemoryDb.agent_publications.find(p => Number(p.id) === Number(params[0]));
+    return [pub ? [pub] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE run_id = ? AND head_branch = ? LIMIT 1')) {
+    const pub = inMemoryDb.agent_publications.find(p =>
+      Number(p.run_id) === Number(params[0]) && p.head_branch === params[1]
+    );
+    return [pub ? [pub] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE run_id = ? ORDER BY id DESC LIMIT 1')) {
+    const matches = inMemoryDb.agent_publications
+      .filter(p => Number(p.run_id) === Number(params[0]))
+      .sort((a, b) => Number(b.id) - Number(a.id));
+    return [matches.length ? [matches[0]] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_publications WHERE run_id = ? ORDER BY id ASC')) {
+    const rows = inMemoryDb.agent_publications
+      .filter(p => Number(p.run_id) === Number(params[0]))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    return [rows];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE agent_publications SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const whereMatches = [...(wherePart || '').matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    let cursor = setMatches.length;
+    const conditions = [];
+    for (const match of whereMatches) {
+      conditions.push({ column: match[1], value: params[cursor] });
+      cursor += 1;
+    }
+    let affectedRows = 0;
+    for (const pub of inMemoryDb.agent_publications) {
+      const whereOk = conditions.every(c => String(pub[c.column]) === String(c.value));
+      if (!whereOk) continue;
+      setMatches.forEach((match, idx) => {
+        pub[match[1]] = params[idx];
+      });
+      affectedRows += 1;
+    }
+    return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM repository_policies WHERE repository_id = ?')) {
+    const policy = inMemoryDb.repository_policies.find(p => p.repository_id === params[0]);
+    return [policy ? [policy] : []];
+  }
+
+  if (sqlNormalized.startsWith('UPDATE repository_policies SET')) {
+    const [setPart, wherePart] = sqlNormalized.split(/\s+WHERE\s+/i);
+    const setMatches = [...setPart.matchAll(/([a-zA-Z0-9_]+)\s*=\s*\?/g)];
+    const repositoryId = params[params.length - 1];
+    const policy = inMemoryDb.repository_policies.find(p => p.repository_id === repositoryId);
+    if (policy) {
+      setMatches.forEach((match, idx) => {
+        policy[match[1]] = params[idx];
+      });
+      return [{ affectedRows: 1 }];
+    }
+    return [{ affectedRows: 0 }];
   }
 
   if (sqlNormalized.startsWith('SELECT * FROM repository_runner_configs WHERE repository_id = ?')) {

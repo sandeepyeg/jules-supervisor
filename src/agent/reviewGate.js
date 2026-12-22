@@ -179,6 +179,8 @@ export async function finalizeVerification(runId, {
 export async function recordCandidateChange(runId, {
   candidateRevision = null,
   candidatePatchDigest = null,
+  patchText = undefined,
+  changedFiles = undefined,
   actor = 'operator',
   reason = 'candidate_changed'
 } = {}) {
@@ -197,6 +199,8 @@ export async function recordCandidateChange(runId, {
     patch_digest: candidatePatchDigest ?? run.patch_digest,
     updated_at: new Date()
   };
+  if (patchText !== undefined) fields.patch_text = patchText;
+  if (changedFiles !== undefined) fields.changed_files = Array.isArray(changedFiles) ? JSON.stringify(changedFiles) : changedFiles;
 
   let updated;
   if (run.status === RUN_STATES.VERIFYING) {

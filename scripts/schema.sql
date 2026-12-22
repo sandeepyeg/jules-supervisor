@@ -144,6 +144,35 @@ CREATE TABLE IF NOT EXISTS agent_review_approvals (
   FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS repository_policies (
+  repository_id VARCHAR(191) PRIMARY KEY,
+  allowed_base_branches JSON NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS agent_publications (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  repository_id VARCHAR(191) NOT NULL,
+  head_branch VARCHAR(255) NOT NULL,
+  base_branch VARCHAR(255) NOT NULL,
+  title VARCHAR(500) NOT NULL,
+  body TEXT,
+  status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  pr_number INT,
+  pr_url VARCHAR(500),
+  head_sha VARCHAR(64),
+  candidate_revision VARCHAR(64),
+  candidate_patch_digest VARCHAR(128),
+  approved_by VARCHAR(255),
+  published_by VARCHAR(255),
+  last_error TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (run_id, head_branch),
+  FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS agent_check_results (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   run_id BIGINT NOT NULL,

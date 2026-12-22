@@ -9,6 +9,23 @@ import {
   setRunnerConfig,
   presentRunnerSettings
 } from '../agent/runnerConfig.js';
+import {
+  getPublicationPolicy,
+  setPublicationPolicy,
+  presentPublicationPolicy
+} from '../agent/publicationPolicy.js';
+import {
+  previewNewGitHubIssue,
+  createGitHubIssueFromPreview,
+  importGitHubIssueTask
+} from '../agent/issueImport.js';
+import {
+  validateGitHubRepository,
+  getGitHubConfig
+} from '../agent/githubClient.js';
+import {
+  inspectExternalPullRequest
+} from '../agent/publication.js';
 
 const router = express.Router();
 router.use(portalAuth);
@@ -29,13 +46,155 @@ function sendError(res, error) {
 async function loadSettings(repositoryId) {
   assertRepositoryAuthorized(repositoryId);
   const config = await getRunnerConfig(repositoryId);
-  return presentRunnerSettings({
+  const settings = presentRunnerSettings({
     repositoryId,
     enabledRunners: config?.enabledRunners || [],
     defaultRunner: config?.defaultRunner || null,
     updatedAt: config?.updatedAt || null
   });
+  const publicationPolicy = presentPublicationPolicy(
+    repositoryId,
+    await getPublicationPolicy(repositoryId)
+  );
+  let githubConfigured = false;
+  try {
+    const gh = getGitHubConfig(process.env);
+    githubConfigured = `${gh.owner}/${gh.repo}`.toLowerCase() === repositoryId.toLowerCase();
+  } catch {
+    githubConfigured = false;
+  }
+  return { ...settings, publicationPolicy, githubConfigured };
 }
+
+function repositoryIdFromParam(req) {
+  return decodeURIComponent(req.params.repositoryId);
+}
+
+/**
+ * POST /api/repositories/:repositoryId/verify-github
+ * Server-side identity and permission validation for the single configured repo.
+ */
+router.post('/:repositoryId/verify-github', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    const repository = await validateGitHubRepository({ repositoryId, env: process.env });
+    res.json({ repository });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET/PUT /api/repositories/:repositoryId/publication-settings
+ */
+router.get('/:repositoryId/publication-settings', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const policy = await getPublicationPolicy(repositoryId);
+    res.json({ settings: presentPublicationPolicy(repositoryId, policy) });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+router.put('/:repositoryId/publication-settings', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const policy = await setPublicationPolicy(repositoryId, req.body || {});
+    res.json({ settings: presentPublicationPolicy(repositoryId, policy) });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/repositories/:repositoryId/issues/preview
+ * Builds a preview without calling GitHub or creating anything.
+ */
+router.post('/:repositoryId/issues/preview', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const result = previewNewGitHubIssue({
+      title: req.body?.title,
+      description: req.body?.description || '',
+      acceptanceCriteria: req.body?.acceptanceCriteria,
+      labels: req.body?.labels || []
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/repositories/:repositoryId/issues
+ * Publishes a new issue only after explicit preview and confirm: true.
+ */
+router.post('/:repositoryId/issues', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const result = await createGitHubIssueFromPreview({
+      repositoryId,
+      title: req.body?.title,
+      description: req.body?.description || '',
+      acceptanceCriteria: req.body?.acceptanceCriteria,
+      labels: req.body?.labels || [],
+      confirm: req.body?.confirm === true,
+      env: process.env
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * POST /api/repositories/:repositoryId/issues/import
+ * Fetches an existing issue and returns a validated task draft. Does not queue.
+ */
+router.post('/:repositoryId/issues/import', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const result = await importGitHubIssueTask({
+      repositoryId,
+      issueNumber: req.body?.issueNumber,
+      acceptanceCriteria: req.body?.acceptanceCriteria,
+      taskReference: req.body?.taskReference,
+      baseCommit: req.body?.baseCommit,
+      approvedScope: req.body?.approvedScope,
+      checkProfile: req.body?.checkProfile,
+      instructions: req.body?.instructions,
+      env: process.env
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/repositories/:repositoryId/pulls/:number
+ * External PR inspection with head SHA and existing checks (unknown if absent).
+ */
+router.get('/:repositoryId/pulls/:number', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const result = await inspectExternalPullRequest({
+      repositoryId,
+      prNumber: req.params.number,
+      env: process.env
+    });
+    res.json({ pullRequest: result });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
 
 /**
  * GET /api/repositories
@@ -59,7 +218,7 @@ router.get('/', async (req, res) => {
  */
 router.get('/:repositoryId/runner-settings', async (req, res) => {
   try {
-    const settings = await loadSettings(req.params.repositoryId);
+    const settings = await loadSettings(repositoryIdFromParam(req));
     res.json({ settings });
   } catch (error) {
     sendError(res, error);
@@ -72,9 +231,10 @@ router.get('/:repositoryId/runner-settings', async (req, res) => {
  */
 router.put('/:repositoryId/runner-settings', async (req, res) => {
   try {
-    assertRepositoryAuthorized(req.params.repositoryId);
-    await setRunnerConfig(req.params.repositoryId, req.body || {});
-    const settings = await loadSettings(req.params.repositoryId);
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    await setRunnerConfig(repositoryId, req.body || {});
+    const settings = await loadSettings(repositoryId);
     res.json({ settings });
   } catch (error) {
     sendError(res, error);

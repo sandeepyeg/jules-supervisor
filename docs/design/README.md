@@ -43,6 +43,8 @@ The wireframe never sends requests and does not import `web/src`. Simulation not
 | Wireframes | [`wireframes.html`](./wireframes.html) | Clickable desktop/mobile screens with loading, error, empty, blocked, review, per-file diff/full-patch access, compact composer, approval and publication states |
 | [Public release alignment](./public-release-alignment.md) | Reconciles the public static site/demo and GitHub self-hosting journey with the private operator instance and `PUBLIC_WEBSITE_RELEASE_PLAN.md` |
 | [Implementation evidence](./implementation-evidence.md) | Local commands/results, screenshot index, automated checks and remaining limits for the Stage B implementation slices |
+| [Interaction plan](./interaction-plan.md) | Implemented public interactive-sample enhancement, scope fix and design rationale |
+| [Interaction prototype](./interaction-prototype.html) | Standalone fictional design reference for the public interactive example; not a production artifact |
 | State and navigation matrix | [`state-navigation-matrix.md`](./state-navigation-matrix.md) | Shell, header, navigation, content and action contract for every session/setup/work state; public/operator separation; route and stale-response rules |
 | Copy inventory | [`copy-inventory.md`](./copy-inventory.md) | Proposed public and product copy, status/action labels, plain-language error mapping, and removed internal/migration copy |
 | API and data dependencies | [`api-dependencies.md`](./api-dependencies.md) | Existing API reuse, missing per-file diff/full-patch/review/defaults/title data, public boundary constraints and recommended contracts |

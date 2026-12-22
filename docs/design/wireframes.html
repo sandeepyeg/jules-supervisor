@@ -197,10 +197,12 @@
   .defaults-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 14px; font-size: 13px; }
   .defaults-grid dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .defaults-grid dd { margin: 1px 0 0; font-weight: 600; }
-  .composer-summary { position: sticky; top: 12px; display: grid; gap: 10px; }
-  .summary-dl { display: grid; gap: 7px; margin: 0; }
-  .summary-dl dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  .summary-dl dd { margin: 1px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+  .composer-side { position: sticky; top: 12px; display: grid; gap: 12px; }
+  .composer-status { display: grid; gap: 8px; }
+  .composer-status h2 { margin: 0; }
+  .composer-status p { margin: 0; }
+  .diff-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .file-binary-tag { display: inline-block; margin-left: 6px; font-size: 10.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
   .action-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .advanced-panel, .issue-panel { border: 1px solid var(--line); border-radius: 9px; padding: 12px; background: #fbfdfb; display: grid; gap: 10px; }
 
@@ -297,7 +299,8 @@
   .device-frame.mobile .features-grid, .device-frame.mobile .example-flow, .device-frame.mobile .mini-grid,
   .device-frame.mobile .composer-layout, .device-frame.mobile .overview-grid, .device-frame.mobile .changes-layout,
   .device-frame.mobile .setup-grid, .device-frame.mobile .settings-grid { grid-template-columns: 1fr; }
-  .device-frame.mobile .composer-summary { position: static; }
+  .device-frame.mobile .composer-side { position: static; }
+  .device-frame.mobile .diff-controls .btn { flex: 1 1 auto; }
   .device-frame.mobile .work-row { grid-template-columns: 1fr; gap: 6px; }
   .device-frame.mobile .work-row .row-action { justify-self: start; }
   .device-frame.mobile .work-row .state-cell { flex-direction: row; flex-wrap: wrap; align-items: center; }
@@ -390,7 +393,7 @@
   };
   const CORRECTED_INSTRUCTIONS = 'The previous attempt was blocked because the api-contract check failed: fixtures/api-responses.json did not include the required contactPreference field. Update src/form.js so buildPermitResponse returns both permitType and contactPreference, and update fixtures/api-responses.json to match the actual corrected response. Keep the ordinary test passing.';
 
-  const diffBlocked = `diff --git a/src/form.js b/src/form.js
+  const formDiffBlocked = `diff --git a/src/form.js b/src/form.js
 --- a/src/form.js
 +++ b/src/form.js
 @@ -1,3 +1,4 @@
@@ -400,7 +403,19 @@
 +  return { permitType };
  }`;
 
-  const diffReady = `diff --git a/fixtures/api-responses.json b/fixtures/api-responses.json
+  const diffBlocked = formDiffBlocked;
+
+  const formDiffReady = `diff --git a/src/form.js b/src/form.js
+--- a/src/form.js
++++ b/src/form.js
+@@ -1,3 +1,4 @@
+-export function buildPermitResponse(permitType = 'residential') {
+-  return { permitType };
++export function buildPermitResponse(permitType = 'residential', contactPreference = 'email') {
++  return { permitType, contactPreference };
+ }`;
+
+  const fixtureDiffReady = `diff --git a/fixtures/api-responses.json b/fixtures/api-responses.json
 --- a/fixtures/api-responses.json
 +++ b/fixtures/api-responses.json
 @@ -1,8 +1,8 @@
@@ -414,16 +429,38 @@
 +      "body": { "permitType": "residential", "contactPreference": "email" }
      }
    ]
- }
-diff --git a/src/form.js b/src/form.js
---- a/src/form.js
-+++ b/src/form.js
-@@ -1,3 +1,4 @@
--export function buildPermitResponse(permitType = 'residential') {
--  return { permitType };
-+export function buildPermitResponse(permitType = 'residential', contactPreference = 'email') {
-+  return { permitType, contactPreference };
  }`;
+
+  const diffReady = `${fixtureDiffReady}\n${formDiffReady}`;
+
+  const largeFixtureFull = `diff --git a/fixtures/api-responses.json b/fixtures/api-responses.json
+--- a/fixtures/api-responses.json
++++ b/fixtures/api-responses.json
+@@ -1,5 +1,18 @@
+ {
+   "responses": [
++    { "method": "post", "path": "/permits/1", "status": 201, "body": { "permitType": "residential", "contactPreference": "email" } },
++    { "method": "post", "path": "/permits/2", "status": 201, "body": { "permitType": "residential", "contactPreference": "email" } },
++    { "method": "post", "path": "/permits/3", "status": 201, "body": { "permitType": "commercial", "contactPreference": "phone" } },
++    { "method": "post", "path": "/permits/4", "status": 201, "body": { "permitType": "residential", "contactPreference": "email" } },
++    { "method": "post", "path": "/permits/5", "status": 201, "body": { "permitType": "commercial", "contactPreference": "phone" } },
++    { "method": "post", "path": "/permits/6", "status": 201, "body": { "permitType": "residential", "contactPreference": "email" } },
++    { "method": "post", "path": "/permits/7", "status": 201, "body": { "permitType": "commercial", "contactPreference": "phone" } },
++    { "method": "post", "path": "/permits/8", "status": 201, "body": { "permitType": "residential", "contactPreference": "email" } },
+     {
+       "method": "post",
+       "path": "/permits",
+       "status": 201,
+-      "body": { "permitType": "residential" }
++      "body": { "permitType": "residential", "contactPreference": "email" }
+     }
+   ]
+ }`;
+  const largeFixturePreview = `${largeFixtureFull.slice(0, 420)}\n... preview truncated ...`;
+  const largeDiffFileEntries = [
+    { path: 'src/form.js', previewText: formDiffReady, fullText: formDiffReady, truncated: false },
+    { path: 'fixtures/api-responses.json', previewText: largeFixturePreview, fullText: largeFixtureFull, truncated: true }
+  ];
 
   const failedChecks = [
     {
@@ -696,8 +733,8 @@ diff --git a/src/form.js b/src/form.js
       parentRunId: 41,
       statusLabel: 'Ready for review',
       statusClass: 'ready',
-      summary: 'Checks passed against the current candidate. Inspect the bounded diff and binary-file notice before approval.',
-      nextAction: 'Inspect the available diff and approve or return to Work.',
+      summary: 'Checks passed against the current candidate. Inspect previews, full-patch access and binary notices before approval.',
+      nextAction: 'Inspect each changed file, use the full patch if a preview is truncated, then approve or return to Work.',
       defaultTab: 'changes',
       baseCommit: '9f3c2a1',
       patchDigest: 'sha256:9d2e5a1b6c3f',
@@ -706,9 +743,12 @@ diff --git a/src/form.js b/src/form.js
       scopeSummary: 'Synthetic permit application form logic, fixture and image asset',
       files: ['src/form.js', 'fixtures/api-responses.json'],
       binaryFiles: ['assets/synthetic-logo.png'],
+      fileDiffs: [
+        { path: 'src/form.js', previewText: formDiffReady, fullText: formDiffReady, truncated: false },
+        { path: 'fixtures/api-responses.json', previewText: largeFixturePreview, fullText: largeFixtureFull, truncated: true }
+      ],
       diff: diffReady,
       diffTruncated: true,
-      truncatedMessage: 'Showing the first 2,048 characters of 12,840. Download or inspect the stored patch for the full diff.',
       checks: passedChecks,
       events: events.ready
     },
@@ -799,18 +839,18 @@ diff --git a/src/form.js b/src/form.js
       group: 'Public',
       label: 'Public visitor — Home',
       notes: [
-        { n: 1, title: 'Public shell only', text: 'Public visitors see product identity, Features, Demo, Docs and Try demo. No operator workspace, Planning or Settings navigation appears before sign-in.', refs: 'AC-01, AC-02, AC-15' },
-        { n: 2, title: 'Concrete product example', text: 'The hero preview shows the actual task-to-diff workflow with synthetic data. Copy avoids migration history and repeated safety slogans.', refs: 'AC-15, AC-19' },
-        { n: 3, title: 'Limits and privacy stay truthful', text: 'Self-hosted setup and provider/data-handling limits are stated once. Public routes make no private API calls; the operator sign-in link is in the footer only.', refs: 'AC-01, AC-15' }
+        { n: 1, title: 'Public site shell aligned with release plan', text: 'Public navigation is How it works, Demo, Docs and Self-host on GitHub. No operator workspace, Planning, Settings, account control, portal-key form or operator sign-in link appears on the public site; the operator app is a separate private instance.', refs: 'AC-01, AC-02, AC-15, AC-21' },
+        { n: 2, title: 'Concrete product example', text: 'The hero preview shows the task-to-diff workflow with fictional data and links to the interactive demo and GitHub self-hosting quickstart. Copy avoids migration history and repeated safety slogans.', refs: 'AC-15, AC-19, AC-21' },
+        { n: 3, title: 'Deployment and privacy limits stay truthful', text: 'Copy distinguishes this static public site/demo from the private self-hosted operator instance, states that provider calls may receive task/file context, and links to docs without inventing hosted accounts or a license.', refs: 'AC-01, AC-15, AC-21' }
       ]
     },
     'demo': {
       group: 'Public',
-      label: 'Public demo — Synthetic sample workspace',
+      label: 'Public demo — Interactive browser walkthrough',
       notes: [
-        { n: 1, title: 'Explicit demo boundary', text: 'A persistent Synthetic sample workspace label and Exit demo action make it clear this is fictional static data, not a private project.', refs: 'AC-01, AC-15' },
-        { n: 2, title: 'Blocked outcome explained before logs', text: 'The failed API-contract requirement is written in plain language next to the result. Raw digest/log details are available inside collapsed disclosures.', refs: 'AC-14, AC-15' },
-        { n: 3, title: 'Corrected sample result', text: 'The corrected attempt shows exact diff, passed checks and coherent timestamps. A reviewer would approve next in a real configured project; the demo does not call private APIs.', refs: 'AC-07, AC-08, AC-15' }
+        { n: 1, title: 'Persistent fictional-demo boundary', text: 'Every demo state carries Interactive demo · fictional data · no live execution plus Exit demo and Self-host on GitHub actions. Simulated approval/publication changes only local demo state; no operator API, provider or GitHub requests occur and no fake PR link is opened.', refs: 'AC-01, AC-15, AC-21' },
+        { n: 2, title: 'Guided steps and free access', text: 'Step controls follow failed check -> corrected review -> simulated approval -> simulated draft PR -> candidate changed. Users can revisit steps, reset, or exit; every fictional diff, check, timestamp and label agrees.', refs: 'AC-07, AC-08, AC-15, AC-21' },
+        { n: 3, title: 'Blocked/corrected/comprehension evidence', text: 'The failed API-contract requirement is explained before raw logs; corrected review shows the per-file diff and checks passed; simulated approval stays separate from checks passed and simulated publication never merges.', refs: 'AC-08, AC-14, AC-15, AC-21' }
       ]
     },
     'signin': {
@@ -834,7 +874,7 @@ diff --git a/src/form.js b/src/form.js
       label: 'Setup — No configured repository',
       notes: [
         { n: 1, title: 'Focused setup shell', text: 'Signed-in state with no configured project shows only setup/help/session controls, not daily Work navigation or secret inputs.', refs: 'AC-01, AC-04' },
-        { n: 2, title: 'Server configuration stays outside task forms', text: 'Setup steps explain server-side repository/agent/checks configuration and point to docs. GitHub/provider credentials are not requested in ordinary task forms.', refs: 'AC-04, AC-15' }
+        { n: 2, title: 'Server configuration stays outside task forms', text: 'Setup steps explain server-side repository/agent/checks configuration and point to docs; GitHub/provider credentials are not requested in ordinary task forms. Prototype scenario selection can preview configured Work; setup itself is not simulated in the product copy.', refs: 'AC-04, AC-15' }
       ]
     },
     'setup': {
@@ -847,7 +887,7 @@ diff --git a/src/form.js b/src/form.js
     },
     'settings': {
       group: 'Setup',
-      label: 'Project settings — Secondary tool',
+      label: 'Project settings — Project configuration',
       notes: [
         { n: 1, title: 'Configuration out of daily flow', text: 'Project settings is reachable from the secondary link, not the daily task composer. It summarizes connection, default agent, checks and publishing target without displaying secrets.', refs: 'AC-04, U7' },
         { n: 2, title: 'Protected branch guard', text: 'Saving a protected branch (main/master/develop) shows an inline error and does not pretend to accept it. Saving phase-10 simulates completing setup.', refs: 'AC-04, AC-14' }
@@ -857,7 +897,7 @@ diff --git a/src/form.js b/src/form.js
       group: 'Work',
       label: 'Work — Attention-first task list',
       notes: [
-        { n: 1, title: 'Work and New task lead', text: 'Work shows attention items first with readable state and next action; New task is the primary action. Planning and Project settings are secondary links.', refs: 'AC-02, AC-05, AC-06' },
+        { n: 1, title: 'Work and New task lead', text: 'Work shows attention items first with readable state and next action; New task is the primary action. Planning and Project settings are secondary links. Footer states only the loaded task count; pagination/load-more honesty is tracked in U9/AC-05 without exposing design commentary in product copy.', refs: 'AC-02, AC-05, AC-06' },
         { n: 2, title: 'Filters and search are real controls', text: 'Filters/search update the list; no-match results show a distinct message with Clear filters, not an empty workspace claim.', refs: 'AC-05, AC-10' },
         { n: 3, title: 'State-driven row actions', text: 'Each row opens the matching task detail state (blocked, running, needs input, review-ready, published).', refs: 'AC-05, AC-09, AC-13' }
       ]
@@ -885,19 +925,19 @@ diff --git a/src/form.js b/src/form.js
     },
     'planning': {
       group: 'Secondary',
-      label: 'Planning — Secondary tool',
+      label: 'Planning — Dependency tool',
       notes: [
-        { n: 1, title: 'Planning stays available but secondary', text: 'Existing planning items/dependencies remain reachable without forcing users to understand epics or planning items to complete daily work.', refs: 'AC-12, U6, U8' },
-        { n: 2, title: 'Dependency reliability backlog', text: 'Per-item dependency selectors and partial-save recovery remain tracked in U6; backend dependence validation stays authoritative.', refs: 'AC-12, U6' }
+        { n: 1, title: 'Planning is secondary in navigation', text: 'Product copy says Planning plainly (no “secondary tool” label). Existing planning items/dependencies remain reachable without forcing users to understand epics or planning items to complete daily work.', refs: 'AC-12, U6, U8' },
+        { n: 2, title: 'Dependency reliability backlog stays in annotation', text: 'Per-item dependency selectors and partial-save recovery remain tracked in U6; backend dependency validation stays authoritative. Internal tracking text was removed from product UI.', refs: 'AC-12, U6' }
       ]
     },
     'new-task': {
       group: 'Work',
       label: 'New task — One reviewed composer',
       notes: [
-        { n: 1, title: 'One scoped composer', text: 'Title, change, acceptance criteria and approved files are reviewed together with one Start task action; no separate Prepare then Queue steps.', refs: 'AC-06, U8' },
-        { n: 2, title: 'Visible defaults with source', text: 'Agent, resolved base revision and check profile are shown with sources. Unsupported branch/profile selectors are not invented; title/defaults depend on recommended API additions UD-01/02.', refs: 'AC-06, UD-01, UD-02' },
-        { n: 3, title: 'Validation preserves input', text: 'Submitting missing fields shows inline errors associated with fields and keeps values. The prototype toolbar can fill sample values for review.', refs: 'AC-06, AC-17' }
+        { n: 1, title: 'One compact editable form', text: 'Title, change, acceptance criteria and approved files appear once in one editable form with one Start task action; no separate Prepare then Queue steps and no duplicated review summary. The empty/invalid state says Complete required fields and only a valid form shows Ready to submit. Issue previews invalidate after task edits (U4).', refs: 'AC-06, AC-17, U4, U8' },
+        { n: 2, title: 'Compact defaults with source', text: 'Project, agent, resolved base revision and checks appear once in a compact defaults card with source labels. Unsupported branch/profile selectors are not invented; title/defaults depend on recommended API additions UD-01/UD-02. Internal tracking notes stay here, not in product copy.', refs: 'AC-05, AC-06, UD-01, UD-02' },
+        { n: 3, title: 'Validation preserves input', text: 'Submitting missing fields shows inline errors associated with fields and keeps values. The prototype toolbar can fill sample values for review; ready/submitting states update without repeating field values.', refs: 'AC-06, AC-17' }
       ]
     },
     'new-task-error': {
@@ -944,7 +984,7 @@ diff --git a/src/form.js b/src/form.js
       group: 'Task detail',
       label: 'Task detail — Ready for review',
       notes: [
-        { n: 1, title: 'Exact diff is reviewable', text: 'Changes shows changed files and the exact escaped diff for the current candidate, with long lines scrolling only inside the code region.', refs: 'AC-07, AC-16' },
+        { n: 1, title: 'Exact per-file diff is reviewable', text: 'Changes shows changed files and the exact escaped diff for the currently selected file only; long lines scroll inside the code region. The Download full patch control is available without leaving review.', refs: 'AC-07, AC-16' },
         { n: 2, title: 'Checks passed is not approval', text: 'The action strip says checks passed and a human must approve this exact candidate; Checks tab exposes binding digest and logs.', refs: 'AC-08, AC-14' },
         { n: 3, title: 'Authority before action', text: 'Approve candidate uses authoritative gate/approval state from API (UD-04); the confirmation records a reviewer label in audit history, not verified identity.', refs: 'AC-08, UD-04, UD-15' }
       ]
@@ -967,9 +1007,11 @@ diff --git a/src/form.js b/src/form.js
     },
     'detail-large-diff': {
       group: 'Task detail',
-      label: 'Task detail — Large/binary diff notice',
+      label: 'Task detail — Large/binary diff with full-patch access',
       notes: [
-        { n: 1, title: 'Bounded honest diff display', text: 'Truncated diff shows how much is displayed and points to the full stored patch; binary files are listed with a clear unsupported-preview message instead of pretending to show content.', refs: 'AC-07, AC-16' }
+        { n: 1, title: 'Working full-patch access', text: 'Per-file preview is bounded; the working Show full patch control swaps the selected file to its complete diff and Download full patch prepares the complete stored patch. Approval does not imply the truncated preview was complete; the notice tells the reviewer to inspect/download before approving.', refs: 'AC-07, UD-03, UD-18' },
+        { n: 2, title: 'Honest truncation state', text: 'The notice states the selected file, character counts and preview/full state. It is removed only when the full view is shown, not merely because approval is available.', refs: 'AC-07, AC-16' },
+        { n: 3, title: 'Correct file navigation and binary state', text: 'Selecting a file changes the displayed diff content to that file only, not just the card heading. Binary files are listed and show a clear preview-unavailable state instead of pretending to display patch content.', refs: 'AC-07, AC-16' }
       ]
     },
     'detail-stale-error': {
@@ -1011,7 +1053,8 @@ diff --git a/src/form.js b/src/form.js
     workFilter: 'all',
     workSearch: '',
     workTasks: workTasks.map(task => ({ ...task })),
-    demoAttempt: 'blocked',
+    demoStep: 'blocked',
+    fullPatchOpen: false,
     prototypeNote: null,
     accountOpen: false,
     actor: 'reviewer-name',
@@ -1046,7 +1089,9 @@ diff --git a/src/form.js b/src/form.js
   }
 
   function defaultDetailTab(scenario) {
-    if (scenario === 'demo') return state.demoAttempt === 'blocked' ? 'overview' : 'changes';
+    if (scenario === 'demo') {
+      return ['blocked', 'approved', 'published', 'stale'].includes(state.demoStep) ? 'overview' : 'changes';
+    }
     return detailData[scenario]?.defaultTab || 'overview';
   }
 
@@ -1073,13 +1118,14 @@ diff --git a/src/form.js b/src/form.js
     state.settingsSaved = false;
     state.reconcileNote = '';
     state.allowedBranchText = SAMPLE_BRANCH;
-    state.activeTab = defaultDetailTab(id);
     state.fileSelected = 0;
+    state.fullPatchOpen = false;
     state.publish = { ...DEFAULT_PUBLISH };
     state.publication = { number: 128, head: DEFAULT_PUBLISH.head, base: DEFAULT_PUBLISH.base };
     state.setup = { repoVerified: false, publisherConfigured: false, verifying: false, verifyError: false };
     if (id === 'setup-verify-error') state.setup.verifyError = true;
-    if (id === 'demo') state.demoAttempt = 'blocked';
+    if (id === 'demo') state.demoStep = 'blocked';
+    state.activeTab = defaultDetailTab(id);
     if (id === 'signin' || id === 'signin-error') state.signinKey = '';
     if (id === 'new-task' || id === 'new-task-error') {
       state.newTask = { title: '', change: '', criteria: '', files: '', advanced: false, issueOpen: false, errors: {}, submitting: false, submitError: null };
@@ -1144,11 +1190,11 @@ diff --git a/src/form.js b/src/form.js
     return `<header class="wf-header public-header">
       ${brandButton('home')}
       <nav class="public-nav" aria-label="Public" data-note="1">
-        <a href="#wf-features">Features</a>
+        <a href="#wf-features">How it works</a>
         <button type="button" data-action="try-demo">Demo</button>
         <a href="#wf-docs">Docs</a>
       </nav>
-      <button type="button" class="btn primary" data-action="try-demo">Try demo</button>
+      <a href="#wf-docs" class="btn primary link-btn" data-action="self-host">Self-host on GitHub</a>
     </header>`;
   }
 
@@ -1156,17 +1202,20 @@ diff --git a/src/form.js b/src/form.js
     return `<footer class="public-footer">
       <span>Agent Supervisor</span>
       <a href="#wf-docs">Docs</a>
-      <button type="button" class="link-button" data-action="docs">Self-hosted setup</button>
+      <button type="button" class="link-button" data-action="self-host">Self-host on GitHub</button>
       <span class="footer-spacer"></span>
-      <button type="button" class="link-button" data-action="open-signin">Operator sign in</button>
+      <span>Public site · browser-only demo</span>
     </footer>`;
   }
 
   function demoHeader() {
     return `<header class="wf-header demo-header">
       ${brandButton('exit-demo')}
-      <span class="status-badge" data-note="1">Synthetic sample workspace</span>
-      <div class="header-right" style="margin-left:auto"><button type="button" class="link-button" data-action="exit-demo">Exit demo</button></div>
+      <span class="status-badge" data-note="1">Interactive demo · fictional data</span>
+      <div class="header-right" style="margin-left:auto">
+        <button type="button" class="link-button" data-action="self-host">Self-host on GitHub</button>
+        <button type="button" class="link-button" data-action="exit-demo">Exit demo</button>
+      </div>
     </header>`;
   }
 
@@ -1255,8 +1304,8 @@ diff --git a/src/form.js b/src/form.js
             <h1>From coding task to reviewed changes.</h1>
             <p class="lead">Run a task with your configured coding agent, inspect the patch and check results, then open a draft pull request.</p>
             <div class="hero-actions">
-              <button type="button" class="btn primary" data-action="try-demo">Try demo</button>
-              <button type="button" class="btn" data-action="docs">Self-hosted setup</button>
+              <button type="button" class="btn primary" data-action="try-demo">Try interactive demo</button>
+              <button type="button" class="btn" data-action="self-host">Self-host on GitHub</button>
             </div>
           </div>
           <div class="hero-preview" aria-label="Example task preview">
@@ -1290,11 +1339,11 @@ diff --git a/src/form.js b/src/form.js
         </section>
         <section class="public-section" id="wf-docs">
           <h2 data-note="3">Run it on your own infrastructure.</h2>
-          <p>Agent Supervisor is a self-hosted operator workspace. Account onboarding and hosted multi-user services are not part of this release.</p>
+          <p>Agent Supervisor is a self-hosted operator workspace. This public site and interactive demo are separate from the private operator instance you install and run.</p>
           <p class="muted">Task prompts and the files your agent reads may be sent to the model provider you configure. Review provider data-handling terms before using private information.</p>
           <div class="hero-actions">
-            <button type="button" class="btn" data-action="docs">Read setup and limits</button>
-            <button type="button" class="btn" data-action="open-signin">Operator sign in</button>
+            <button type="button" class="btn primary" data-action="self-host">Self-host on GitHub</button>
+            <button type="button" class="btn" data-action="docs">Read docs</button>
           </div>
         </section>
       </main>
@@ -1355,25 +1404,80 @@ diff --git a/src/form.js b/src/form.js
     </div>`;
   }
 
+  function fileEntriesFor(data) {
+    let entries;
+    if (Array.isArray(data.fileDiffs)) {
+      entries = data.fileDiffs.map(entry => ({ ...entry }));
+    } else {
+      const chunks = String(data.diff || '').split(/(?=^diff --git )/m).filter(Boolean);
+      entries = (data.files || []).map((file, index) => {
+        const chunk = chunks.find(candidate => candidate.includes(`a/${file} `) || candidate.includes(`b/${file}`))
+          || (index === 0 ? String(data.diff || '') : '');
+        return { path: file, previewText: chunk, fullText: chunk, truncated: false };
+      });
+    }
+    for (const binary of data.binaryFiles || []) {
+      if (!entries.some(entry => entry.path === binary)) entries.push({ path: binary, binary: true });
+    }
+    return entries;
+  }
+
+  function fullPatchFor(data) {
+    const entries = fileEntriesFor(data).filter(entry => !entry.binary);
+    if (entries.length === 0) return '';
+    return entries.map(entry => String(entry.fullText || entry.previewText || '')).filter(Boolean).join('\n');
+  }
+
+  function downloadFullPatch(data) {
+    const fullPatch = fullPatchFor(data);
+    if (!fullPatch) {
+      showPrototypeNote('No stored patch is available to download for this attempt.');
+      return;
+    }
+    const blob = new Blob([fullPatch], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `agent-supervisor-run-42-attempt-${data.attempt || 1}.patch`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showPrototypeNote('Full patch download prepared locally in this prototype. No request was sent.');
+  }
+
   function renderChanges(data, demo = false) {
-    const files = data.files || [];
-    if (!data.diff && files.length === 0) {
+    const entries = fileEntriesFor(data);
+    if (entries.length === 0) {
       return `<div class="card"><h2>No candidate changes to inspect yet</h2><p class="muted">There is no completed patch artifact for this attempt. Changes appear after the agent finishes and verification prepares the candidate.</p></div>`;
     }
-    const selected = files[Math.min(state.fileSelected, Math.max(files.length - 1, 0))] || files[0] || '';
+    const selectedIndex = Math.min(state.fileSelected, Math.max(entries.length - 1, 0));
+    const selectedEntry = entries[selectedIndex];
+    const selected = selectedEntry.path;
+    const isBinary = Boolean(selectedEntry.binary);
+    const isTruncated = Boolean(selectedEntry.truncated);
+    const showingFull = isTruncated && state.fullPatchOpen;
+    const diffText = isTruncated && !showingFull ? selectedEntry.previewText : (selectedEntry.fullText || selectedEntry.previewText || '');
+    const totalChars = String(selectedEntry.fullText || selectedEntry.previewText || '').length;
+    const previewChars = String(selectedEntry.previewText || '').length;
     return `<div class="detail-grid">
-      ${data.diffTruncated ? `<div class="notice warning" role="note" data-note="1"><strong>Large change:</strong> ${escapeHtml(data.truncatedMessage || 'Showing a bounded portion of the stored patch.')}</div>` : ''}
+      ${isTruncated ? `<div class="notice warning" role="note" data-note="2"><strong>${showingFull ? `Showing the full patch for ${escapeHtml(selected)}.` : `Preview truncated for ${escapeHtml(selected)}.`}</strong> Showing ${showingFull ? totalChars : previewChars} of ${totalChars} characters. ${showingFull ? '' : 'Inspect or download the full patch before approving.'}</div>` : ''}
       <div class="changes-layout">
-        <div class="card">
+        <div class="card" data-note="3">
           <h3>Changed files</h3>
-          <ul class="file-list">${files.map((file, index) => `<li><button type="button" data-action="select-file" data-index="${index}" aria-current="${index === Math.min(state.fileSelected, Math.max(files.length - 1, 0))}">${escapeHtml(file)}</button></li>`).join('')}</ul>
-          ${data.binaryFiles?.length ? `<div class="field-hint" style="margin-top:8px">Binary / unsupported preview: ${data.binaryFiles.map(escapeHtml).join(', ')}</div>` : ''}
+          <ul class="file-list">${entries.map((entry, index) => `<li><button type="button" data-action="select-file" data-index="${index}" aria-current="${index === selectedIndex}">${escapeHtml(entry.path)}${entry.binary ? '<span class="file-binary-tag">Binary</span>' : ''}</button></li>`).join('')}</ul>
+          <p class="field-hint" style="margin-top:8px">Select one file to inspect its diff.</p>
         </div>
-        <div class="card">
-          <div class="diff-toolbar"><h3>${escapeHtml(selected || 'Candidate diff')}</h3><span class="muted">Candidate <code>${escapeHtml(data.patchDigest)}</code></span></div>
-          <div class="diff-scroll" tabindex="0" role="region" aria-label="Candidate diff for ${escapeHtml(selected || 'current file')}">
-            <pre class="diff-pre">${renderDiff(data.diff)}</pre>
-          </div>
+        <div class="card" data-note="1">
+          <div class="diff-toolbar"><h3>${escapeHtml(selected)}</h3><span class="muted">Candidate <code>${escapeHtml(data.patchDigest)}</code></span></div>
+          ${isBinary ? `<div class="empty-state" style="padding:22px 14px;text-align:left"><h3>Binary file — preview not available</h3><p class="muted">The stored patch records this binary file, but its contents cannot be displayed as text. The changed-file list and patch digest still identify it.</p></div>` : `
+            <div class="diff-controls">
+              ${isTruncated ? `<button type="button" class="btn small" data-action="toggle-full-patch">${showingFull ? 'Show truncated preview' : 'Show full patch'}</button>` : ''}
+              <button type="button" class="btn small" data-action="download-patch">Download full patch</button>
+            </div>
+            <div class="diff-scroll" tabindex="0" role="region" aria-label="Diff for ${escapeHtml(selected)}">
+              <pre class="diff-pre">${renderDiff(diffText)}</pre>
+            </div>`}
           <details class="details-box"><summary>Technical details</summary><pre>Attempt ${escapeHtml(data.attempt)} · base ${escapeHtml(data.baseCommit)} · patch ${escapeHtml(data.patchDigest)} · ${escapeHtml(data.resultCommit)}</pre></details>
         </div>
       </div>
@@ -1392,7 +1496,7 @@ diff --git a/src/form.js b/src/form.js
           <p class="muted"><strong>Next:</strong> ${escapeHtml(data.nextAction)}</p>
           ${data.staleError ? `<div class="notice error" role="alert"><strong>This candidate changed while you were reviewing it.</strong> The previous approval no longer applies. Review the latest changes and approve again. <details class="details-box"><summary>Details</summary><code>REVIEW_APPROVAL_STALE</code></details></div>` : ''}
           ${isReviewable && !demo ? `<div class="permission-note" style="margin-top:10px"><strong>Review decision:</strong> ${scenarioId === 'detail-approved' || scenarioId === 'detail-published' ? `Approved by ${escapeHtml(state.actor || 'reviewer-name')} for candidate <code>${escapeHtml(data.patchDigest)}</code>.` : 'Checks passed does not equal human approval. Approve this exact candidate in the action strip before publication.'}</div>` : ''}
-          ${isReviewable && demo ? `<details class="details-box"><summary>Sample walkthrough notes</summary><p>Blocked attempt 1 kept in history; attempt 2 has fresh checks on its candidate digest. In a configured project a reviewer would approve this candidate next.</p></details>` : ''}
+          ${isReviewable && demo ? `<details class="details-box"><summary>Simulation notes</summary><p>This is a local fictional walkthrough. Approval, publication and candidate-change steps change only browser demo state; no GitHub, provider or operator API calls occur.</p></details>` : ''}
         </section>
         ${isNeedsInput ? `<section class="card" role="region" aria-label="Answer the agent question">
           <h3>Agent question</h3>
@@ -1433,16 +1537,29 @@ diff --git a/src/form.js b/src/form.js
     let actions = '';
     let next = '';
     if (scenarioId === 'demo') {
-      if (state.demoAttempt === 'blocked') {
-        actions = `<button type="button" class="btn primary" data-action="demo-corrected">View corrected attempt</button>
+      if (state.demoStep === 'blocked') {
+        actions = `<button type="button" class="btn primary" data-action="demo-step" data-step="review_ready">Next: corrected attempt</button>
           <button type="button" class="btn" data-action="exit-demo">Exit demo</button>`;
+      } else if (state.demoStep === 'review_ready') {
+        actions = `<button type="button" class="btn primary" data-action="demo-step" data-step="approved">Simulate approval</button>
+          <button type="button" class="btn" data-action="demo-step" data-step="blocked">Back to failed check</button>`;
+      } else if (state.demoStep === 'approved') {
+        actions = `<button type="button" class="btn primary" data-action="demo-step" data-step="published">Simulate draft PR</button>
+          <button type="button" class="btn" data-action="demo-step" data-step="review_ready">Back to review</button>`;
+      } else if (state.demoStep === 'published') {
+        actions = `<button type="button" class="btn primary" data-action="demo-step" data-step="blocked">Reset demo</button>
+          <button type="button" class="btn" data-action="demo-step" data-step="stale">Try candidate changed</button>`;
       } else {
-        actions = `<button type="button" class="btn" data-action="demo-blocked">Back to blocked attempt</button>
-          <button type="button" class="btn primary" data-action="exit-demo">Exit demo</button>`;
+        actions = `<button type="button" class="btn primary" data-action="demo-step" data-step="review_ready">Reload candidate</button>
+          <button type="button" class="btn" data-action="demo-step" data-step="blocked">Reset demo</button>`;
       }
-      next = state.demoAttempt === 'blocked'
-        ? 'Synthetic walkthrough · blocked by failed API contract; no private data or API calls.'
-        : 'Synthetic walkthrough · Checks passed; human approval would be next in a configured project.';
+      next = ({
+        blocked: 'Failed check · ordinary tests passed, API contract failed. Pre-scripted demo; no live execution.',
+        review_ready: 'Corrected review · checks passed; simulated approval is the next step; nothing external happens.',
+        approved: 'Simulated approval recorded for this candidate only in this browser demo; publication is still separate.',
+        published: 'Simulated draft PR summary · no GitHub request, no external link, and no automatic merge.',
+        stale: 'Candidate changed · the previous simulated approval no longer applies until refreshed checks and approval.'
+      })[state.demoStep];
     } else if (scenarioId === 'detail-running') {
       actions = `<button type="button" class="btn danger" data-action="cancel-run">Cancel run</button>`;
       next = 'Agent working · progress refreshes in the background while this attempt is active.';
@@ -1541,8 +1658,28 @@ diff --git a/src/form.js b/src/form.js
       <section id="tab-panel-${active}" role="tabpanel" aria-labelledby="tab-${active}" tabindex="0">${content}</section>`;
   }
 
+  function demoStepData(step) {
+    switch (step) {
+      case 'review_ready': return detailData['detail-review-ready'];
+      case 'approved': return detailData['detail-approved'];
+      case 'published': return detailData['detail-published'];
+      case 'stale': return detailData['detail-stale-error'];
+      default: return detailData['detail-blocked'];
+    }
+  }
+
+  function demoStepLabel(step) {
+    return ({
+      blocked: 'Failed check',
+      review_ready: 'Corrected review',
+      approved: 'Simulated approval',
+      published: 'Simulated draft PR',
+      stale: 'Candidate changed'
+    })[step] || 'Failed check';
+  }
+
   function renderDemo() {
-    return renderTaskDetail(null, 'demo', { demo: true, demoAttempt: state.demoAttempt });
+    return renderTaskDetail(null, 'demo', { demo: true, demoStep: state.demoStep });
   }
 
   function renderSignin(isError) {
@@ -1579,9 +1716,9 @@ diff --git a/src/form.js b/src/form.js
   function renderSetupNoRepo() {
     return `<div class="setup-shell">
       ${workspaceHeader({ noRepo: true, setupIncomplete: true })}
-      <main class="setup-main" data-note="1">
+      <main class="setup-main">
         <p class="eyebrow">Setup</p>
-        <h1>Connect your first project</h1>
+        <h1 data-note="1">Connect your first project</h1>
         <p class="lead">This self-hosted workspace is signed in, but no repository is configured for operator work yet. Setup happens on the server; no provider or GitHub secrets are entered in task forms.</p>
         <section class="card" style="margin-top:14px">
           <h2>What needs to be in place</h2>
@@ -1595,7 +1732,6 @@ diff --git a/src/form.js b/src/form.js
             <button type="button" class="btn primary" data-action="docs">Open setup guide</button>
             <button type="button" class="btn" data-action="help">Help</button>
           </div>
-          <p class="field-hint" style="margin-top:10px">Prototype review: use the Scenario selector to preview the configured Work screen; no server setup is performed here.</p>
         </section>
       </main>
     </div>`;
@@ -1677,7 +1813,7 @@ diff --git a/src/form.js b/src/form.js
       <main class="setup-main">
         <div class="page-back-row"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="page-heading">
-          <div><p class="eyebrow">Secondary tool</p><h1>Project settings</h1><p class="muted">Connection, default agent, checks and draft-publication target for sample/permits.</p></div>
+          <div><p class="eyebrow">Project configuration</p><h1>Project settings</h1><p class="muted">Connection, default agent, checks and draft-publication target for sample/permits.</p></div>
         </div>
         <div class="settings-grid">
           <section class="card settings-card" data-note="1">
@@ -1697,7 +1833,7 @@ diff --git a/src/form.js b/src/form.js
           <section class="card settings-card">
             <h2>Checks</h2>
             <p><strong>node-api@1</strong> <span class="status-badge ready">Configured</span></p>
-            <p class="muted">Trusted check profile: ordinary tests + API contract. Definitions are resolved from server configuration so checks cannot be invented in the browser.</p>
+            <p class="muted">Checks run independently after the agent finishes: ordinary tests and the API contract.</p>
           </section>
           <section class="card settings-card" data-note="2">
             <h2>Publishing target</h2>
@@ -1725,7 +1861,7 @@ diff --git a/src/form.js b/src/form.js
       <main class="setup-main">
         <div class="page-back-row"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="page-heading">
-          <div><p class="eyebrow">Secondary tool</p><h1>Planning</h1><p class="muted">Use Planning for multi-step stories and dependencies. For a single scoped change, start from Work with New task.</p></div>
+          <div><p class="eyebrow">Planning</p><h1>Planning</h1><p class="muted">Use Planning for multi-step stories and dependencies. For a single scoped change, start from Work with New task.</p></div>
         </div>
         <section class="card" data-note="1">
           <h2>Planning items</h2>
@@ -1743,7 +1879,6 @@ diff --git a/src/form.js b/src/form.js
               <div class="row-action"><button type="button" class="btn small" disabled title="Dependency is not complete">Start run</button></div>
             </li>
           </ul>
-          <p class="field-hint" data-note="2" style="margin-top:10px">Existing planning features stay reachable. Per-item dependency selectors and partial-save recovery are tracked in U6; backend dependency validation remains authoritative.</p>
         </section>
       </main>
     </div>`;
@@ -1827,29 +1962,34 @@ diff --git a/src/form.js b/src/form.js
         ${filtered.length === 0 ? `<section class="empty-state" role="status" data-note="2"><h2>No tasks match these filters</h2><p class="muted">Try a different filter or clear your search.</p><div class="action-row" style="justify-content:center;margin-top:12px"><button type="button" class="btn" data-action="clear-filters">Clear filters</button></div></section>`
           : `<ul class="work-list" data-note="3">${renderWorkListRows(filtered)}</ul>`}
         <div class="secondary-links">
-          <button type="button" class="link-button" data-action="planning">Planning (secondary)</button>
+          <button type="button" class="link-button" data-action="planning">Planning</button>
           <span aria-hidden="true">·</span>
           <button type="button" class="link-button" data-action="settings">Project settings</button>
-          ${isFiltered ? `<span class="muted" style="margin-left:auto">Showing ${filtered.length} of ${state.workTasks.length} tasks · filters active</span>` : `<span class="muted" style="margin-left:auto">Loaded 5 most recent tasks · pagination limit is visible honestly</span>`}
+          ${isFiltered ? `<span class="muted" style="margin-left:auto">Showing ${filtered.length} of ${state.workTasks.length} tasks</span>` : `<span class="muted" style="margin-left:auto">Showing ${state.workTasks.length} most recent tasks</span>`}
         </div>
       </main>
     </div>`;
   }
 
-  function composerSummaryHtml() {
+  function composerStatusHtml() {
     const task = state.newTask;
+    const missing = Object.keys(validateNewTask()).length;
     const hasErrors = Object.keys(task.errors || {}).length > 0;
-    return `<h2 id="summary-heading">${hasErrors ? 'Complete the highlighted fields' : 'Ready to start'}</h2>
-      <dl class="summary-dl">
-        <div><dt>Title</dt><dd>${escapeHtml(task.title.trim() || 'Not entered')}</dd></div>
-        <div><dt>What changes</dt><dd>${escapeHtml(task.change.trim() || 'Not entered')}</dd></div>
-        <div><dt>Acceptance criteria</dt><dd>${task.criteria.trim() ? `${task.criteria.trim().split(/\n+/).length} item(s)` : 'Not entered'}</dd></div>
-        <div><dt>Approved files / folders</dt><dd>${escapeHtml(task.files.trim() || 'Not entered')}</dd></div>
-        <div><dt>Agent</dt><dd>Claude Code 2.1.295 (repository default)</dd></div>
-        <div><dt>Base</dt><dd>${SAMPLE_BRANCH} @ 9f3c2a1 (resolved from allowed branch)</dd></div>
-        <div><dt>Checks</dt><dd>node-api@1 (configured)</dd></div>
-      </dl>
-      <p class="field-hint">Starting creates one queued attempt. Independent checks and human approval happen after the agent finishes.</p>
+    let heading = 'Complete required fields';
+    let detail = `${4 - missing} of 4 required fields complete.`;
+    if (task.submitting) {
+      heading = 'Starting task…';
+      detail = 'Creating attempt 1.';
+    } else if (hasErrors) {
+      heading = 'Complete the highlighted fields';
+      detail = 'Fix the fields marked above, then start the task.';
+    } else if (missing === 0) {
+      heading = 'Ready to submit';
+      detail = 'Starting creates one queued attempt. Independent checks and human approval happen after the agent finishes.';
+    }
+    return `<h2 id="summary-heading">${heading}</h2>
+      <p class="muted">${detail}</p>
+      <p class="field-hint">${missing === 0 ? 'Scope and defaults are shown once above. Review them before starting.' : 'Fill in the title, desired change, acceptance criteria and approved files.'}</p>
       <button type="button" class="btn primary" data-action="submit-new-task" ${task.submitting ? 'disabled' : ''}>${task.submitting ? 'Starting task…' : 'Start task'}</button>`;
   }
 
@@ -1873,7 +2013,7 @@ diff --git a/src/form.js b/src/form.js
               <div class="${fieldClass('title')}">
                 <label for="new-task-title">Title</label>
                 <input id="new-task-title" data-composer="title" value="${escapeHtml(task.title)}" placeholder="Example: Add contact preference to permit response" ${describedBy('title', 'title-hint')} ${task.submitting ? 'disabled' : ''} />
-                <p class="field-hint" id="title-hint">A short human-readable label. Backend metadata support is tracked in UD-01.</p>
+                <p class="field-hint" id="title-hint">A short, readable name for this task.</p>
                 ${errors.title ? `<p class="field-error" id="error-title" role="alert">${escapeHtml(errors.title)}</p>` : ''}
               </div>
               <div class="${fieldClass('change')}">
@@ -1891,32 +2031,34 @@ diff --git a/src/form.js b/src/form.js
               <div class="${fieldClass('files')}">
                 <label for="new-task-files">Approved files or folders</label>
                 <input id="new-task-files" data-composer="files" value="${escapeHtml(task.files)}" placeholder="src/form.js, fixtures/api-responses.json" ${describedBy('files', 'files-hint')} ${task.submitting ? 'disabled' : ''} />
-                <p class="field-hint" id="files-hint">Comma-separated paths or folders. Changes outside this scope are blocked. Never silently default to all files.</p>
+                <p class="field-hint" id="files-hint">Comma-separated paths or folders. Changes outside this scope are blocked.</p>
                 ${errors.files ? `<p class="field-error" id="error-files" role="alert">${escapeHtml(errors.files)}</p>` : ''}
               </div>
             </div>
+            <div class="action-row">
+              <button type="button" class="btn" data-action="toggle-issue" aria-expanded="${task.issueOpen}">${task.issueOpen ? 'Hide GitHub issue options' : 'Link a GitHub issue (optional)'}</button>
+            </div>
+            ${task.issueOpen ? `<section class="issue-panel" data-note="1"><h3>GitHub issue (optional, separate action)</h3><p class="muted">An issue adds context and criteria. Creating a new issue is a separate action that requires preview and confirmation.</p><div class="action-row"><button type="button" class="btn small" data-action="issue-preview">Preview existing issue</button><button type="button" class="btn small" data-action="issue-preview">Preview new issue</button></div><p class="field-hint">Changing task details requires a fresh issue preview.</p></section>` : ''}
+          </div>
+          <aside class="composer-side">
             <section class="defaults-card" data-note="2">
               <div class="panel-head"><h2>Project defaults</h2><button type="button" class="link-button" id="advanced-toggle" data-action="toggle-advanced" aria-expanded="${task.advanced}">${task.advanced ? 'Hide advanced options' : 'Advanced options'}</button></div>
               <dl class="defaults-grid">
                 <div><dt>Project</dt><dd>sample/permits</dd></div>
-                <div><dt>Agent</dt><dd>Claude Code 2.1.295 <span class="muted">(repository default)</span></dd></div>
-                <div><dt>Base</dt><dd>feature/phase-10 @ 9f3c2a1 <span class="muted">(resolved from allowed branch)</span></dd></div>
-                <div><dt>Checks</dt><dd>node-api@1 <span class="muted">(configured profile)</span></dd></div>
+                <div><dt>Agent</dt><dd>Claude Code 2.1.295 <span class="muted">(project default)</span></dd></div>
+                <div><dt>Base</dt><dd>feature/phase-10 @ 9f3c2a1</dd></div>
+                <div><dt>Checks</dt><dd>node-api@1</dd></div>
               </dl>
               ${task.advanced ? `<div class="advanced-panel">
-                <p class="field-hint">Only values backed by trusted server defaults are offered. Branch/profile selectors remain unavailable until the defaults API exists (UD-02).</p>
-                <div class="field"><label for="advanced-agent">Agent selection</label><select id="advanced-agent" disabled><option>Claude Code 2.1.295 (repository default)</option></select></div>
+                <p class="field-hint">These values come from the project configuration. Change defaults in Project settings.</p>
+                <div class="field"><label for="advanced-agent">Agent selection</label><select id="advanced-agent" disabled><option>Claude Code 2.1.295 (project default)</option></select></div>
                 <div class="field"><label for="advanced-check">Check profile</label><input id="advanced-check" value="node-api@1" disabled /></div>
-                <div class="field"><label for="advanced-base">Resolved base revision</label><input id="advanced-base" value="9f3c2a1 (feature/phase-10)" disabled /></div>
+                <div class="field"><label for="advanced-base">Base revision</label><input id="advanced-base" value="9f3c2a1 (feature/phase-10)" disabled /></div>
               </div>` : ''}
             </section>
-            <div class="action-row">
-              <button type="button" class="btn" data-action="toggle-issue" aria-expanded="${task.issueOpen}">${task.issueOpen ? 'Hide GitHub issue options' : 'Link a GitHub issue (optional)'}</button>
-            </div>
-            ${task.issueOpen ? `<section class="issue-panel" data-note="1"><h3>GitHub issue (optional, separate action)</h3><p class="muted">An issue adds context/criteria. Creating a new issue is a separate external write requiring preview and confirmation.</p><div class="action-row"><button type="button" class="btn small" data-action="issue-preview">Preview existing issue</button><button type="button" class="btn small" data-action="issue-preview">Preview new issue</button></div><p class="field-hint">Prepared task/issue previews are invalidated when task fields change (U4).</p></section>` : ''}
-          </div>
-          <aside class="card composer-summary" id="composer-summary" aria-label="Task review summary" data-note="3">
-            ${composerSummaryHtml()}
+            <section class="card composer-status" id="composer-status" aria-label="Task submission status" data-note="3">
+              ${composerStatusHtml()}
+            </section>
           </aside>
         </div>
       </main>
@@ -1930,8 +2072,8 @@ diff --git a/src/form.js b/src/form.js
         <div class="header-left"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button><span class="divider" aria-hidden="true">·</span><span class="detail-title">${escapeHtml(data.title)}</span></div>
         <div class="header-right"><span class="muted">Loading task…</span></div>
       </header>
-      <main class="detail-main" data-note="1">
-        <div role="status" aria-live="polite">
+      <main class="detail-main">
+        <div role="status" aria-live="polite" data-note="1">
           <p class="muted">Loading task details…</p>
           <div class="card detail-grid" aria-hidden="true"><div class="skeleton long"></div><div class="skeleton med"></div><div class="skeleton short"></div></div>
         </div>
@@ -1945,8 +2087,8 @@ diff --git a/src/form.js b/src/form.js
         <div class="header-left"><button type="button" class="back-button" data-action="back-work"><span class="back-arrow" aria-hidden="true">←</span> Back to Work</button></div>
         <div class="header-right"><span class="muted">Task details unavailable</span></div>
       </header>
-      <main class="detail-main" data-note="1">
-        <section class="card error-panel" role="alert">
+      <main class="detail-main">
+        <section class="card error-panel" role="alert" data-note="1">
           <h2>We couldn’t load this task.</h2>
           <p class="muted">Your work is unchanged. The task or its evidence may be temporarily unavailable.</p>
           <div class="action-row"><button type="button" class="btn primary" data-action="try-again-detail">Try again</button><button type="button" class="btn" data-action="back-work">Back to Work</button></div>
@@ -1972,24 +2114,23 @@ diff --git a/src/form.js b/src/form.js
     </header>`;
   }
 
-  function renderTaskDetail(data, scenarioId, { demo = false, demoAttempt = null } = {}) {
+  function renderTaskDetail(data, scenarioId, { demo = false } = {}) {
     if (demo) {
-      const blocked = demoAttempt !== 'review_ready';
-      const demoData = blocked ? detailData['detail-blocked'] : detailData['detail-review-ready'];
+      const demoData = demoStepData(state.demoStep);
+      const steps = ['blocked', 'review_ready', 'approved', 'published', 'stale'];
       return `<div class="detail-shell">
         ${demoHeader()}
         ${prototypeNoteHtml()}
         <div class="demo-ribbon" style="background:#f7faf7;border-bottom:1px solid var(--line);padding:8px 18px;font-size:12.5px">
-          <strong>Synthetic sample task:</strong> Add contact preference to permit response · Attempt ${blocked ? 1 : 2} of 2. Static fictional data only.
+          <strong data-note="1">Interactive demo · fictional data · no live execution</strong> · Sample task: Add contact preference to permit response · Attempt ${demoData.attempt} of 2.
         </div>
         <main class="detail-main">
-          <div class="detail-replay-nav action-row" role="group" aria-label="Sample task states" style="margin-bottom:12px" data-note="1">
-            <button type="button" class="btn small ${blocked ? 'primary' : ''}" data-action="demo-blocked" aria-pressed="${blocked}">Blocked attempt · 1</button>
-            <button type="button" class="btn small ${!blocked ? 'primary' : ''}" data-action="demo-corrected" aria-pressed="${!blocked}">Corrected attempt · 2</button>
+          <div class="detail-replay-nav action-row" role="group" aria-label="Demo steps" style="margin-bottom:12px">
+            ${steps.map(step => `<button type="button" class="btn small ${state.demoStep === step ? 'primary' : ''}" data-action="demo-step" data-step="${step}" aria-pressed="${state.demoStep === step}">${escapeHtml(demoStepLabel(step))}</button>`).join('')}
           </div>
-          <div class="detail-header-wrap"><p class="eyebrow">Sample task</p><h1>${escapeHtml(demoData.title)}</h1></div>
+          <div class="detail-header-wrap"><p class="eyebrow">Sample task</p><h1>${escapeHtml(demoData.title)}</h1><span class="status-badge ${escapeHtml(demoData.statusClass)}">${escapeHtml(demoData.statusLabel)}</span></div>
           ${renderDetailActionStrip(demoData, 'demo', true)}
-          ${renderTabs(demoData, blocked ? 'detail-blocked' : 'detail-review-ready', true)}
+          ${renderTabs(demoData, state.demoStep === 'blocked' ? 'detail-blocked' : (state.demoStep === 'stale' ? 'detail-stale-error' : 'detail-review-ready'), true)}
         </main>
       </div>`;
     }
@@ -2005,8 +2146,8 @@ diff --git a/src/form.js b/src/form.js
   }
 
   function updateComposerSummary() {
-    const summary = $('#composer-summary');
-    if (summary) summary.innerHTML = composerSummaryHtml();
+    const status = $('#composer-status');
+    if (status) status.innerHTML = composerStatusHtml();
   }
 
   function validateNewTask() {
@@ -2107,8 +2248,16 @@ diff --git a/src/form.js b/src/form.js
       case 'try-demo': setScenario('demo'); break;
       case 'exit-demo': setScenario('public-home'); break;
       case 'open-signin': setScenario('signin'); break;
-      case 'demo-blocked': state.demoAttempt = 'blocked'; state.activeTab = 'overview'; render('[data-action="demo-blocked"]'); break;
-      case 'demo-corrected': state.demoAttempt = 'review_ready'; state.activeTab = 'changes'; render('[data-action="demo-corrected"]'); break;
+      case 'demo-step': {
+        const step = element.dataset.step;
+        if (!['blocked', 'review_ready', 'approved', 'published', 'stale'].includes(step)) break;
+        state.demoStep = step;
+        state.activeTab = defaultDetailTab('demo');
+        state.fullPatchOpen = false;
+        state.fileSelected = 0;
+        render(`[data-action="demo-step"][data-step="${step}"]`);
+        break;
+      }
       case 'toggle-account': state.accountOpen = !state.accountOpen; render('[data-action="toggle-account"]'); break;
       case 'signout':
         state.signinKey = '';
@@ -2117,8 +2266,9 @@ diff --git a/src/form.js b/src/form.js
         state.prototypeNote = null;
         setScenario('signin', { notice: 'Signed out. Private workspace state was cleared in this prototype.' });
         break;
-      case 'help': keepNote('Help would open concise setup and usage documentation.'); break;
-      case 'docs': keepNote('Self-hosted setup and limits documentation would open here.'); break;
+      case 'help': keepNote('Help would open concise usage and recovery guidance.'); break;
+      case 'docs': keepNote('Docs would open the public getting-started and documentation index.'); break;
+      case 'self-host': keepNote('Self-host on GitHub would open the repository self-hosting quickstart. No external navigation occurred.'); break;
       case 'work': setScenario('work'); break;
       case 'back-work': setScenario('work'); break;
       case 'new-task': setScenario('new-task'); break;
@@ -2158,8 +2308,20 @@ diff --git a/src/form.js b/src/form.js
         break;
       case 'select-file':
         state.fileSelected = Number(element.dataset.index) || 0;
+        state.fullPatchOpen = false;
         render(`[data-action="select-file"][data-index="${state.fileSelected}"]`);
         break;
+      case 'toggle-full-patch':
+        state.fullPatchOpen = !state.fullPatchOpen;
+        render('[data-action="toggle-full-patch"]');
+        break;
+      case 'download-patch': {
+        const currentData = state.scenario === 'demo'
+          ? demoStepData(state.demoStep)
+          : detailData[state.scenario];
+        if (currentData) downloadFullPatch(currentData);
+        break;
+      }
       case 'toggle-advanced':
         state.newTask.advanced = !state.newTask.advanced;
         render('#advanced-toggle');

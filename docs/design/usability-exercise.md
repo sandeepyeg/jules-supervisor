@@ -49,17 +49,17 @@ Use neutral prompts. Do not name the solution control or mention hidden routes/A
 
 ### Task 1 — Understand the product and demo boundary
 
-**Prompt:** “Look at the opening screen and tell me what this product does and what you can try without connecting your own repository. Then show me how you’d view the example failure and its corrected result.”
+**Prompt:** “Look at the opening screen and tell me what this product does, how you could try it, and how you would run it yourself. Then show me how you’d view the example failure, corrected result and simulated draft publication.”
 
-**Observe:** Can they explain the product from the hero/example without prior context? Do they identify the public demo as synthetic? Do they find Demo/Try demo and Exit demo? Do they claim the product merges code or uses real company data? Do they look for operator navigation before sign-in?
+**Observe:** Can they explain the product from the hero/example without prior context? Do they find `Try interactive demo` and understand the public site is separate from the private operator instance? Do they identify `Interactive demo · fictional data · no live execution` and the local step controls/reset/exit? Do they expect a real GitHub PR link or automatic merge? Do they look for operator login/portal-key forms on the public site? Do they find `Self-host on GitHub`/`Docs` as the installation path without assuming this is hosted onboarding?
 
-**Target state:** `public-home` → `demo` → blocked attempt → corrected/review-ready attempt → exit.
+**Target state:** `public-home` → `demo` (Failed check → Corrected review → Simulated approval → Simulated draft PR → Candidate changed/Reset) → exit/self-host.
 
 ### Task 2 — Start a scoped task
 
 **Prompt:** “You’ve signed in to a configured project. Start a task to add contact-preference handling to the permit response. Use the supplied project defaults and keep changes limited to the form logic and response fixture. Review what you’re about to start before submitting.”
 
-**Observe:** Do they find New task from Work? Do they understand Title vs What should change vs Acceptance criteria vs Approved files? Do they notice the visible agent/base/checks defaults and where they come from? Do they try to change a branch/profile that isn’t backed by server data? Do they preserve scope? Do they submit deliberately (one action, no Prepare→Queue confusion)? On validation error, is the message clear and input preserved?
+**Observe:** Do they find New task from Work? Do they understand Title vs What should change vs Acceptance criteria vs Approved files? Do they notice the compact project/agent/base/checks defaults once and where they come from? Does the empty form say `Complete required fields` rather than `Ready to start`, and only become `Ready to submit` when complete? Do they try to change a branch/profile that isn’t backed by server data? Do they preserve scope? Do they submit deliberately (one action, no Prepare→Queue confusion)? On validation error, is the message clear and input preserved? Does mobile feel unnecessarily long or repetitive?
 
 **Target state:** `work` → `new-task` (use sample values if needed) → validation/error variant → submit loading → simulated task detail/running.
 
@@ -73,17 +73,17 @@ Use neutral prompts. Do not name the solution control or mention hidden routes/A
 
 ### Task 4 — Review candidate and understand approval vs publication
 
-**Prompt:** “A corrected task is ready for review. Inspect the code change and check evidence. Tell me whether it is already approved for publication. Then approve it and publish the draft pull request; before your final publish action, explain exactly what will happen externally and what won’t.”
+**Prompt:** “A corrected task is ready for review. Inspect the code change file by file and the check evidence. Tell me whether it is already approved for publication. Then approve it and publish the draft pull request; before your final publish action, explain exactly what will happen externally and what won’t.”
 
-**Observe:** Do they open Changes and find files/diff? Do they identify both required checks as passed and the candidate digest? Do they distinguish **Checks passed** from **Human approval**? Do they see publication disabled with a reason before approval? Is approval confirmation/reviewer-name field understandable? After approval, does publication show generated head branch/target branch/title? Do they say the draft PR is created but not merged? Do they look for a merge button? On stale-candidate/duplicate error (if probed), is recovery clear?
+**Observe:** Do they open Changes and find changed files? Does selecting a file change the diff content to that file? If the large-diff scenario is probed, do they notice the truncated notice and successfully use `Show full patch` and/or `Download full patch` before deciding to approve? Do they identify both required checks as passed and the candidate digest? Do they distinguish **Checks passed** from **Human approval**? Do they see publication disabled with a reason before approval? Is approval confirmation/reviewer-name field understandable? After approval, does publication show generated head branch/target branch/title? Do they say the draft PR is created but not merged? Do they look for a merge button? On stale-candidate/duplicate error (if probed), is recovery clear?
 
-**Target state:** `detail-review-ready` (tabs) → approval confirmation → `detail-approved` → publication review → simulated `detail-published`; optional `detail-stale-error` probe.
+**Target state:** `detail-review-ready` (tabs) → per-file Changes → optional `detail-large-diff` full-patch controls → approval confirmation → `detail-approved` → publication review → simulated `detail-published`; optional `detail-stale-error` probe.
 
 ### Task 5 — Sign-in destination and setup guidance
 
-**Prompt (choose one or split if time):** “You opened a private task link but your session needs signing in. Get back to that task. Then tell me what would block starting work if the project connection hasn’t been verified yet.”
+**Prompt (choose one or split if time):** “You opened a private operator task link directly (not from the public site) and your session needs signing in. Get back to that task. Then tell me what would block starting work if the project connection hasn’t been verified yet.”
 
-**Observe:** Does the sign-in screen preserve the intended destination and avoid showing private data? What happens on invalid key—can they edit and retry without losing destination? After sign-in do they land on intended task/Work? In setup, do they identify the next unresolved blocker and know where not to enter secrets? Does Project settings stay out of the daily Work flow?
+**Observe:** Does the sign-in screen belong only to the private operator instance and preserve the intended destination without showing private data? What happens on invalid key—can they edit and retry without losing destination? After sign-in do they land on intended task/Work? In setup, do they identify the next unresolved blocker and know where not to enter secrets? Does Project settings stay out of the daily Work flow?
 
 **Target state:** `signin` / `signin-error` → `work` or setup → `setup` / `settings`.
 

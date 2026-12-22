@@ -7,25 +7,26 @@ Status: proposed copy for the Stage A wireframes and Stage B implementation; **n
 | Area | Proposed copy | Notes |
 | --- | --- | --- |
 | Product name | `Agent Supervisor` | Working name; rename deferred. No `Formerly Jules Supervisor` in header/footer/homepage. Migration history belongs in changelog/docs. |
-| Public nav | `Features`, `Demo`, `Docs`, `Try demo` | Public visitors do not see operator/planning/settings navigation before sign-in. |
+| Public nav | `How it works`, `Demo`, `Docs`, `Self-host on GitHub` | Public static site only. No operator workspace, Planning, settings, account controls or portal-key form on the public site. |
 | Hero headline | **From coding task to reviewed changes.** | Direct, no government identity or job-application narrative. |
 | Hero supporting line | **Run a task with your configured coding agent, inspect the patch and check results, then open a draft pull request.** | Describe the actual workflow; do not promise autonomous merge or hosted accounts. |
-| Primary CTA | `Try demo` | Secondary: `Self-hosted setup` / `Read setup docs`. |
-| Demo CTA/label | `Synthetic sample workspace` / `Exit demo` | Always state fictional data and no private API calls. |
+| Primary CTA | `Try interactive demo` | Secondary: `Self-host on GitHub` (links to the published GitHub self-hosting quickstart anchor once available). |
+| Demo CTA/label | `Interactive demo · fictional data · no live execution` / `Exit demo` / `Self-host on GitHub` | Always state fictional data, local-only simulation and no live execution. No fake external PR links. |
+| Demo step labels | `Failed check`, `Corrected review`, `Simulated approval`, `Simulated draft PR`, `Candidate changed` | Local reset/step navigation; simulated approval/publication affect only browser demo state. |
 | Feature — Tasks | Surface heading: `Describe the change` | Body concept: one scoped task with acceptance criteria and approved files. |
 | Feature — Changes and checks | Surface heading: `Inspect the exact change and checks` | Body concept: see the diff and independent check evidence, with failed requirements explained in plain language. |
 | Feature — Review and draft delivery | Surface heading: `Approve and publish a draft PR` | Body concept: human approval then one draft pull request; merging stays manual. |
-| Deployment and limits | `Run it on your own infrastructure.` | Explain self-hosted setup, provider/data handling, supported worker boundary, and current limitations once—not as repeated header/footer slogans. Do not claim “no code leaves your host” or “no data leaves the host” because configured provider calls carry task/code context. |
+| Deployment and limits | `Run it on your own infrastructure.` | Explain self-hosted setup once; public site/demo is separate from the private operator instance. Do not claim “no code leaves your host” or “no data leaves the host” because configured provider calls carry task/code context. |
 | Privacy copy | `Task prompts and the files your agent reads may be sent to the model provider you configure. Review provider data-handling terms before using private information.` | Must not contradict trust-boundary documentation. |
-| Footer | `Docs · Self-hosted setup · Source` (no repeated safety/migration slogans) | Link to help; do not use raw filesystem paths as the only setup instruction. |
+| Footer | `Agent Supervisor · Docs · Self-host on GitHub · Public site · browser-only demo` | No repeated safety/migration slogans and no operator sign-in link on the public site. |
 | Changelog / migration | `Previously named Jules Supervisor` (documentation/changelog only) | Preserve migration context off the recurring product screen. |
 
 ## 2. Navigation and shell labels
 
 | State | Header/nav copy |
 | --- | --- |
-| Public | `Agent Supervisor` · `Features` · `Demo` · `Docs` · `Try demo` |
-| Demo | `Agent Supervisor` · `Synthetic sample workspace` · `Exit demo` |
+| Public | `Agent Supervisor` · `How it works` · `Demo` · `Docs` · `Self-host on GitHub` |
+| Demo | `Agent Supervisor` · `Interactive demo · fictional data` · `Self-host on GitHub` · `Exit demo`; ribbon `Interactive demo · fictional data · no live execution` |
 | Sign-in | `Agent Supervisor` · `Help`; form title `Sign in to continue` |
 | Signed in, no repository | `Agent Supervisor` · `Help` · account menu; screen title `Connect your first project` |
 | Setup incomplete | Project selector (`sample/permits`) · `Help` · account menu; nav `Work (finish setup)`, `Project settings` |
@@ -42,7 +43,8 @@ Status: proposed copy for the Stage A wireframes and Stage B implementation; **n
 | Search placeholder | `Search work…` |
 | Table/list labels | `Task`, `State`, `Next action` |
 | Task row actions | `View failed check`, `Review changes`, `View progress`, `Answer question`, `View delivery` |
-| Secondary links | `Planning (secondary)`, `Project settings` |
+| Secondary links | `Planning`, `Project settings` |
+| Loaded task count | `Showing 5 most recent tasks` / `Showing 2 of 5 tasks` (no internal pagination commentary in product copy) |
 | Empty workspace | Title `No tasks yet`; text `Describe a scoped change and start your first task.`; action `New task` |
 | Empty filter/search | Title `No tasks match these filters`; text `Try a different filter or clear your search.`; action `Clear filters` |
 | Loading | `Loading work…` (accessible status; skeleton has no fake counts) |
@@ -54,12 +56,11 @@ Status: proposed copy for the Stage A wireframes and Stage B implementation; **n
 | --- | --- |
 | Title | `New task` |
 | Field labels | `Title`; `What should change?`; `Acceptance criteria`; `Approved files or folders` |
-| Field hints | Title placeholder `Example: Add contact preference to permit response`; change placeholder `Describe the outcome you want and any constraints.`; criteria hint `One clear testable requirement per line.`; files hint `Comma-separated paths or folders. Changes outside this scope are blocked.` |
-| Defaults panel | `Agent: Claude Code 2.1.295 (repository default)`; `Base: feature/phase-10 @ 9f3c2a1 (resolved from allowed branch)`; `Checks: node-api@1 (Configured checks)`; `Project: sample/permits` |
-| Change/default action | `Change defaults` / `Advanced options` (only exposes fields backed by trusted server metadata) |
-| Optional issue action | `Link a GitHub issue` (separate deliberate import; creating an issue requires preview + confirmation) |
-| Final review summary | Heading `Ready to start` or `Complete the highlighted fields`; shows title, scope, target base and check profile |
-| Submit | `Start task` → `Starting task…`; remove separate `Prepare` and `Queue` buttons |
+| Field hints | Title `A short, readable name for this task.`; change `Plain description of the desired change.`; criteria `One clear, testable requirement per line.`; files `Comma-separated paths or folders. Changes outside this scope are blocked.` |
+| Defaults panel (shown once) | `Project: sample/permits`; `Agent: Claude Code 2.1.295 (project default)`; `Base: feature/phase-10 @ 9f3c2a1`; `Checks: node-api@1` |
+| Advanced/default changes | `Advanced options`; note `These values come from the project configuration. Change defaults in Project settings.` |
+| Optional issue action | `Link a GitHub issue` (separate deliberate action); `Changing task details requires a fresh issue preview.`; creating a new issue requires preview + confirmation |
+| Submission status (compact, no repeat of field values) | Empty/incomplete: heading `Complete required fields`, detail `0 of 4 required fields complete.`; after validation errors: `Complete the highlighted fields`; valid: `Ready to submit` with note `Scope and defaults are shown once above. Review them before starting.`; submitting: `Starting task…`. Button: `Start task` / `Starting task…`. No separate `Prepare`/`Queue` steps and no large repeated summary. |
 | Validation examples | `Enter a task title.`; `Describe what should change.`; `Add at least one acceptance criterion.`; `List at least one approved file or folder.` |
 | Backend conflict example | `Claude Code isn’t ready: the configured version is not available.` / `Choose an enabled agent in Project settings or fix readiness before starting.` Raw code under Details. |
 
@@ -90,7 +91,8 @@ Status: proposed copy for the Stage A wireframes and Stage B implementation; **n
 | --- | --- |
 | Tabs | `Overview`, `Changes`, `Checks`, `Activity` |
 | Overview section | `Outcome`, `Next action`, `Candidate`, `Approved scope`, `Review decision` |
-| Diff heading | `Changes in this candidate`; file list label `Changed files`; truncated notice `Showing the first <n> characters of <total>. Download or inspect the stored patch for the full diff.`; binary notice `Binary or unsupported file type — preview not available.` |
+| Diff heading/file navigation | Heading is the selected file path. `Changed files`; helper `Select one file to inspect its diff.`; button `Download full patch`; binary tag `Binary`; binary state `Binary file — preview not available`. |
+| Truncated preview/full patch | Notice `Preview truncated for <file>.` / `Showing the full patch for <file>.` with character counts and `Inspect or download the full patch before approving.`; controls `Show full patch` / `Show truncated preview` and `Download full patch`. File selection changes the diff content to that file only, not just the heading. |
 | Checks heading | `Required checks`; bound notice `Evidence bound to candidate <digest>.`; stale notice `This evidence was produced for a different candidate and can’t be approved.` |
 | Approval prompt | `Approve this exact candidate?` / `Reviewer name` / `Approval is recorded with the current candidate digest.` / `Confirm approval` / `Cancel` |
 | Stale candidate error | `This candidate changed while you were reviewing it.` / `The previous approval no longer applies. Review the latest changes and approve again.` / action `Reload candidate`; code `REVIEW_APPROVAL_STALE` under Details. |
@@ -142,10 +144,13 @@ Raw error codes stay available under a `Details` disclosure; they are not the pr
 
 ## 9. Copy removed or moved out of the daily workflow
 
+- Internal design/backlog commentary is never product copy. Examples removed from the wireframe: `Backend metadata support is tracked in UD-01`, `Branch/profile selectors remain unavailable until the defaults API exists (UD-02)`, `pagination limit is visible honestly`, `(secondary)`, `Secondary tool`, `tracked in U4/U6`, `Prototype review: ...`, and `filters active`. These belong only in annotations, design docs, or issue references.
 - Repeated `Formerly Jules Supervisor` branding in header/footer/homepage cards → changelog/docs only.
 - Repeated `Self-hosted · Human merge required` / safety slogans in every screen → contextual one-time explanation in onboarding/help/public limits; keep concise reminder only where action consequence matters (publication says `Creates one draft PR. Does not merge.`).
 - Long architecture/infrastructure explanations above useful interactions → docs/Help; homepage shows concrete example instead.
 - Separate `Prepare task` then `Queue task` labels → one reviewed `Start task` submission.
+- Large repeated composer summary of field values/defaults → one editable form, compact defaults shown once, compact completion/submit status; empty form never says `Ready to start`.
 - Raw error codes, digests and event names as primary UI text → `Details` / technical panels; plain outcome and requirement first.
-- Setup forms on the default task/run screen → secondary Project settings, with a concise readiness checklist on first setup.
-- Unlabeled synthetic demo as live product → persistent `Synthetic sample workspace` label and `Exit demo` action.
+- Setup forms on the default task/run screen → Project settings, with a concise readiness checklist on first setup.
+- Unlabeled synthetic demo as live product → persistent `Interactive demo · fictional data · no live execution` label, local step/reset controls and `Exit demo`.
+- Public site operator/portal-key links → none; public site has `How it works`, `Demo`, `Docs`, `Self-host on GitHub`, and the private operator instance is separate.

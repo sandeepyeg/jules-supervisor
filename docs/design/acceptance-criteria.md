@@ -1,6 +1,6 @@
 # Acceptance criteria and traceability
 
-Status: **Stage A design acceptance criteria. None of these UI criteria are implemented or verified yet.** They link the wireframes and packet to existing fixes in [`UI_UX_IMPROVEMENT_PLAN.md`](../../UI_UX_IMPROVEMENT_PLAN.md) (U1–U10, P2), [`PRODUCT_EXPERIENCE_RESEARCH.md`](../../PRODUCT_EXPERIENCE_RESEARCH.md), and backend/API dependencies in [`api-dependencies.md`](./api-dependencies.md).
+Status: **Stage A design acceptance criteria (revised). None of these UI criteria are implemented or verified yet.** They link the wireframes and packet to existing fixes in [`UI_UX_IMPROVEMENT_PLAN.md`](../../UI_UX_IMPROVEMENT_PLAN.md) (U1–U10, P2), [`PRODUCT_EXPERIENCE_RESEARCH.md`](../../PRODUCT_EXPERIENCE_RESEARCH.md), [`PUBLIC_WEBSITE_RELEASE_PLAN.md`](../../PUBLIC_WEBSITE_RELEASE_PLAN.md), and backend/API dependencies in [`api-dependencies.md`](./api-dependencies.md). AC-21 and [`public-release-alignment.md`](./public-release-alignment.md) explicitly separate public-site/deployment concerns from the private operator instance.
 
 Each criterion states observable behaviour, linked source fix, design artifact/state, and evidence required for Stage B. Existing backend safety tests (R1/R2, review gate, publication) must keep passing; no UI shortcut may bypass them.
 
@@ -19,7 +19,7 @@ Each criterion states observable behaviour, linked source fix, design artifact/s
 | AC-09 | Actionable state-specific recovery paths | U5, blocked-correction backend path | Blocked correction, needs_input, interrupted, failed |
 | AC-10 | Route/repository change resets and stale-response protection | U3 | Work/task detail route switch, repository switch, async delay |
 | AC-11 | Prepared task/issue preview invalidation and duplicate guards | U4 | New task, issue import/preview, busy states |
-| AC-12 | Secondary planning reliability | U6, U8 | Planning (secondary) |
+| AC-12 | Secondary planning reliability | U6, U8 | Planning — Dependency tool |
 | AC-13 | State-driven actions and bounded background refresh | U9 | Running/verifying/work refresh, no conflicting verify |
 | AC-14 | Plain-language errors and user-facing labels | U10, P2 | All error states, labels across scenarios |
 | AC-15 | Content, demo accuracy, privacy and limits | P2, Research §8 | Public home, Demo, docs/limits |
@@ -28,16 +28,17 @@ Each criterion states observable behaviour, linked source fix, design artifact/s
 | AC-18 | Usability completion/comprehension gates | Research §11/12 | Usability exercise materials; not yet executed |
 | AC-19 | No invented implementation/evidence claims | Research §8/11 | Public copy, wireframe labels, handoff docs |
 | AC-20 | Regression and validation requirements for Stage B | UI plan validation, R1/R2/M5 gates | Test plan and future implementation PRs |
+| AC-21 | Public site/demo release alignment and deployment boundary | PUBLIC_WEBSITE_RELEASE_PLAN.md P0/PUB-01–PUB-14, Research §8 | Public home, demo, docs/self-host boundary |
 
 ## Detailed criteria
 
 ### AC-01 — Public and private shells are distinct
 
 - **Given** a visitor has no portal key or a previous session was signed out,
-- **when** they open `/`, `/demo` or `/connect`,
-- **then** only public nav/actions render, no private repository/run/approval data is fetched or displayed, and public/demo routes make no private `/api/*` calls.
-- Private workspace chrome (project selector, Work/Planning/Settings, account/private-run tabs) must not render on public/demo screens. Public/demo fixtures are explicitly labelled synthetic and contain no real credentials/data.
-- **Evidence:** component/E2E network assertions on public/demo routes; DOM checks for absent private nav; manual screenshot review desktop/mobile.
+- **when** they open the static public site or browser demo (`/` or `/demo`),
+- **then** only public nav/actions render (`How it works`, `Demo`, `Docs`, `Self-host on GitHub`), no private repository/run/approval data is fetched or displayed, and public/demo routes make no private `/api/*` calls.
+- Private workspace chrome (project selector, Work/Planning/Settings, account/private-run tabs), account controls, portal-key forms and operator sign-in links must not render or be linked on public/demo screens. Public/demo fixtures are explicitly labelled interactive fictional data with no live execution, and the public static site is separate from the private operator instance.
+- **Evidence:** component/E2E network assertions on public/demo routes; DOM checks for absent private nav/operator link/portal inputs; manual screenshot review desktop/mobile.
 
 ### AC-02 — State-dependent navigation and route identity
 
@@ -69,24 +70,25 @@ Each criterion states observable behaviour, linked source fix, design artifact/s
 - **Given** a ready project,
 - **when** Work loads,
 - **then** tasks needing attention (blocked, needs input, interrupted) and active runs appear before historical items, with readable task labels/state/next action; selecting a row opens the matching task detail in the correct tab/state.
-- Filters/search reflect actual loaded data; empty workspace (`No tasks yet`), filter/search no results (`No tasks match these filters` + clear), loading, and load error are distinct. Pagination/limit or load-more is honest about the current 50-run fetch; no invented counts/charts.
-- **Evidence:** component tests for filter/search/empty/error/loading/pagination; E2E task row navigation; accessibility labels for list/filter controls; mobile card layout screenshots.
+- Filters/search reflect actual loaded data; empty workspace (`No tasks yet`), filter/search no results (`No tasks match these filters` + clear), loading, and load error are distinct. Footer copy states the loaded count plainly (`Showing 5 most recent tasks` / `Showing 2 of 5 tasks`); internal pagination-honesty/backlog notes belong in annotations, while the UI must still avoid implying completeness beyond the loaded page (pagination/load-more tracked U9).
+- **Evidence:** component tests for filter/search/empty/error/loading/pagination; E2E task row navigation; accessibility labels for list/filter controls; mobile card layout screenshots; copy audit confirming no internal design commentary.
 
 ### AC-06 — New task is one reviewed scoped submission
 
 - **Given** a ready project,
 - **when** the user creates a task,
-- **then** one composer accepts Title, What should change?, Acceptance criteria, and Approved files/folders; visible server-backed defaults label project, agent/model (with source: repository default or explicit override), resolved base revision/branch, check profile and source; approved scope is explicit and never silently defaults to all files.
-- Final summary shows the reviewed payload; one `Start task` action submits with loading/disabled guard. Validation errors are inline and associated with fields, preserve input and focus the first invalid field; backend conflicts preserve fields and offer recovery; issue linking/creation is optional, separate and explicitly confirmed. No separate Prepare→Queue handoff.
-- **Evidence:** component tests for validation/error preservation/submit guard/payload; API contract tests for title/defaults; E2E happy/error path; usability task.
+- **then** one compact editable composer accepts Title, What should change?, Acceptance criteria, and Approved files/folders; project, agent/model (with source: project default or explicit override), resolved base revision/branch, and check profile are shown **once** in a compact defaults card; approved scope is explicit and never silently defaults to all files.
+- There is one `Start task` action with loading/disabled guard and **no large repeated summary of field values/defaults**. Initial/empty or invalid form status must say `Complete required fields`/`Complete the highlighted fields`, never `Ready to start`; only a complete valid form enters `Ready to submit`. Validation errors are inline, associated with fields, preserve input/focus, backend conflicts preserve fields with recovery, and optional issue linking/creation is separate/explicitly confirmed.
+- **Evidence:** component tests for compact composer/status state/invalid-to-valid transition/validation/error preservation/submit guard/payload (including no duplicate summary); API contract tests for title/defaults; E2E happy/error path; desktop/mobile screenshots; usability task.
 
 ### AC-07 — Reviewer can inspect the exact candidate diff before approving
 
 - **Given** an authorized repository/run with a stored candidate,
 - **when** the user opens Changes (review-ready or blocked/other states where candidate exists),
-- **then** the actual diff text and changed files for the current candidate revision/digest are shown, escaped as text, with added/deleted/context readability and clear file navigation. Missing, binary, oversized/truncated artifacts are reported honestly with a bounded inspection path.
-- Diff data is fetched only through an authenticated, repository/run-authorized endpoint; public/demo routes never receive private diffs. If the candidate changes while viewing, stale checks/approval are invalidated and reload/fresh approval is required.
-- **Evidence:** API authorization/mismatch tests; component escaping/binary/truncation tests; E2E diff load and stale-candidate conflict; manual long-line/mobile scroll check.
+- **then** the changed-files list shows selectable text files and explicitly labelled binary files; selecting a file shows **only that file's** escaped diff content under that file's heading (not a concatenated patch with a changed heading), with added/deleted/context readability.
+- For a truncated preview, the screen states the selected file and character counts and provides working `Show full patch` / `Show truncated preview` and `Download full patch` controls so complete patch access is available while approval remains possible. Missing, binary or oversized/unavailable states are reported honestly with a bounded inspection path; approval UI must not imply a truncated preview was complete.
+- Diff data is fetched only through the authenticated per-file manifest and full-patch endpoints, scoped to the repository/run and matching the current candidate digest; public/demo routes never receive private diffs or open a fake external PR link. If the candidate changes while viewing, stale checks/approval are invalidated and reload/fresh approval is required.
+- **Evidence:** API authorization/mismatch/per-file-vs-full tests; component escaping/binary/truncation/full-toggle/download/file-navigation tests; E2E selecting files changes diff content and Show full patch/Download full patch work; stale-candidate conflict; manual long-line/mobile scroll check.
 
 ### AC-08 — Approval and draft publication are separate, authoritative steps
 
@@ -138,15 +140,16 @@ Each criterion states observable behaviour, linked source fix, design artifact/s
 - **Given** an API/network/validation error,
 - **when** displayed,
 - **then** the primary text states what happened and the recovery action without raw code/digest as headline; technical code/details are disclosed on request. Copy follows the inventory: `Agent`/`Target branch`/`Checking changes`/`Ready for review` with technical names under details; status has text/icon not color alone.
-- **Evidence:** component tests for mapped error states (401, runner not ready, stale approval, duplicate publication, follow-up not allowed, lease lost, validation, network) and accessible details; copy review against inventory.
+- Internal design commentary/backlog labels (for example UD-01, U6, “pagination limit is visible honestly”, “(secondary)”, “Secondary tool”, “Prototype review”, “tracked in U4”) must not appear in product copy; those belong only in design annotations/docs. Product labels remain straightforward (e.g. `Planning`, `Project settings`).
+- **Evidence:** component tests for mapped error states (401, runner not ready, stale approval, duplicate publication, follow-up not allowed, lease lost, validation, network, unavailable full patch) and accessible details; copy scan/review against inventory.
 
 ### AC-15 — Content, demo accuracy, privacy and limits are truthful
 
 - **Given** public home/demo/docs,
 - **when** content renders,
-- **then** repeated `Formerly Jules`/self-hosted/human-merge slogans and infrastructure explanations are absent from the recurring workflow; migration history lives in docs/changelog. Homepage demonstrates features with a concrete task example.
-- Demo fixtures use coherent chronology and supported outcomes (no impossible timestamps/`Runner result: unknown` where inaccurate), remain labelled synthetic, and explain failed check before raw details. Privacy copy states that configured model providers may receive task/file context—never “no data leaves host.”
-- **Evidence:** content/copy component and E2E assertions; demo fixture chronology tests; manual public copy review; links to docs/help resolve.
+- **then** repeated `Formerly Jules`/self-hosted/human-merge slogans and infrastructure explanations are absent from the recurring workflow; migration history lives in docs/changelog. Homepage demonstrates features with a concrete task example and has `Try interactive demo` / `Self-host on GitHub` actions.
+- Demo fixtures use coherent chronology and supported outcomes (no impossible timestamps/`Runner result: unknown` where inaccurate), remain labelled `Interactive demo · fictional data · no live execution`, and explain failed check before raw details. Demo steps cover failed check, corrected review, simulated approval, simulated draft PR, candidate-changed invalidation, reset and exit without real API/GitHub calls or fake PR links. Privacy copy states that configured model providers may receive task/file context—never “no data leaves host.”
+- **Evidence:** content/copy component and E2E assertions; demo fixture chronology/state-transition tests; manual public copy review; links to docs/help resolve.
 
 ### AC-16 — Desktop and mobile hierarchy puts outcome and action first
 
@@ -165,8 +168,8 @@ Each criterion states observable behaviour, linked source fix, design artifact/s
 
 ### AC-18 — Usability exercise validates ease of completing work
 
-- **Given** a small formative usability round (3–5 representative developers/reviewers) using fictional data only,
-- **when** participants attempt the planned tasks without coaching,
+- **Given** a small formative usability round (3–5 representative developers/reviewers) using fictional data only and the revised Stage A wireframes,
+- **when** participants attempt the planned tasks without coaching (including the compact composer, per-file diff/full-patch controls when shown, and the public demo/self-host boundary where scoped),
 - **then** evidence is recorded on task completion, assistance, navigation actions, re-entered fields, errors, time (secondary), comprehension of checks vs approval vs publication, and recovery from a blocked attempt.
 - Blocking failures: wrong-repository action, approval of wrong/stale candidate, misunderstanding publication as merge/automatic external change, inability to recover a blocked attempt, or inaccessible critical control. These must be fixed before release evidence. Current UI baseline is captured where feasible; prototype vs current labels are honest; no invented findings if participants are unavailable.
 - **Evidence:** completed observation sheets, consented notes, findings/revised proposal; if not recruited, explicitly unresolved and no fabricated results.
@@ -196,3 +199,14 @@ For each implementation slice after design review:
 | Composer/defaults/title | Wireframes + AC-06 + UD-01/02 | UI/backend gaps recorded; no fake fields sent |
 | Mobile/accessibility | Wireframes desktop/mobile + AC-16/17 | Proposed; needs implementation and testing |
 | Usability | Exercise plan + observation sheet | **Not executed**; no participant feedback exists |
+
+### AC-21 — Public website/demo release alignment and separate deployment boundary
+
+Status: design-level acceptance only; production public build/demo/docs are not implemented and `PUB-01`–`PUB-14` remain release-plan checks.
+
+- **Given** the public website/demo release plan,
+- **when** the design packet or later public implementation is reviewed,
+- **then** it follows [`public-release-alignment.md`](./public-release-alignment.md): public nav `How it works | Demo | Docs` with `Self-host on GitHub`; no operator workspace/Planning/Connect/account controls, portal-key form, operator sign-in link or private API/session imports on the public site.
+- Public routes align with `/`, `/demo/`, `/docs/`, conditional `/evidence/` and not-found; `/demo/` is a browser-only fictional interactive walkthrough with persistent `Interactive demo · fictional data · no live execution`, guided/free step navigation, local reset/exit, simulated approval/publication and candidate-changed invalidation; no real provider/GitHub/operator API calls or fake external PR links. Installation CTA targets the GitHub quickstart anchor only after it exists/visibility is confirmed.
+- The public static artifact is separate from the private operator instance (`web/dist-public` planned vs operator `/app/`); existing operator routes/deep links remain intact; no repo root/`.env`/server/worker artifacts are published.
+- **Evidence (future implementation):** `PUB-01`–`PUB-14` tests/checks from `PUBLIC_WEBSITE_RELEASE_PLAN.md`, including network-denial/browser tests, public build import-boundary test, root/subpath direct-link checks, keyboard/a11y checks, docs link verification and deployment evidence. This packet only supplies the design/spec alignment.

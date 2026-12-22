@@ -18,14 +18,14 @@ A stored portal key is a credential candidate, not proof that the server accepte
 
 | State | Header contents | Primary navigation | Main content | Primary action | Must not show / do | Acceptance |
 | --- | --- | --- | --- | --- | --- | --- |
-| Public visitor | Product name; `Features`, `Demo`, `Docs`; `Try demo` | Public site sections only | Product explanation, concrete example, deployment/limits, setup docs link | `Try demo` (secondary `Self-hosted setup` / docs) | Operator workspace nav, private API calls, session/project data, repeated migration slogans | AC-01, AC-15, AC-19 |
-| Public demo | Product name; `Sample workspace` label; `Exit demo` | Sample task states only (Blocked → Corrected) | Static fictional task/attempt/diff/checks walkthrough | `View corrected attempt` / `Exit demo` | Private API calls, sign-in requirement, real credentials, unlabeled concept claims | AC-01, AC-15 |
-| Private deep link, no valid session | Product name; `Help` | None | Sign-in form with destination summary; recoverable error if rejected | `Sign in` | Workspace shell, repository selector, private run/task snippets before auth | AC-03 |
+| Public visitor (static public artifact) | Product name; `How it works`, `Demo`, `Docs`; `Self-host on GitHub` | Public site sections only | Product explanation, concrete example, docs/self-hosting entry | `Try interactive demo` / `Self-host on GitHub` | Operator workspace/Planning/Settings nav, account controls, portal-key form, operator sign-in link, private API calls, real data, repeated migration slogans | AC-01, AC-15, AC-19, AC-21 |
+| Public interactive demo (browser-only) | Product name; `Interactive demo · fictional data`; `Self-host on GitHub`; `Exit demo` | Demo steps only: Failed check, Corrected review, Simulated approval, Simulated draft PR, Candidate changed | Persistent `Interactive demo · fictional data · no live execution` label; fictional diff/checks/approval/publication simulation, local reset | `Exit demo` (public home/self-host guide); local step/reset controls | Operator API/private data, sign-in requirement, real credentials, fake external PR links, unlabeled live execution claims | AC-01, AC-15, AC-21 |
+| Private operator deep link, no valid session | Product name; `Help` (private operator instance, not linked from public site) | None | Sign-in form with destination preservation and recoverable rejection; no private snippets before auth | `Sign in` | Workspace shell, repository selector, private run/task snippets before auth; no portal-key form/link on the public marketing site | AC-01, AC-03, AC-21 |
 | Session validating | Minimal stable public shell | None | Accessible loading state (not private skeleton content) | Wait/retry on timeout | Flashing private controls or stale previous session data | AC-02, AC-03 |
 | Signed in, no configured repositories | Product name; `Help`; session menu | `Setup` only | Focused setup explanation and blocker checklist | Next setup action (`Open setup guide` / `Configure project`) | Daily Work nav, provider/GitHub credential inputs in ordinary forms | AC-01, AC-04 |
 | Project selected, readiness incomplete | Project selector/name; `Help`; session menu | `Work` (limited with reason), `Project settings` active | Real blocker checklist, next unresolved action, save allowed where supported | `Verify repository connection` / `Open Project settings` | Pretending launch is enabled without a reason; exposing secret values | AC-04 |
-| Project ready | Project selector/name; `Help`; session menu | `Work` active; secondary `Planning`, `Project settings` | Attention-first Work list, filters/search, `New task` | `New task` or row next action | Configuration forms as the default page; private data from another repository after switch | AC-01, AC-04, AC-05, AC-10 |
-| Task/attempt detail | `Back to Work`; task title; attempt/status; contextual action | Tabs `Overview`, `Changes`, `Checks`, `Activity` | Outcome, exact diff, authoritative checks/approval/publication and activity | Depends on state (table below) | Global top-level routes repeated for every concept; merge button; approval inferred from local state only | AC-07–AC-09, AC-13 |
+| Project ready | Project selector/name; `Help`; session menu | `Work` active; secondary `Planning`, `Project settings` | Attention-first Work list, filters/search, `New task` | `New task` or row next action | Configuration forms as the default page; private data from another repository after switch; internal design/backlog labels in product copy | AC-01, AC-04, AC-05, AC-10, AC-14 |
+| Task/attempt detail | `Back to Work`; task title; attempt/status; contextual action | Tabs `Overview`, `Changes`, `Checks`, `Activity` | Outcome, per-file exact diff/full-patch access, authoritative checks/approval/publication and activity | Depends on state (table below) | Global top-level routes repeated for every concept; merge button; approval inferred from local state only; greeting heading with an entire patch instead of one selected file | AC-07–AC-09, AC-13, AC-14 |
 | Project settings (secondary) | Project selector; `Back to Work`; `Help`; session menu | `Work`, `Project settings` active | Connection/readiness, default agent, check profile summary, allowed target branches, diagnostics | Save/verify action relevant to section | Provider/GitHub credentials in task forms; arbitrary branch/profile selectors without server metadata | AC-04, AC-14 |
 | Planning (secondary) | Project selector; `Back to Work`; `Help`; session menu | `Work`, `Planning` secondary tool | Existing planning items/dependencies, compact and optional | Add item / start eligible run | Making epics/dependencies mandatory for a simple task launch | AC-12 |
 
@@ -47,12 +47,14 @@ A stored portal key is a credential candidate, not proof that the server accepte
 
 ## 4. New task composer state
 
+Keep one compact editable form. Project defaults appear once in a small card; do not repeat field values/defaults in a large summary. Status copy only shows a valid completion state when required fields are complete.
+
 | State | Behaviour | Must not do |
 | --- | --- | --- |
-| Empty/new | Explain required fields; show resolved defaults with source: project, agent/model, base revision/branch, check profile, scope | Silently default to all files, guess a commit, or invent branch/profile choices without trusted server metadata |
-| Editing after preview/preset | Mark any previously prepared task preview stale; keep user input | Launch an old preview after edits or repository switch |
-| Validation errors | Inline error text associated with each field (`aria-describedby`), summary near submit, focus first invalid field | Clear form data; use raw API code as primary message |
-| Submitting | Disable duplicate submit; show progress; preserve values | Double POST or allow repository switch mid-submit without identity check |
+| Empty/new | Heading `Complete required fields` with simple count; explain required fields; show compact project/agent/base/checks defaults once | Say `Ready to start` on an empty/invalid form, repeat field values in a summary, silently default to all files, guess commit, or invent branch/profile choices without trusted server metadata |
+| Editing after preview/preset | Mark any previously prepared task/issue preview stale; keep user input and update only compact completion/submit status | Launch an old preview after edits or repository switch; duplicate field values in product copy |
+| Validation errors | Inline error text associated with each field (`aria-describedby`), status `Complete the highlighted fields`, focus first invalid field | Clear form data; use raw API code as primary message |
+| Submitting | Disable duplicate submit; show `Starting task…`; preserve values | Double POST or allow repository switch mid-submit without identity check |
 | Backend conflict (e.g. runner not ready / duplicate launch) | Clear explanation and recovery action; keep fields; show raw code under `Details` | Retry automatically or choose another agent silently |
 | Success | Confirm attempt queued with task/attempt context; navigate to task detail or Work | Suggest checks already passed before verification runs |
 
@@ -67,24 +69,35 @@ A stored portal key is a credential candidate, not proof that the server accepte
 7. **Approval/publication reload** (U2): reload gate + active approval from the server; local boolean success state is not authoritative. Changed candidate invalidates displayed approval and blocks publication until fresh verification/approval.
 8. **Issue/task previews** (U4): treat prepared task/issue preview snapshots as immutable; any task-defining edit or repository change invalidates them and requires updated review. Issue publication requires explicit confirmation and its own preview.
 
-## 6. Route and deep-link mapping (recommendation; keep existing URLs)
+## 6. Route and deep-link mapping (recommended; keep existing operator URLs, separate public artifact)
 
-Existing routes observed in `web/src/router.ts` are preserved for compatibility:
+Public release artifacts follow `PUBLIC_WEBSITE_RELEASE_PLAN.md` and [`public-release-alignment.md`](./public-release-alignment.md):
 
-| Existing route | Proposed shell/state | Notes |
+| Public route (planned static build) | Shell/state | Notes |
 | --- | --- | --- |
-| `/` | Public | Public layout only; no private session data needed |
-| `/demo` | Public demo | Static fixture data only; `Exit demo` returns to `/` |
-| `/connect` | Public setup/help | Safe docs/setup entry; no secrets requested in UI |
-| `/projects/:repositoryId?` | Auth/Setup/Work | If unauthenticated → sign-in preserving this URL; if no repo → setup; if repo incomplete → readiness blockers; if ready → Work |
+| `/` | Public static site | `How it works`, `Demo`, `Docs`, `Self-host on GitHub`; no secret/input form, operator link or private API |
+| `/demo/` | Browser-only interactive demo | Local fictional state, persistent label, guided/free steps, reset, exit to self-host docs; never imports operator API/session |
+| `/docs/` | Public getting-started/docs index | Links to GitHub quickstart/worker setup/operations/troubleshooting/limitations; no duplicate full docs system required |
+| `/evidence/` | Conditional public evidence | Only linked when verified artifacts exist; otherwise no dead navigation destination and show precise validation status |
+| Unknown public URL | Not found | Helpful explanation and links to Home, Demo, Docs |
+| `/app/...` (private operator instance) | Private app | Separate artifact/deployment; never published with the public site; shares no portal-key/session/api bootstrap with the public entry |
+
+Existing operator routes observed in `web/src/router.ts` are preserved for compatibility:
+
+| Existing operator route | Proposed shell/state | Notes |
+| --- | --- | --- |
+| `/` (app base `/app/` when deployed under Express) | Public/private boundary | Operator deployment serves app under `/app/`; public static artifact is separate |
+| `/demo` | Public demo | Static fictional demo; `Exit demo` returns to public home or self-host guide |
+| `/connect` | Setup/help | Safe docs/setup entry; no secrets requested in UI; public site only links published GitHub docs |
+| `/projects/:repositoryId?` | Auth/Setup/Work | Private operator instance only. If unauthenticated → sign-in preserving this URL; if no repo → setup; if repo incomplete → readiness blockers; if ready → Work |
 | `/planning/:repositoryId?` | Auth/Setup/Planning (secondary) | Preserve compatibility; keep out of primary Work flow |
-| `/projects/:repositoryId/runs/:runId` | Auth/Task detail | Sign-in must return here after auth; invalid/mismatched repo → safe not-found/unauthorized message without leaking another repo’s data |
-| Proposed: new-task view / panel | Auth/Setup/Work or modal/route | Can be a route or stateful panel under the project shell; if routed, use a clean URL and browser back support. Implementation decision tracked in unresolved decisions |
+| `/projects/:repositoryId/runs/:runId` | Auth/Task detail | Private deep link; sign-in returns here after auth; invalid/mismatched repo → safe not-found/unauthorized message without leaking another repo’s data |
+| Proposed: new-task view / panel | Auth/Setup/Work or modal/route | Can be a route or stateful panel under the project shell; preserve back/forward/sign-in destination. Implementation decision tracked in unresolved decisions |
 
 ## 7. Task detail tab behaviour
 
 - **Overview:** plain-language outcome, next action, candidate identity (attempt, base, patch digest, runner/version), scope summary, and authoritative gate/approval summary.
-- **Changes:** exact escaped diff and changed files, candidate-bound; supports long lists/large/binary states and explicit truncation/expansion. No diff data on public/demo routes beyond static demo fixtures.
+- **Changes:** exact escaped diff for the **selected file only**, with correct file navigation and candidate-bound identity. Per-file list includes binary/unsupported entries with an honest preview-unavailable state. Truncated previews provide working `Show full patch` / `Show truncated preview` and `Download full patch` controls; approval remains available only as a deliberate human action while the notice clearly requires inspecting/downloading the full patch if truncated. No private diff on public/demo routes beyond static fictional demo fixtures.
 - **Checks:** required/optional checks with pass/fail/error/skipped text+icon, candidate digest binding, failures first/next to action, logs/technical details collapsed by default.
 - **Activity:** ordered durable events with readable labels; raw event types/codes/timestamps under technical details; timestamps must be coherent and accessible (`<time>` with local/absolute context).
 

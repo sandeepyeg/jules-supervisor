@@ -28,20 +28,21 @@ Status: blank template; **no sessions have been conducted and no observations ar
 
 Record observation, not interpretation, in the moment. Mark assistance: `0` none, `1` minimal prompt/re-read, `2` direct hint/location, `3` moderator completes. Success: `Y` / `Partial` / `N`.
 
-### Task 1 — Understand product + demo boundary
+### Task 1 — Understand product, demo boundary and self-host path
 
-Prompt: “What does this product do, what can you try without connecting your repo, and how do you view the example failure and corrected result?”
+Prompt: “What does this product do, how can you try it, and how would you run it yourself? Show me the example failure, corrected result and simulated draft publication.”
 
 | Field | Notes |
 | --- | --- |
-| Starting state | `public-home` |
+| Starting state | `public-home` → `demo` |
 | Completion | Y / Partial / N |
 | Assistance level (0–3) | |
 | Time (optional) | |
 | Navigation/actions attempted | |
-| What they said the product is for | |
-| Did they identify demo as synthetic/no private API? | |
-| Did they look for private/operator nav before sign-in? | |
+| What they said the product is for / how to self-host | |
+| Did they identify the separate public site/demo and private operator instance? | |
+| Did they identify the demo as fictional/no live execution and find reset/exit? | |
+| Did they look for operator login/portal-key on public site or fake real PR link? | |
 | Confusions / quotes (consented, short) | |
 | Severity hypothesis | Blocking / Major / Minor / Observation |
 
@@ -56,9 +57,11 @@ Prompt: “Start a task to add contact-preference handling to the permit respons
 | Assistance level | |
 | Time (optional) | |
 | Fields understood/misunderstood (Title / What should change / Criteria / Files) | |
-| Found defaults (agent/base/checks/scope) and sources? | |
+| Found compact defaults (agent/base/checks/scope) once? | |
+| Empty/incomplete vs valid status understood (`Complete required fields` vs `Ready to submit`)? | |
 | Did they respect approved scope? Did they try unsupported branch/profile selectors? | |
 | Validation/error behavior observed; input retained? | |
+| Did they perceive duplicate/repetitive information or excessive mobile length? | |
 | Did they start with one deliberate action? | |
 | Confusions / quotes | |
 | Severity hypothesis | Blocking / Major / Minor / Observation |
@@ -88,11 +91,13 @@ Prompt: “Inspect the code change and check evidence. Is it already approved? A
 
 | Field | Notes |
 | --- | --- |
-| Starting state | `detail-review-ready` |
+| Starting state | `detail-review-ready` → optional `detail-large-diff` |
 | Completion | Y / Partial / N |
 | Assistance level | |
 | Time (optional) | |
 | Found diff / files / candidate digest? | |
+| Did file selection change the actual diff content shown? | |
+| For truncated/large diff: found notice, Show full patch, Download full patch? | |
 | Distinguished checks passed from human approval? | |
 | Publication disabled before approval with reason? | |
 | Approval confirmation/reviewer name understood? | |
@@ -106,7 +111,7 @@ Prompt: “Inspect the code change and check evidence. Is it already approved? A
 
 ### Task 5 — Access and setup guidance
 
-Prompt: “You opened a private task link but need to sign in. Get back to that task. What would block starting work if the project connection isn’t verified yet?”
+Prompt: “You opened a private operator task link directly but need to sign in. Get back to that task. What would block starting work if the project connection isn’t verified yet?”
 
 | Field | Notes |
 | --- | --- |

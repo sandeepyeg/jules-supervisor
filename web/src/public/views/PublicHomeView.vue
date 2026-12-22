@@ -2,11 +2,11 @@
 import { nextTick, onMounted, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { SELF_HOST_URL } from '../links';
+import WorkflowExplorer from '../components/WorkflowExplorer.vue';
 import taskIcon from '../assets/plus.svg';
 import diffIcon from '../assets/file-diff.svg';
 import checksIcon from '../assets/list-checks.svg';
 import pullRequestIcon from '../assets/git-pull-request.svg';
-import workflowIllustration from '../assets/workflow.svg';
 
 const route = useRoute();
 
@@ -32,28 +32,16 @@ watch(() => route.query.section, scrollToRequestedSection);
       </div>
     </section>
 
-    <section class="public-example" aria-labelledby="example-heading">
-      <div>
-        <p class="eyebrow">Concrete example</p>
-        <h2 id="example-heading">A failed contract check becomes a reviewed change</h2>
-        <p class="lead">The synthetic permit task first passes ordinary tests but misses a required API response field. Correcting the application and fixture produces a fresh candidate with bound check evidence, ready for human review.</p>
-        <RouterLink class="button" to="/demo/">Open the interactive demo</RouterLink>
-      </div>
-      <div class="card example-card" aria-label="Example task summary">
-        <div class="example-row"><strong>Task</strong><span>Add contact preference to a synthetic permit response</span></div>
-        <div class="example-row"><strong>Failed check</strong><span>API contract: contactPreference is missing from the response fixture.</span></div>
-        <div class="example-row"><strong>Corrected candidate</strong><span>src/form.js + fixtures/api-responses.json · 2 checks passed</span></div>
-        <div class="example-row"><strong>Human decision</strong><span>Approve the exact candidate, then publish one draft PR. Merging stays manual.</span></div>
-      </div>
+    <section id="how-it-works" class="public-section public-interactive-section" aria-labelledby="how-heading">
+      <p class="eyebrow">Interactive example</p>
+      <h2 id="how-heading">See why a passing test is not enough.</h2>
+      <p class="lead">Inspect a fictional permit response, apply a predefined application-and-fixture correction, run scripted sample checks, and decide separately whether to approve and create a simulated draft.</p>
+      <WorkflowExplorer mode="compact" />
     </section>
 
-    <section id="how-it-works" class="public-section" aria-labelledby="how-heading">
-      <p class="eyebrow">How it works</p>
-      <h2 id="how-heading">A clear path from task to pull request</h2>
-      <figure class="workflow-illustration">
-        <img :src="workflowIllustration" width="960" height="280" loading="lazy" decoding="async" alt="Define a scoped task, inspect its changes, review checks and approve as a human, then publish a draft pull request." />
-        <figcaption>Illustrated workflow. Explore the fictional example in the demo.</figcaption>
-      </figure>
+    <section class="public-section" aria-labelledby="features-heading">
+      <p class="eyebrow">Workflow safeguards</p>
+      <h2 id="features-heading">A clear path from task to pull request</h2>
       <div class="feature-grid">
         <article class="card">
           <img class="feature-icon" :src="taskIcon" width="24" height="24" alt="" aria-hidden="true" />

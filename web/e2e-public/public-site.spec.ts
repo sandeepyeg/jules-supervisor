@@ -78,13 +78,18 @@ async function expectLocalFonts(page: Page, prefix: '/' | '/agent-supervisor/') 
   expect(fontResponse.headers()['content-type']).toContain('font/woff2');
 }
 
+function stageButton(page: Page, label: string) {
+  return page.locator('.demo-stage-button').filter({ hasText: label });
+}
+
 test.describe('Public static website and interactive demo', () => {
-  test('home, docs and not-found render with public navigation, honest links and no network calls', async ({ page }) => {
+  test('home, docs and not-found render with public navigation, compact example, honest links and no network calls', async ({ page }) => {
     const network = trackNetwork(page);
     const width = page.viewportSize()!.width;
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'See why a passing test is not enough.' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Public navigation' })).toContainText('How it works');
     await expect(page.getByRole('navigation', { name: 'Public navigation' })).toContainText('Demo');
     await expect(page.getByRole('navigation', { name: 'Public navigation' })).toContainText('Docs');
@@ -93,17 +98,6 @@ test.describe('Public static website and interactive demo', () => {
     await expect(page.getByText('Formerly Jules Supervisor')).toHaveCount(0);
     await expectBrandAndFavicon(page, '/');
 
-    // Brand imagery: labelled workflow illustration on desktop, decorative icons, all images have alt attributes.
-    const workflow = page.locator('.workflow-illustration img');
-    await expect(workflow).toHaveAttribute('alt', /Define a scoped task.*review checks.*draft pull request/);
-    if (width > 600) {
-      await workflow.scrollIntoViewIfNeeded();
-      await expect(workflow).toBeVisible();
-      await expect.poll(() => workflow.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
-      await page.evaluate(() => window.scrollTo(0, 0));
-    } else {
-      await expect(workflow).toBeHidden();
-    }
     const featureIcons = page.locator('.feature-icon');
     await expect(featureIcons).toHaveCount(4);
     for (let index = 0; index < 4; index += 1) {
@@ -121,15 +115,37 @@ test.describe('Public static website and interactive demo', () => {
     expect(imageAudit.filter(image => image.alt === '').length).toBeGreaterThanOrEqual(5);
     await expectLocalFonts(page, '/');
 
+    const explorer = page.locator('.demo-explorer');
+    await expect(explorer).toHaveClass(/demo-explorer--compact/);
+    await expect(explorer.getByText('Interactive demo · fictional data · no live execution')).toBeVisible();
+    await expect(explorer.locator('.demo-stage-button')).toHaveCount(5);
+    await expect(explorer.locator('.demo-stage-button[aria-current="step"]')).toContainText('Task');
+    await expect(explorer.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
+    await expect(explorer.locator('.workflow-illustration')).toHaveCount(0);
+
     const selfHostLinks = page.getByRole('link', { name: 'Self-host on GitHub' });
     expect(await selfHostLinks.count()).toBeGreaterThan(0);
     for (let index = 0; index < await selfHostLinks.count(); index += 1) {
       await expect(selfHostLinks.nth(index)).toHaveAttribute('href', 'https://github.com/sandeepyeg/jules-supervisor#self-hosting');
     }
     await expectNoPageOverflow(page);
-    await page.screenshot({ path: path.join(screenshotDir, `public-home-${width}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, `public-home-${width}.png`), fullPage: true, animations: 'disabled' });
+
+    // Compact homepage example reuses stage inspection/correction and links to the full stage.
+    await stageButton(page, 'Changes').click();
+    await expect(explorer.locator('.demo-stage-panel h3')).toHaveText('The proposed change is incomplete.');
+    await expect(explorer.locator('.sample-response')).not.toContainText('contactPreference');
+    const fullStageLink = explorer.getByRole('link', { name: /Open full demo/ });
+    await expect(fullStageLink).toHaveAttribute('href', /#\/demo\/\?stage=changes$/);
+    await explorer.getByRole('button', { name: 'Apply predefined correction' }).click();
+    await expect(explorer.locator('.sample-response')).toContainText('"contactPreference": "email"');
+    await expect(explorer.locator('.demo-diff-files .file-button')).toHaveCount(2);
+    await expect(explorer.locator('.demo-identity')).toContainText('Candidate 2 · Attempt 2 · no current approval');
+    await expect(explorer.locator('.demo-identity')).not.toContainText('approval matches');
+    await expectNoPageOverflow(page);
 
     // Keyboard skip link and visible focus.
+    await page.goto('/');
     await page.keyboard.press('Tab');
     const skip = page.getByRole('link', { name: 'Skip to main content' });
     await expect(skip).toBeFocused();
@@ -138,7 +154,6 @@ test.describe('Public static website and interactive demo', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('#public-main')).toBeFocused();
 
-    // Section navigation returns to the home workflow explanation.
     await page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'How it works' }).click();
     await expect(page).toHaveURL(/section=how-it-works/);
     await expect(page.locator('#how-it-works')).toBeInViewport();
@@ -151,14 +166,14 @@ test.describe('Public static website and interactive demo', () => {
       'https://github.com/sandeepyeg/jules-supervisor#self-hosting'
     );
     await expectNoPageOverflow(page);
-    await page.screenshot({ path: path.join(screenshotDir, `public-docs-${width}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, `public-docs-${width}.png`), fullPage: true, animations: 'disabled' });
 
     await page.goto('/#/not-a-real-page');
     await expect(page.getByRole('heading', { name: 'That page isn’t here' })).toBeVisible();
     await page.getByRole('link', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
 
-    // The footer license links are reachable by keyboard, visibly focused and serve complete bundled notices.
+    // Keyboard-accessible footer license links serve the complete bundled notices.
     const licenseLink = page.getByRole('link', { name: 'Icon license' });
     await expect(licenseLink).toBeVisible();
     const licenseHref = await licenseLink.getAttribute('href');
@@ -196,95 +211,152 @@ test.describe('Public static website and interactive demo', () => {
     expect(network.externalRequests).toEqual([]);
   });
 
-  test('demo enforces explicit simulation states, keyboard tabs, escaping and reset with zero external calls', async ({ page }) => {
+  test('full demo keeps scope consistent, separates actions, preserves history and invalidates approval on candidate change', async ({ page }) => {
     const network = trackNetwork(page);
     const width = page.viewportSize()!.width;
 
     await page.goto('/#/demo/');
-    await expect(page.getByText('Interactive demo · fictional data · no live execution').first()).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Add contact preference to a synthetic permit response', level: 1 })).toBeVisible();
-    await expect(page.getByText('Publication blocked.', { exact: false }).first()).toBeVisible();
-    await expect(page.getByText('Needs a correction', { exact: true })).toBeVisible();
+    await expect(page.getByText('Interactive demo · fictional data · no live execution').first()).toBeVisible();
+    await expect(stageButton(page, 'Task')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('Start with a clear boundary.');
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
+    await expect(page.locator('.demo-history-item')).toHaveCount(1);
+
+    // Inspecting stages changes no candidate/check/approval/draft state.
+    for (const stage of ['Changes', 'Checks', 'Review', 'Draft', 'Task']) {
+      await stageButton(page, stage).click();
+      await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
+      await expect(page.locator('.demo-history-item')).toHaveCount(1);
+    }
+
+    await stageButton(page, 'Changes').click();
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('The proposed change is incomplete.');
+    await expect(page.locator('.sample-response')).not.toContainText('contactPreference');
+    await expect(page.locator('.demo-missing')).toContainText('Missing required contactPreference');
+    await expect(page.locator('.demo-diff-files .file-button')).toHaveCount(1);
+    await expect(page.locator('.demo-diff-files .file-button')).toContainText('src/form.js');
+    await expect(page.getByText('Updating only the fixture would not prove the application behaviour was corrected.')).toBeVisible();
+
+    await stageButton(page, 'Checks').click();
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('Check this sample candidate.');
+    await page.getByRole('button', { name: 'Run sample checks' }).click();
+    await expect(page.locator('.demo-check-row').nth(0)).toContainText('passed');
+    await expect(page.locator('.demo-check-row').nth(1)).toContainText('failed');
+    await expect(page.getByText('Publication blocked.', { exact: true }).first()).toBeVisible();
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
+    await expect(page.locator('.demo-history-item').first()).toContainText('Blocked');
     await expectNoPageOverflow(page);
-    await page.screenshot({ path: path.join(screenshotDir, `public-demo-failed-${width}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, `public-demo-failed-${width}.png`), fullPage: true, animations: 'disabled' });
 
-    // Direct publication before approval is rejected locally and sends no requests.
-    await page.getByRole('button', { name: 'Simulate publish draft PR' }).click();
-    await expect(page.getByRole('alert')).toContainText('Publication blocked');
-    await expect(page.getByText('Simulated draft PR opened')).toHaveCount(0);
+    // A failed candidate cannot be approved or published; the draft stage explains the block.
+    await expect(page.getByRole('button', { name: /Approve this sample candidate/ })).toHaveCount(0);
+    await stageButton(page, 'Draft').click();
+    await expect(page.getByText('Draft creation blocked.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Create sample draft/ })).toHaveCount(0);
+    await stageButton(page, 'Changes').click();
+    await page.getByRole('button', { name: 'Apply predefined correction' }).click();
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 2 · Attempt 2 · no current approval');
+    await expect(page.locator('.sample-response')).toContainText('"contactPreference": "email"');
+    await expect(page.locator('.field-added')).toContainText('"contactPreference": "email"');
+    await expect(page.locator('.demo-diff-files .file-button')).toHaveCount(2);
+    await expect(page.locator('.demo-diff-files .file-button').nth(0)).toContainText('src/form.js');
+    await expect(page.locator('.demo-diff-files .file-button').nth(1)).toContainText('fixtures/api-responses.json');
+    await expect(page.locator('.demo-history-item')).toHaveCount(2);
+    await expect(page.locator('.demo-history-item').nth(0)).toContainText('Attempt 1');
+    await expect(page.locator('.demo-history-item').nth(0)).toContainText('Blocked');
+    await expect(page.locator('.demo-history-item').nth(1)).toContainText('Attempt 2');
+    await expect(page.locator('.demo-history-item').nth(1)).toContainText('parent attempt 1');
+    await expect(page.locator('.demo-history-item').nth(1)).toContainText('approval: none');
+    await expect(page.getByText('Application and fixture now agree.')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Create corrected attempt' }).click();
-    await expect(page.getByText('Pre-scripted correction')).toBeVisible();
-    await expect(page.getByText('Attempt 2 linked from attempt 1')).toBeVisible();
-    await expect(page.getByText('Checks passed; approval not yet given')).toBeVisible();
-
-    // Per-file diff changes content, preserves escaped text and scrolls long lines within the code panel.
-    const diff = page.locator('.diff-output');
-    await expect(diff).toContainText('diff --git a/fixtures/api-responses.json');
-    await expect(diff).toContainText('<b>markup</b> stays plain text');
-    await expect(diff.locator('b')).toHaveCount(0);
-    const overflowX = await diff.evaluate(element => getComputedStyle(element).overflowX);
-    expect(['auto', 'scroll']).toContain(overflowX);
-    await page.getByRole('button', { name: /src\/form\.js/ }).click();
-    await expect(diff).toContainText('diff --git a/src/form.js');
-    await expect(diff).not.toContainText('fixtures/api-responses.json');
-    await page.getByRole('button', { name: /assets\/synthetic-sample\.bin .*Binary/ }).click();
-    await expect(page.getByText('Binary file — preview not available')).toBeVisible();
-    await page.getByRole('button', { name: /docs\/demo-placeholder\.md .*No text diff/ }).click();
-    await expect(page.getByText('No text diff to preview')).toBeVisible();
-    await page.getByRole('button', { name: 'fixtures/api-responses.json' }).click();
+    await page.getByRole('button', { name: 'Go to sample checks' }).click();
+    await expect(page.locator('.demo-check-row').nth(0)).toContainText('Not run');
+    await page.getByRole('button', { name: 'Run sample checks' }).click();
+    await expect(page.locator('.demo-check-row').nth(0)).toContainText('passed');
+    await expect(page.locator('.demo-check-row').nth(1)).toContainText('passed');
+    await expect(page.getByText('Checks passing is not human approval.').first()).toBeVisible();
+    await expect(page.locator('.demo-identity')).toContainText('no current approval');
+    await page.getByRole('button', { name: 'Review these changes' }).click();
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('Make the human decision.');
     await expectNoPageOverflow(page);
-    await page.screenshot({ path: path.join(screenshotDir, `public-demo-review-${width}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, `public-demo-review-${width}.png`), fullPage: true, animations: 'disabled' });
 
-    // Checks display escaped log text and collapsed details.
-    const checksTab = page.getByRole('tab', { name: 'Checks' });
-    await checksTab.click();
-    const logs = page.locator('.log-output');
-    await expect(logs).toHaveCount(2);
-    await expect(logs.nth(1)).toContainText('<script>alert("demo")</script>');
-    await expect(logs.locator('script')).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Activity' }).click();
-    await expect(page.getByText('Checks completed — ready for human review')).toBeVisible();
-    await page.getByRole('tab', { name: 'Activity' }).focus();
-    await page.keyboard.press('ArrowLeft');
-    await expect(page.getByRole('tab', { name: 'Checks' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tab', { name: 'Checks' })).toBeFocused();
-
-    await page.getByRole('tab', { name: 'Overview' }).click();
-    await page.getByRole('button', { name: 'Simulate publish draft PR' }).click();
-    await expect(page.getByRole('alert')).toContainText('approve this exact candidate');
-    await page.getByRole('button', { name: 'Approve these changes (simulated)' }).click();
-    await expect(page.getByText('Simulated approval recorded for this candidate')).toBeVisible();
-    await expect(page.getByText('Simulated draft PR opened')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Publish draft PR (simulated)' }).click();
-    await expect(page.getByText('Simulated draft PR opened', { exact: true })).toBeVisible();
-    await expect(page.getByText('No GitHub request was made').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Approve this sample candidate' }).click();
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 2 · Attempt 2 · approval matches');
+    await expect(page.getByText('Simulated approval recorded for this candidate.')).toBeVisible();
+    await expect(page.locator('.demo-history-item').last()).toContainText('draft: none');
+    await page.getByRole('button', { name: 'Review sample draft' }).click();
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('Create a draft deliberately.');
+    await page.getByRole('button', { name: 'Create sample draft' }).click();
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('A simulated draft, for human review.');
+    await expect(page.getByText('Simulated draft created for this candidate.')).toBeVisible();
+    await expect(page.locator('.demo-history-item').last()).toContainText('draft: simulated draft created');
     await expect(page.locator('a[href*="/pull/"]')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Open draft PR' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Open draft PR/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /merge/i })).toHaveCount(0);
     await expectNoPageOverflow(page);
-    await page.screenshot({ path: path.join(screenshotDir, `public-demo-published-${width}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, `public-demo-published-${width}.png`), fullPage: true, animations: 'disabled' });
 
-    // Candidate change invalidates prior approval; reset restores the initial blocked state.
-    await page.getByRole('button', { name: 'Try candidate changed' }).click();
-    await expect(page.getByText('Approval invalidated', { exact: true })).toBeVisible();
-    await expect(page.getByText('previous approval no longer applies').first()).toBeVisible();
-    await page.getByRole('tab', { name: 'Checks' }).click();
-    await expect(page.getByText('Stale evidence.')).toBeVisible();
-    await page.getByRole('tab', { name: 'Activity' }).click();
-    await expect(page.getByText('Candidate changed — previous approval invalidated')).toBeVisible();
-    await page.getByRole('button', { name: 'Simulate publish draft PR' }).click();
-    await expect(page.getByRole('alert')).toContainText('candidate changed after approval');
-    await page.getByRole('button', { name: 'Reset demo' }).first().click();
-    await expect(page.getByText('Needs a correction', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Attempt 1 blocked at/)).toBeVisible();
+    // A changed candidate visibly changes the sample, invalidates approval and needs fresh checks.
+    await page.getByRole('button', { name: 'Try a changed candidate' }).click();
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 3 · Attempt 3 · no current approval');
+    await expect(page.locator('.sample-response')).toContainText('"contactPreference": "phone"');
+    await expect(page.locator('.field-added')).toContainText('"contactPreference": "phone"');
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('One correction, two matching files.');
+    await expect(page.locator('.demo-history-item')).toHaveCount(3);
+    await expect(page.locator('.demo-history-item').nth(1)).toContainText('Approved and simulated draft created');
+    await expect(page.locator('.demo-history-item').nth(2)).toContainText('fresh checks not run');
+    await expect(page.getByRole('button', { name: /Approve this sample candidate/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Go to sample checks' }).click();
+    await page.getByRole('button', { name: 'Run sample checks' }).click();
+    await page.getByRole('button', { name: 'Review these changes' }).click();
+    await expect(page.getByRole('button', { name: 'Approve this sample candidate' })).toBeVisible();
+    await page.getByRole('button', { name: 'Approve this sample candidate' }).click();
+    await page.getByRole('button', { name: 'Review sample draft' }).click();
+    await page.getByRole('button', { name: 'Create sample draft' }).click();
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 3 · Attempt 3 · approval matches');
 
-    // Keyboard exit returns to public home without private state.
-    const exit = page.getByRole('link', { name: 'Exit demo' });
-    await exit.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
-    await expect(page.locator('a[href*="/app"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reset sample' }).click();
+    await expect(stageButton(page, 'Task')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
+    await expect(page.locator('.demo-history-item')).toHaveCount(1);
 
+    // Keyboard stage navigation stays operable with visible focus.
+    await page.getByRole('button', { name: 'Reset sample' }).focus();
+    await page.keyboard.press('Tab');
+    const taskStage = stageButton(page, 'Task');
+    await expect(taskStage).toBeFocused();
+    const focusOutline = await taskStage.evaluate(element => getComputedStyle(element).outlineStyle);
+    expect(focusOutline).not.toBe('none');
+    await page.keyboard.press('ArrowRight');
+    await expect(stageButton(page, 'Changes')).toHaveAttribute('aria-current', 'step');
+    await expect(stageButton(page, 'Changes')).toBeFocused();
+
+    expect(network.apiRequests).toEqual([]);
+    expect(network.externalRequests).toEqual([]);
+  });
+
+  test('reduced motion disables playback and animation while manual sample actions still work', async ({ page }) => {
+    const network = trackNetwork(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/#/demo/');
+    await expect(page.locator('.demo-explorer')).toHaveAttribute('data-motion', 'off');
+    const motionButton = page.getByRole('button', { name: 'Motion off' });
+    const playButton = page.getByRole('button', { name: 'Play walkthrough' });
+    await expect(motionButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(motionButton).toBeDisabled();
+    await expect(playButton).toBeDisabled();
+
+    await stageButton(page, 'Changes').click();
+    const animationName = await page.locator('.demo-stage-panel').evaluate(element => getComputedStyle(element).animationName);
+    expect(animationName).toBe('none');
+    await page.getByRole('button', { name: 'Apply predefined correction' }).click();
+    await page.getByRole('button', { name: 'Go to sample checks' }).click();
+    await page.getByRole('button', { name: 'Run sample checks' }).click();
+    await expect(page.locator('.demo-check-row').nth(0)).toContainText('passed');
+    await expect(page.locator('.demo-check-row').nth(1)).toContainText('passed');
+    await expect(page.locator('.demo-explorer')).toHaveAttribute('data-motion', 'off');
     expect(network.apiRequests).toEqual([]);
     expect(network.externalRequests).toEqual([]);
   });
@@ -320,11 +392,16 @@ test.describe('Public static website and interactive demo', () => {
     await expect(page).toHaveURL(/#\/docs\/$/);
     await page.goForward();
     await expect(page).toHaveURL(/#\/demo\/$/);
-    await expect(page.getByRole('heading', { name: 'Add contact preference to a synthetic permit response', level: 1 })).toBeVisible();
+    await expect(page.locator('.demo-stage-panel h3')).toHaveText('Start with a clear boundary.');
 
-    await page.goto('/#/docs/');
+    // Unknown stage query defaults to Task; a valid query restores only inspection state.
+    await page.goto('/#/demo/?stage=not-a-real-stage');
+    await expect(stageButton(page, 'Task')).toHaveAttribute('aria-current', 'step');
+    await page.goto('/#/demo/?stage=checks');
+    await expect(stageButton(page, 'Checks')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Run Agent Supervisor on your own infrastructure', level: 1 })).toBeVisible();
+    await expect(stageButton(page, 'Checks')).toHaveAttribute('aria-current', 'step');
 
     // The same relative-base artifact also works when mounted under a repository subpath.
     const subpathUrl = new URL('/agent-supervisor/', page.url()).toString();
@@ -334,12 +411,6 @@ test.describe('Public static website and interactive demo', () => {
     await expectBrandAndFavicon(page, '/agent-supervisor/');
     await expectLocalFonts(page, '/agent-supervisor/');
     const width = page.viewportSize()!.width;
-    if (width > 600) {
-      const workflow = page.locator('.workflow-illustration img');
-      await workflow.scrollIntoViewIfNeeded();
-      await expect.poll(() => workflow.evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true);
-      await page.evaluate(() => window.scrollTo(0, 0));
-    }
     const subpathFeatureIcons = page.locator('.feature-icon');
     await expect(subpathFeatureIcons).toHaveCount(4);
     for (let index = 0; index < 4; index += 1) {
@@ -370,11 +441,18 @@ test.describe('Public static website and interactive demo', () => {
     await page.reload();
     await expect(page.getByRole('heading', { name: 'From coding task to reviewed changes.', level: 1 })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Try interactive demo' }).click();
-    await expect(page).toHaveURL(/\/agent-supervisor\/#\/demo\/$/);
-    await expect(page.getByText('Interactive demo · fictional data · no live execution').first()).toBeVisible();
+    await stageButton(page, 'Changes').click();
+    const fullStageLink = page.getByRole('link', { name: /Open full demo/ });
+    await expect(fullStageLink).toHaveAttribute('href', /#\/demo\/\?stage=changes$/);
+    await fullStageLink.click();
+    await expect(page).toHaveURL(/\/agent-supervisor\/#\/demo\/\?stage=changes$/);
+    await expect(stageButton(page, 'Changes')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
+    await page.getByRole('button', { name: 'Apply predefined correction' }).click();
+    await expect(page.locator('.sample-response')).toContainText('"contactPreference": "email"');
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Add contact preference to a synthetic permit response', level: 1 })).toBeVisible();
+    await expect(stageButton(page, 'Changes')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 1 · Attempt 1 · no current approval');
     await expectNoPageOverflow(page);
     expect(subpathRequests.length).toBeGreaterThan(0);
     expect(subpathRequests.every(path => path.startsWith('/agent-supervisor/'))).toBe(true);
@@ -387,5 +465,6 @@ test.describe('Public static website and interactive demo', () => {
       expect(bundle).not.toContain(forbidden);
     }
     expect(bundle).toContain('Interactive demo · fictional data · no live execution');
+    await page.screenshot({ path: path.join(screenshotDir, `public-demo-subpath-${width}.png`), fullPage: true, animations: 'disabled' });
   });
 });

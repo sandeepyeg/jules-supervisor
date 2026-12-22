@@ -38,6 +38,10 @@ describe('Brand and visual asset integrity', () => {
       ['file-diff.svg', 'icons/lucide/file-diff.svg'],
       ['list-checks.svg', 'icons/lucide/list-checks.svg'],
       ['git-pull-request.svg', 'icons/lucide/git-pull-request.svg'],
+      ['play.svg', 'icons/lucide/play.svg'],
+      ['refresh-cw.svg', 'icons/lucide/refresh-cw.svg'],
+      ['arrow-right.svg', 'icons/lucide/arrow-right.svg'],
+      ['circle-check.svg', 'icons/lucide/circle-check.svg'],
       ['lucide-LICENSE.txt', 'icons/lucide/LICENSE']
     ];
     for (const [target, source] of copies) {

@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PublicApp from '../src/public/PublicApp.vue';
 import { publicRoutes } from '../src/public/router';
-import { demoScenario, demoScenarioNotice, demoTimestamps } from '../src/public/scenario';
+import { demoScenario } from '../src/public/scenario';
 
 const mounted: Array<{ unmount: () => void }> = [];
 
@@ -23,7 +23,7 @@ describe('Standalone public website and fictional interactive demo', () => {
     vi.restoreAllMocks();
   });
 
-  it('home has honest product copy, public navigation and real self-host links without private controls or API calls', async () => {
+  it('home has honest product copy, public navigation, logo semantics and a compact interactive example without private controls or API calls', async () => {
     const fetchSpy = vi.fn(() => {
       throw new Error('public site must not call fetch');
     });
@@ -31,6 +31,7 @@ describe('Standalone public website and fictional interactive demo', () => {
     const { wrapper, router } = await mountPublic('/');
 
     expect(wrapper.find('h1').text()).toBe('From coding task to reviewed changes.');
+    expect(wrapper.text()).toContain('See why a passing test is not enough.');
     expect(wrapper.text()).toContain('Self-hosted and honest about limits');
     expect(wrapper.text()).not.toContain('Formerly Jules Supervisor');
     expect(wrapper.text()).not.toContain('Connect your repo');
@@ -38,7 +39,6 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
     expect(wrapper.find('a[href*="/app"]').exists()).toBe(false);
 
-    // Header logo is decorative inside the named text link; feature/workflow imagery carries labels.
     const brandLink = wrapper.find('.brand-link');
     expect(brandLink.text()).toContain('Agent Supervisor');
     const brandImage = brandLink.find('img.brand-mark');
@@ -46,11 +46,6 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(brandImage.attributes('width')).toBe('40');
     expect(brandImage.attributes('height')).toBe('40');
     expect(brandImage.attributes('src')).toMatch(/^(?:data:image\/svg\+xml|.*brand-mark.*)/);
-    const workflowImage = wrapper.find('.workflow-illustration img');
-    expect(workflowImage.attributes('alt')).toContain('Define a scoped task');
-    expect(workflowImage.attributes('width')).toBe('960');
-    expect(workflowImage.attributes('height')).toBe('280');
-    expect(wrapper.find('.workflow-illustration figcaption').text()).toContain('Illustrated workflow');
     const featureIcons = wrapper.findAll('.feature-icon');
     expect(featureIcons).toHaveLength(4);
     for (const icon of featureIcons) {
@@ -58,6 +53,15 @@ describe('Standalone public website and fictional interactive demo', () => {
       expect(icon.attributes('aria-hidden')).toBe('true');
       expect(icon.attributes('src')).toBeTruthy();
     }
+    expect(wrapper.find('.workflow-illustration').exists()).toBe(false);
+    const explorer = wrapper.find('.demo-explorer');
+    expect(explorer.exists()).toBe(true);
+    expect(explorer.classes()).toContain('demo-explorer--compact');
+    expect(explorer.text()).toContain('Interactive demo · fictional data · no live execution');
+    expect(explorer.findAll('.demo-stage-button').map(item => item.text())).toEqual(['1 Task', '2 Changes', '3 Checks', '4 Review', '5 Draft']);
+    expect(explorer.find('.demo-stage-button[aria-current="step"]').text()).toBe('1 Task');
+    expect(explorer.find('.demo-identity').text()).toContain('Candidate 1 · Attempt 1 · no current approval');
+
     const licenseLink = wrapper.findAll('a').find(link => link.text() === 'Icon license');
     expect(licenseLink?.exists()).toBe(true);
     expect(licenseLink?.attributes('href')).toContain('lucide-LICENSE');
@@ -79,11 +83,27 @@ describe('Standalone public website and fictional interactive demo', () => {
     await demoLink!.trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.name).toBe('public-demo');
+    expect(wrapper.find('h1').text()).toBe(demoScenario.title);
     expect(fetchSpy).not.toHaveBeenCalled();
 
     expect(wrapper.find('a.skip-link').attributes('href')).toBe('#public-main');
     await wrapper.find('a.skip-link').trigger('click');
     expect(document.activeElement?.id).toBe('public-main');
+  });
+
+  it('compact home example uses stage inspection and links to the full demo at the current stage', async () => {
+    const { wrapper } = await mountPublic('/');
+    const explorer = wrapper.find('.demo-explorer');
+    await explorer.findAll('.demo-stage-button').find(item => item.text() === '2 Changes')!.trigger('click');
+    expect(explorer.find('.demo-stage-panel h3').text()).toBe('The proposed change is incomplete.');
+    expect(explorer.find('.sample-response').text()).not.toContain('contactPreference');
+    const fullLink = explorer.findAll('a').find(link => link.text().includes('Open full demo'));
+    expect(fullLink?.attributes('href')).toBe('/demo/?stage=changes');
+    await explorer.findAll('button').find(item => item.text() === 'Apply predefined correction')!.trigger('click');
+    expect(explorer.find('.sample-response').text()).toContain('"contactPreference": "email"');
+    expect(explorer.findAll('.demo-diff-files .file-button')).toHaveLength(2);
+    expect(explorer.find('.demo-identity').text()).toContain('Candidate 2 · Attempt 2 · no current approval');
+    expect(explorer.find('.demo-identity').text()).not.toContain('approval matches');
   });
 
   it('docs page indexes self-hosting milestones and tracked documentation without private navigation', async () => {
@@ -112,91 +132,27 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(wrapper.findAll('a').some(link => link.text() === 'Docs')).toBe(true);
   });
 
-  it('demo keeps fictional data labelled and enforces review, approval, publication, candidate-change and reset states without external calls', async () => {
+  it('full demo defaults unknown stages to Task and restores a requested stage as inspection only', async () => {
     const fetchSpy = vi.fn(() => {
       throw new Error('demo must not call fetch');
     });
     vi.stubGlobal('fetch', fetchSpy);
-    const { wrapper, router } = await mountPublic('/demo/');
-
-    expect(wrapper.text()).toContain(demoScenarioNotice);
-    expect(wrapper.find('.demo-label').text()).toContain('no live execution');
-    expect(wrapper.text()).toContain('Interactive demo · fictional task');
-
-    // Failed first attempt: publication is blocked and the correction is explicit.
-    expect(wrapper.find('h1').text()).toBe(demoScenario.title);
-    expect(wrapper.text()).toContain('Publication blocked.');
-    expect(wrapper.text()).toContain('The ordinary test passed, but the API response contract check failed');
-    expect(wrapper.find('.status-badge').text()).toBe('Needs a correction');
-    const initialButtons = wrapper.findAll('button');
-    await initialButtons.find(button => button.text() === 'Simulate publish draft PR')!.trigger('click');
-    expect(wrapper.find('[role="alert"]').text()).toContain('Publication blocked');
-    expect(wrapper.text()).not.toContain('Simulated draft PR opened');
-    expect(wrapper.findAll('a').some(link => link.text() === 'Open draft PR')).toBe(false);
-
-    await wrapper.findAll('button').find(button => button.text() === 'Create corrected attempt')!.trigger('click');
-    expect(wrapper.find('.status-badge').text()).toBe('Checks passed; approval not yet given');
-    expect(wrapper.text()).toContain('Pre-scripted correction');
-    expect(wrapper.text()).toContain('Attempt 2 linked from attempt 1');
-    expect(wrapper.text()).toContain(`fresh checks passed at ${demoTimestamps.correctedCompletedAt}`);
-    expect(wrapper.findAll('.file-button').length).toBe(4);
-
-    // Selecting a file changes only that file's diff; binary, empty and HTML-like text are handled safely.
-    expect(wrapper.find('.diff-output').text()).toContain('diff --git a/fixtures/api-responses.json');
-    expect(wrapper.find('.diff-output').text()).toContain('<b>markup</b> stays plain text');
-    expect(wrapper.find('.diff-output b').exists()).toBe(false);
-    expect(wrapper.find('.diff-output script').exists()).toBe(false);
-    await wrapper.findAll('.file-button')[1].trigger('click');
-    expect(wrapper.find('.diff-output').text()).toContain('diff --git a/src/form.js');
-    expect(wrapper.find('.diff-output').text()).not.toContain('fixtures/api-responses.json');
-    await wrapper.findAll('.file-button')[2].trigger('click');
-    expect(wrapper.text()).toContain('Binary file — preview not available');
-    await wrapper.findAll('.file-button')[3].trigger('click');
-    expect(wrapper.text()).toContain('No text diff to preview');
-
-    // Checks tab keeps the escape-sensitive log as text, with details collapsed.
-    await wrapper.find('#demo-tab-checks').trigger('click');
-    expect(wrapper.text()).toContain('api-contract');
-    expect(wrapper.find('.log-output script').exists()).toBe(false);
-    expect(wrapper.findAll('details').every(details => !(details.element as HTMLDetailsElement).open)).toBe(true);
-    await wrapper.find('#demo-tab-activity').trigger('click');
-    expect(wrapper.text()).toContain('Checks completed — ready for human review');
-
-    // Approval and publication remain separate deliberate steps.
-    const tab = wrapper.find('#demo-tab-changes');
-    await tab.trigger('keydown', { key: 'ArrowLeft' });
-    expect(wrapper.find('#demo-tab-checks').attributes('aria-selected')).toBe('true');
-    await wrapper.findAll('button').find(button => button.text() === 'Simulate publish draft PR')!.trigger('click');
-    expect(wrapper.text()).toContain('Publication blocked: approve this exact candidate');
-    await wrapper.findAll('button').find(button => button.text() === 'Approve these changes (simulated)')!.trigger('click');
-    expect(wrapper.find('.status-badge').text()).toBe('Simulated approval recorded for this candidate');
-    expect(wrapper.text()).toContain(`Simulated approval at ${demoTimestamps.simulatedApprovedAt}`);
-    expect(wrapper.text()).not.toContain('Simulated draft PR opened');
-    await wrapper.findAll('button').find(button => button.text() === 'Publish draft PR (simulated)')!.trigger('click');
-    expect(wrapper.find('.status-badge').text()).toBe('Simulated draft PR opened');
-    expect(wrapper.text()).toContain('No GitHub request was made');
-    expect(wrapper.text()).toContain('fictional only · no external link');
-    expect(wrapper.findAll('a').some(link => link.text() === 'Open draft PR')).toBe(false);
-    expect(wrapper.findAll('a').some(link => /github\.com\/[^/]+\/[^/]+\/pull\//.test(link.attributes('href') || ''))).toBe(false);
-
-    // Candidate changed invalidates approval, and reset returns to the original failed state.
-    await wrapper.findAll('button').find(button => button.text() === 'Try candidate changed')!.trigger('click');
-    expect(wrapper.find('.status-badge').text()).toBe('Approval invalidated');
-    expect(wrapper.text()).toContain('previous approval no longer applies');
-    expect(wrapper.text()).toContain(`Candidate changed at ${demoTimestamps.candidateChangedAt}`);
-    await wrapper.findAll('button').find(button => button.text() === 'Simulate publish draft PR')!.trigger('click');
-    expect(wrapper.find('[role="alert"]').text()).toContain('candidate changed after approval');
-    await wrapper.findAll('button').find(button => button.text() === 'Reset demo')!.trigger('click');
-    expect(wrapper.find('.status-badge').text()).toBe('Needs a correction');
-    expect(wrapper.text()).toContain('Attempt 1 blocked at');
+    const defaultMount = await mountPublic('/demo/');
+    expect(defaultMount.wrapper.text()).toContain('Interactive demo · fictional data · no live execution');
+    expect(defaultMount.wrapper.find('.demo-explorer').classes()).toContain('demo-explorer--full');
+    expect(defaultMount.wrapper.find('.demo-stage-button[aria-current="step"]').text()).toBe('1 Task');
+    expect(defaultMount.wrapper.findAll('.demo-history-item')).toHaveLength(1);
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    // Exit demo returns to public home with no auth/private shell.
-    const exit = wrapper.findAll('a').find(link => link.text() === 'Exit demo');
-    expect(exit?.attributes('href')).toBe('/');
-    await exit!.trigger('click');
-    await flushPromises();
-    expect(router.currentRoute.value.name).toBe('public-home');
+    const unknown = await mountPublic('/demo/?stage=not-a-real-stage');
+    expect(unknown.wrapper.find('.demo-stage-button[aria-current="step"]').text()).toBe('1 Task');
+    expect(unknown.wrapper.find('.demo-identity').text()).toContain('Candidate 1 · Attempt 1 · no current approval');
+
+    const direct = await mountPublic('/demo/?stage=checks');
+    expect(direct.wrapper.find('.demo-stage-button[aria-current="step"]').text()).toBe('3 Checks');
+    expect(direct.wrapper.find('.demo-identity').text()).toContain('Candidate 1 · Attempt 1 · no current approval');
+    expect(direct.wrapper.findAll('.demo-history-item')).toHaveLength(1);
+    expect(direct.wrapper.find('.demo-check-row').text()).toContain('Not run');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

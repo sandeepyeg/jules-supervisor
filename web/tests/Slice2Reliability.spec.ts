@@ -230,8 +230,9 @@ describe('Slice 2 reliability: preview invalidation, stale routes, and blocked c
     expect(wrapper.text()).toContain('Create corrected attempt');
     expect(wrapper.find('#human-response').exists()).toBe(false);
 
+    await wrapper.findAll('button').find(button => button.text() === 'Create corrected attempt')!.trigger('click');
     await wrapper.find('#corrected-instructions').setValue('Updated blocked instructions');
-    await wrapper.findAll('button').find(button => button.text().includes('Create corrected attempt'))!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text().includes('Start corrected attempt'))!.trigger('click');
     await flushPromises();
     expect(followUpCalls).toEqual([]);
     expect(launchCalls).toHaveLength(1);
@@ -251,6 +252,6 @@ describe('Slice 2 reliability: preview invalidation, stale routes, and blocked c
     expect(wrapper.text()).not.toContain('Started corrected attempt 2');
     expect(wrapper.text()).not.toContain('Create corrected attempt');
     expect(wrapper.text()).toContain('Review ready');
-    expect(wrapper.text()).toContain('Approve reviewed candidate');
+    expect(wrapper.text()).toContain('Approve candidate');
   });
 });

@@ -110,6 +110,8 @@ export interface CheckResult {
 export interface RunSummary {
   id: number;
   taskRef: string;
+  title?: string;
+  description?: string | null;
   repositoryId: string;
   attempt: number;
   parentRunId: number | null;
@@ -203,6 +205,32 @@ export interface PublicationPolicy {
   allowedBaseBranches: string[];
   updatedAt: string | null;
   protectedBaseBranches: string[];
+}
+
+export interface RepositoryDefaults {
+  repositoryId: string;
+  ready: boolean;
+  blockers: Array<{ code: string; message: string; nextAction: string }>;
+  project: { repositoryId: string };
+  defaultRunner: {
+    runnerId: string;
+    displayName: string;
+    version: string | null;
+    selectionSource: string;
+    configured: boolean;
+    ready: boolean;
+    reason: string | null;
+  } | null;
+  enabledRunners: string[];
+  checkProfile: {
+    id: string;
+    version: number;
+    source: string;
+    checks: Array<{ checkKey: string; type: string; required: boolean }>;
+  } | null;
+  targetBranch: { allowedBaseBranches: string[]; defaultBaseBranch: string | null };
+  baseCommit: { sha: string; source: string } | null;
+  githubConfigured: boolean;
 }
 
 export interface RepositorySettings {

@@ -7,6 +7,7 @@ import type {
   PlanningItem,
   Publication,
   PublicationPolicy,
+  RepositoryDefaults,
   RepositorySettings,
   ReviewGate,
   ReviewState,
@@ -26,6 +27,20 @@ export function setPortalKey(value: string) {
   if (typeof window === 'undefined') return;
   if (value.trim()) window.sessionStorage.setItem(PORTAL_KEY_STORAGE, value.trim());
   else window.sessionStorage.removeItem(PORTAL_KEY_STORAGE);
+  for (const listener of portalKeyListeners) listener();
+}
+
+const portalKeyListeners = new Set<() => void>();
+
+export function subscribePortalKey(listener: () => void) {
+  portalKeyListeners.add(listener);
+  return () => portalKeyListeners.delete(listener);
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
 }
 
 export class ApiError extends Error {
@@ -64,6 +79,7 @@ async function apiRequest<T>(path: string, options: { method?: string; body?: un
     payload = null;
   }
   if (!response.ok) {
+    if (response.status === 401 && unauthorizedHandler) unauthorizedHandler();
     throw new ApiError(
       payload?.error || `Request failed with status ${response.status}`,
       response.status,
@@ -98,6 +114,12 @@ async function apiTextRequest(path: string, { signal }: { signal?: AbortSignal }
 export const api = {
   listRepositories(options: { signal?: AbortSignal } = {}) {
     return apiRequest<{ repositories: RepositorySettings[] }>('/repositories', { signal: options.signal });
+  },
+  getRepositoryDefaults(repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    return apiRequest<{ defaults: RepositoryDefaults }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/defaults`,
+      { signal: options.signal }
+    );
   },
   getRunnerSettings(repositoryId: string, options: { signal?: AbortSignal } = {}) {
     return apiRequest<{ settings: RepositorySettings }>(`/repositories/${encodeURIComponent(repositoryId)}/runner-settings`, { signal: options.signal });

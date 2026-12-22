@@ -10,6 +10,7 @@ Preview the design reference with `npm run design:preview`, then open `/interact
 - A pure `web/src/public/demoMachine.ts` state machine owns stage, candidate/attempt history, scripted checks, candidate-bound approval and simulated draft state. `useDemoSession.ts` owns opt-in playback, motion preference, timer/listener cleanup and announcements.
 - `WorkflowExplorer.vue` reuses the same compact homepage and full demo presentations with `DemoResponsePanel`, `DemoDiffPreview` and local masked Lucide icons. The homepage replaces the static example/workflow figure with the compact interactive example and retains the four feature cards.
 - Stage inspection never runs checks, approves or publishes; correction applies both application and fixture together; candidate changes alter the visible response in both files and invalidate approval. Playback is opt-in, supports Pause/Resume/Replay, stops before approval and is disabled under reduced motion. No animation library or external request was added.
+- Follow-up review fixes restore keyboard focus to the next primary action after actions and give every candidate/attempt a coherent forward-moving simulated timeline (covered through repeated candidate changes).
 
 ## Product goal
 

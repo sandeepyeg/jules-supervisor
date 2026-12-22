@@ -19,9 +19,9 @@ Status: local implementation evidence recorded 2026-12-22. This supplements, but
 | `npm run test:all` | passed end-to-end (backend + web type-check + component tests + both builds + private/public Playwright suites) |
 | Backend `npm test` (within `test:all`) | 236 tests, 235 passed, 0 failed, 1 skipped (platform-specific integration) |
 | `npm run web:type-check` | passed |
-| `npm run web:test` (`vitest run`) | 12 files / 50 tests passed (operator flows, public site/interactive explorer, demo state machine, asset/font integrity and import boundary) |
+| `npm run web:test` (`vitest run`) | 12 files / 52 tests passed (operator flows, public site/interactive explorer, demo state machine, asset/font integrity and import boundary) |
 | `npm run web:build` | passed; private artifact in `web/dist` |
-| `npm run web:public:build` | passed; standalone artifact in `web/dist-public` (60 modules, 140.77 kB JS / 34.18 kB CSS; emits brand-mark SVG, 12 WOFF2 fonts, complete Lucide license and combined font OFL text) |
+| `npm run web:public:build` | passed; standalone artifact in `web/dist-public` (60 modules, 141.50 kB JS / 34.18 kB CSS; emits brand-mark SVG, 12 WOFF2 fonts, complete Lucide license and combined font OFL text) |
 | `npm run web:test:e2e:private` | 15 passed across desktop 1280, mobile 390, mobile 320 |
 | `npm run web:test:e2e:public` | 12 passed across desktop 1280, mobile 390, mobile 320 |
 | `npm run test:mysql` | 6 tests passed against disposable MySQL 8 (`mysql:8.0`) |
@@ -32,8 +32,8 @@ One intermediate `npm run test:all` attempt hit the existing Node 24 Windows lib
 
 Component/regression coverage added for this work:
 
-- `web/tests/DemoMachine.spec.ts`: pure state-machine regressions for primary approved-scope consistency, fixture-only non-proof, failed-check blocking, linked correction/attempt history, separate approval/draft actions, candidate-change invalidation, stage inspection with no side effects, rapid duplicate actions/reset, and query-stage defaults.
-- `web/tests/WorkflowExplorer.spec.ts`: compact/full component flow, keyboard stage navigation/focus, opt-in playback Pause/Resume/Replay and timer cleanup on manual input, hidden page, motion toggle, route query and unmount, reduced-motion behavior with manual operation, and dedicated binary/empty/hostile-markup/long-line edge fixtures.
+- `web/tests/DemoMachine.spec.ts`: pure state-machine regressions for primary approved-scope consistency, fixture-only non-proof, failed-check blocking, linked correction/attempt history, separate approval/draft actions, candidate-change invalidation, coherent per-candidate timelines through repeated candidate changes, stage inspection with no side effects, rapid duplicate actions/reset, and query-stage defaults.
+- `web/tests/WorkflowExplorer.spec.ts`: compact/full component flow, keyboard stage navigation/focus, focus restoration to the next primary action after correction/checks/approval/draft/candidate-change actions, opt-in playback Pause/Resume/Replay and timer cleanup on manual input, hidden page, motion toggle, route query and unmount, reduced-motion behavior with manual operation, and dedicated binary/empty/hostile-markup/long-line edge fixtures.
 - `web/tests/BrandAssets.spec.ts`: all 21 source SVGs parse as safe XML without scripts/handlers/external resources; brand/workflow/icon/license distribution copies match source; Lucide manifest pins a 40-character commit and every listed icon exists; complete ISC/MIT/Feather license text is preserved; 12 local WOFF2 fonts match manifest sizes/SHA-256 checksums, CSS references only local font files, and combined OFL notices contain both upstream licenses; asset board references only local files.
 - `web/tests/PublicSite.spec.ts`: public nav/content, logo/label semantics, compact homepage example and full-stage link, footer license links, default/unknown/direct demo stage handling, no network.
 - `web/tests/PublicBoundary.spec.ts`: public source import graph stays within `src/public` plus Vue/Vue Router/shared CSS and contains no operator API/session/private view imports.
@@ -66,7 +66,12 @@ Captured by the Playwright suites at desktop (1280), mobile 390 and mobile 320 i
 
 These are test-generated local artifacts, not live deployment screenshots.
 
-## Branding, typography and manual inspection
+## Review follow-up fixes
+
+- **Keyboard focus restoration:** `WorkflowExplorer` now moves focus to the next primary action (or the stage heading fallback) after correction, checks, approval, simulated draft creation, candidate changes and inline stage navigation. The keyed animated panel no longer strands focus on `BODY`. Unit and real-browser Enter-key regressions cover the complete action chain plus candidate change.
+- **Coherent simulated timeline:** each candidate/attempt has its own timeline in `demoMachine.ts`. Candidate 2 matches the original 10:10/10:16:45/10:22/10:24 sequence; later candidate changes advance by 17 minutes (`10:27`, `10:33:45`, `10:39`, `10:41`; candidate 4 changes at `10:44`), so checks/approval/draft timestamps never move backwards. State-machine and browser regressions cover repeated candidate changes.
+
+## Manual inspection and verification boundaries
 
 - The revised two-green linked-ribbon S mark (deep green `#214237`, muted green `#2F5D50` on warm off-white `#F5F3EE`; white/`#E3EFE9` reversed usage) is integrated in both headers and as local favicons. `docs/design/assets/brand/icon-concept.png` preserves the generated concept; the editable SVGs and 21 distribution/source SVGs were checked for XML validity, forbidden content and byte-consistent copies.
 - Poppins (400/500/600/700 plus 400 italic) and IBM Plex Mono 400 are bundled locally with pinned manifest sizes/SHA-256 checksums and complete OFL notices. No runtime CDN/Google Fonts request is present in the source or built bundle.

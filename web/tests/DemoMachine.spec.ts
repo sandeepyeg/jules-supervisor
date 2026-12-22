@@ -11,6 +11,7 @@ import {
   createInitialDemoState,
   currentCandidate,
   demoStageFromQuery,
+  demoTimelineForCandidate,
   isApproved,
   publishBlockedReason,
   reduceDemoState,
@@ -211,6 +212,51 @@ describe('Public demo state machine and scenario scope', () => {
     expect(reset.stage).toBe('task');
     expect(reset.candidates).toEqual(initial.candidates);
     expect(reset.announcement).toContain('Sample reset');
+  });
+
+  it('uses a coherent per-candidate simulated timeline across repeated candidate changes', () => {
+    let state = reduceDemoState(createInitialDemoState(), { type: 'runChecks' });
+    const blocked = demoTimelineForCandidate(currentCandidate(state));
+    expect(blocked.checksCompletedAt).toBe('2026-12-22T10:04:30.000Z');
+    const orderedTimes: number[] = [Date.parse(blocked.checksCompletedAt!)];
+    state = reduceDemoState(state, { type: 'applyCorrection' });
+
+    for (let candidateNumber = 2; candidateNumber <= 4; candidateNumber += 1) {
+      state = reduceDemoState(state, { type: 'runChecks' });
+      const passed = demoTimelineForCandidate(currentCandidate(state));
+      state = reduceDemoState(state, { type: 'approve' });
+      const approved = demoTimelineForCandidate(currentCandidate(state));
+      state = reduceDemoState(state, { type: 'createDraft' });
+      const drafted = demoTimelineForCandidate(currentCandidate(state));
+
+      expect(passed.changedAt).toBeTruthy();
+      expect(passed.checksCompletedAt).toBeTruthy();
+      expect(approved.approvedAt).toBeTruthy();
+      expect(drafted.draftedAt).toBeTruthy();
+      for (const timestamp of [passed.changedAt, passed.checksCompletedAt, approved.approvedAt, drafted.draftedAt]) {
+        orderedTimes.push(Date.parse(timestamp!));
+      }
+      if (candidateNumber === 2) {
+        expect(passed.changedAt).toBe('2026-12-22T10:10:00.000Z');
+        expect(passed.checksCompletedAt).toBe('2026-12-22T10:16:45.000Z');
+        expect(approved.approvedAt).toBe('2026-12-22T10:22:00.000Z');
+        expect(drafted.draftedAt).toBe('2026-12-22T10:24:00.000Z');
+      }
+      if (candidateNumber === 3) {
+        expect(passed.changedAt).toBe('2026-12-22T10:27:00.000Z');
+        expect(passed.checksCompletedAt).toBe('2026-12-22T10:33:45.000Z');
+        expect(approved.approvedAt).toBe('2026-12-22T10:39:00.000Z');
+        expect(drafted.draftedAt).toBe('2026-12-22T10:41:00.000Z');
+      }
+      if (candidateNumber === 4) {
+        expect(passed.changedAt).toBe('2026-12-22T10:44:00.000Z');
+        expect(passed.checksCompletedAt).toBe('2026-12-22T10:50:45.000Z');
+      }
+      if (candidateNumber < 4) state = reduceDemoState(state, { type: 'changeCandidate' });
+    }
+    for (let index = 1; index < orderedTimes.length; index += 1) {
+      expect(orderedTimes[index], `timeline entry ${index}`).toBeGreaterThan(orderedTimes[index - 1]);
+    }
   });
 
   it('normalizes stage query parameters with a safe task default', () => {

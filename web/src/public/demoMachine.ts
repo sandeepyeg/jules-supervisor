@@ -356,6 +356,41 @@ export function reduceDemoState(state: DemoState, action: DemoAction): DemoState
   }
 }
 
+const TIMELINE_BASE = Date.parse('2026-12-22T10:10:00.000Z');
+const TIMELINE_CHECKS_DELAY_MS = 6 * 60 * 1000 + 45 * 1000;
+const TIMELINE_APPROVAL_DELAY_MS = 12 * 60 * 1000;
+const TIMELINE_DRAFT_DELAY_MS = 14 * 60 * 1000;
+export const DEMO_CANDIDATE_INTERVAL_MS = 17 * 60 * 1000;
+
+export interface DemoCandidateTimeline {
+  changedAt: string | null;
+  checksCompletedAt: string | null;
+  approvedAt: string | null;
+  draftedAt: string | null;
+}
+
+/**
+ * Each candidate/attempt gets its own coherent fictional timeline.
+ * Candidate 2 matches the original scenario timestamps; later candidates advance by 17 minutes.
+ */
+export function demoTimelineForCandidate(candidate: DemoCandidate): DemoCandidateTimeline {
+  if (candidate.candidate === 1) {
+    return {
+      changedAt: null,
+      checksCompletedAt: candidate.checkRun === 'failed' ? '2026-12-22T10:04:30.000Z' : null,
+      approvedAt: null,
+      draftedAt: null
+    };
+  }
+  const changed = TIMELINE_BASE + (candidate.candidate - 2) * DEMO_CANDIDATE_INTERVAL_MS;
+  return {
+    changedAt: new Date(changed).toISOString(),
+    checksCompletedAt: candidate.checkRun === 'not_run' ? null : new Date(changed + TIMELINE_CHECKS_DELAY_MS).toISOString(),
+    approvedAt: candidate.approved ? new Date(changed + TIMELINE_APPROVAL_DELAY_MS).toISOString() : null,
+    draftedAt: candidate.draftCreated ? new Date(changed + TIMELINE_DRAFT_DELAY_MS).toISOString() : null
+  };
+}
+
 export function approvedScopeIncludesCandidate(candidate: DemoCandidate): boolean {
   return changedFilesForCandidate(candidate).every(file => demoScenario.approvedPaths.includes(file));
 }

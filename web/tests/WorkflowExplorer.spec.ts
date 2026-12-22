@@ -346,6 +346,34 @@ describe('WorkflowExplorer interactive public sample', () => {
     expect(direct.wrapper.findAll('.demo-history-item')).toHaveLength(1);
   });
 
+  it('restores focus to the next primary action after correction, checks, approval and draft creation', async () => {
+    const { wrapper } = await mountExplorer({ initialStage: 'changes' });
+    const activate = async (label: string, nextFocus: string) => {
+      const target = button(wrapper, label);
+      target.element.focus();
+      expect(document.activeElement).toBe(target.element);
+      await target.trigger('click');
+      await flushPromises();
+      await nextTick();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.tagName).toBe('BUTTON');
+      expect(document.activeElement?.textContent).toContain(nextFocus);
+    };
+    await activate('Apply predefined correction', 'Go to sample checks');
+    await activate('Go to sample checks', 'Run sample checks');
+    await activate('Run sample checks', 'Review these changes');
+    await activate('Review these changes', 'Approve this sample candidate');
+    await activate('Approve this sample candidate', 'Review sample draft');
+    await activate('Review sample draft', 'Create sample draft');
+    await activate('Create sample draft', 'Replay sample');
+    const changed = button(wrapper, 'Try a changed candidate');
+    changed.element.focus();
+    await changed.trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(document.activeElement?.textContent).toContain('Go to sample checks');
+  });
+
   it('keeps key navigation operable by keyboard with visible focus', async () => {
     const { wrapper } = await mountExplorer({ initialStage: 'task' });
     const taskButton = button(wrapper, 'Task');

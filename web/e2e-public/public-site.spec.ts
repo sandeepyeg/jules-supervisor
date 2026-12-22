@@ -82,6 +82,14 @@ function stageButton(page: Page, label: string) {
   return page.locator('.demo-stage-button').filter({ hasText: label });
 }
 
+async function pressFocusedAction(page: Page, label: string, nextFocus: string | RegExp) {
+  const target = page.getByRole('button', { name: label, exact: true });
+  await target.focus();
+  await expect(target).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator(':focus')).toContainText(nextFocus);
+}
+
 test.describe('Public static website and interactive demo', () => {
   test('home, docs and not-found render with public navigation, compact example, honest links and no network calls', async ({ page }) => {
     const network = trackNetwork(page);
@@ -211,7 +219,7 @@ test.describe('Public static website and interactive demo', () => {
     expect(network.externalRequests).toEqual([]);
   });
 
-  test('full demo keeps scope consistent, separates actions, preserves history and invalidates approval on candidate change', async ({ page }) => {
+  test('full demo keeps scope consistent, separates actions, restores focus, preserves history and uses a coherent timeline', async ({ page }) => {
     const network = trackNetwork(page);
     const width = page.viewportSize()!.width;
 
@@ -254,8 +262,10 @@ test.describe('Public static website and interactive demo', () => {
     await stageButton(page, 'Draft').click();
     await expect(page.getByText('Draft creation blocked.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Create sample draft/ })).toHaveCount(0);
-    await stageButton(page, 'Changes').click();
-    await page.getByRole('button', { name: 'Apply predefined correction' }).click();
+    await stageButton(page, 'Checks').click();
+
+    // Keyboard Enter on correction restores focus to the next primary action.
+    await pressFocusedAction(page, 'Apply predefined correction', /Go to sample checks/);
     await expect(page.locator('.demo-identity')).toContainText('Candidate 2 · Attempt 2 · no current approval');
     await expect(page.locator('.sample-response')).toContainText('"contactPreference": "email"');
     await expect(page.locator('.field-added')).toContainText('"contactPreference": "email"');
@@ -269,28 +279,33 @@ test.describe('Public static website and interactive demo', () => {
     await expect(page.locator('.demo-history-item').nth(1)).toContainText('parent attempt 1');
     await expect(page.locator('.demo-history-item').nth(1)).toContainText('approval: none');
     await expect(page.getByText('Application and fixture now agree.')).toBeVisible();
+    await expect(page.locator('.demo-label')).toContainText('Attempt 2 linked from attempt 1');
+    await expect(page.locator('.demo-label')).toContainText('2026-12-22T10:10:00.000Z');
 
-    await page.getByRole('button', { name: 'Go to sample checks' }).click();
+    await pressFocusedAction(page, 'Go to sample checks', /Run sample checks/);
     await expect(page.locator('.demo-check-row').nth(0)).toContainText('Not run');
-    await page.getByRole('button', { name: 'Run sample checks' }).click();
+    await pressFocusedAction(page, 'Run sample checks', /Review these changes/);
     await expect(page.locator('.demo-check-row').nth(0)).toContainText('passed');
     await expect(page.locator('.demo-check-row').nth(1)).toContainText('passed');
     await expect(page.getByText('Checks passing is not human approval.').first()).toBeVisible();
     await expect(page.locator('.demo-identity')).toContainText('no current approval');
-    await page.getByRole('button', { name: 'Review these changes' }).click();
+    await expect(page.locator('.demo-label')).toContainText('checks passed at 2026-12-22T10:16:45.000Z');
+    await pressFocusedAction(page, 'Review these changes', /Approve this sample candidate/);
     await expect(page.locator('.demo-stage-panel h3')).toHaveText('Make the human decision.');
     await expectNoPageOverflow(page);
     await page.screenshot({ path: path.join(screenshotDir, `public-demo-review-${width}.png`), fullPage: true, animations: 'disabled' });
 
-    await page.getByRole('button', { name: 'Approve this sample candidate' }).click();
+    await pressFocusedAction(page, 'Approve this sample candidate', /Review sample draft/);
     await expect(page.locator('.demo-identity')).toContainText('Candidate 2 · Attempt 2 · approval matches');
     await expect(page.getByText('Simulated approval recorded for this candidate.')).toBeVisible();
+    await expect(page.locator('.demo-label')).toContainText('Simulated approval at 2026-12-22T10:22:00.000Z');
     await expect(page.locator('.demo-history-item').last()).toContainText('draft: none');
-    await page.getByRole('button', { name: 'Review sample draft' }).click();
+    await pressFocusedAction(page, 'Review sample draft', /Create sample draft/);
     await expect(page.locator('.demo-stage-panel h3')).toHaveText('Create a draft deliberately.');
-    await page.getByRole('button', { name: 'Create sample draft' }).click();
+    await pressFocusedAction(page, 'Create sample draft', /Replay sample/);
     await expect(page.locator('.demo-stage-panel h3')).toHaveText('A simulated draft, for human review.');
     await expect(page.getByText('Simulated draft created for this candidate.')).toBeVisible();
+    await expect(page.locator('.demo-label')).toContainText('Simulated draft at 2026-12-22T10:24:00.000Z');
     await expect(page.locator('.demo-history-item').last()).toContainText('draft: simulated draft created');
     await expect(page.locator('a[href*="/pull/"]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Open draft PR/ })).toHaveCount(0);
@@ -299,23 +314,36 @@ test.describe('Public static website and interactive demo', () => {
     await page.screenshot({ path: path.join(screenshotDir, `public-demo-published-${width}.png`), fullPage: true, animations: 'disabled' });
 
     // A changed candidate visibly changes the sample, invalidates approval and needs fresh checks.
-    await page.getByRole('button', { name: 'Try a changed candidate' }).click();
+    await pressFocusedAction(page, 'Try a changed candidate', /Go to sample checks/);
     await expect(page.locator('.demo-identity')).toContainText('Candidate 3 · Attempt 3 · no current approval');
     await expect(page.locator('.sample-response')).toContainText('"contactPreference": "phone"');
     await expect(page.locator('.field-added')).toContainText('"contactPreference": "phone"');
     await expect(page.locator('.demo-stage-panel h3')).toHaveText('One correction, two matching files.');
+    await expect(page.locator('.demo-label')).toContainText('Candidate 3 changed at 2026-12-22T10:27:00.000Z');
     await expect(page.locator('.demo-history-item')).toHaveCount(3);
     await expect(page.locator('.demo-history-item').nth(1)).toContainText('Approved and simulated draft created');
     await expect(page.locator('.demo-history-item').nth(2)).toContainText('fresh checks not run');
     await expect(page.getByRole('button', { name: /Approve this sample candidate/ })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Go to sample checks' }).click();
-    await page.getByRole('button', { name: 'Run sample checks' }).click();
-    await page.getByRole('button', { name: 'Review these changes' }).click();
-    await expect(page.getByRole('button', { name: 'Approve this sample candidate' })).toBeVisible();
-    await page.getByRole('button', { name: 'Approve this sample candidate' }).click();
-    await page.getByRole('button', { name: 'Review sample draft' }).click();
-    await page.getByRole('button', { name: 'Create sample draft' }).click();
+    await pressFocusedAction(page, 'Go to sample checks', /Run sample checks/);
+    await pressFocusedAction(page, 'Run sample checks', /Review these changes/);
+    await expect(page.locator('.demo-label')).toContainText('checks passed at 2026-12-22T10:33:45.000Z');
+    await expect(page.locator('.demo-label')).not.toContainText('checks passed at 2026-12-22T10:16:45.000Z');
+    await pressFocusedAction(page, 'Review these changes', /Approve this sample candidate/);
+    await pressFocusedAction(page, 'Approve this sample candidate', /Review sample draft/);
+    await expect(page.locator('.demo-label')).toContainText('Simulated approval at 2026-12-22T10:39:00.000Z');
+    await pressFocusedAction(page, 'Review sample draft', /Create sample draft/);
+    await pressFocusedAction(page, 'Create sample draft', /Replay sample/);
+    await expect(page.locator('.demo-label')).toContainText('Simulated draft at 2026-12-22T10:41:00.000Z');
     await expect(page.locator('.demo-identity')).toContainText('Candidate 3 · Attempt 3 · approval matches');
+
+    // Repeated candidate changes continue advancing the timeline and retain every earlier attempt.
+    await pressFocusedAction(page, 'Try a changed candidate', /Go to sample checks/);
+    await expect(page.locator('.demo-identity')).toContainText('Candidate 4 · Attempt 4 · no current approval');
+    await expect(page.locator('.sample-response')).toContainText('"contactPreference": "email"');
+    await expect(page.locator('.demo-label')).toContainText('Candidate 4 changed at 2026-12-22T10:44:00.000Z');
+    await expect(page.locator('.demo-history-item')).toHaveCount(4);
+    await expect(page.locator('.demo-history-item').nth(2)).toContainText('Approved and simulated draft created');
+    await expect(page.locator('.demo-history-item').last()).toContainText('fresh checks not run');
 
     await page.getByRole('button', { name: 'Reset sample' }).click();
     await expect(stageButton(page, 'Task')).toHaveAttribute('aria-current', 'step');

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import {
   DEMO_STAGES,
@@ -13,11 +13,12 @@ import {
   changedFilesForCandidate,
   currentCandidate,
   demoStageFromQuery,
+  demoTimelineForCandidate,
   isApproved,
   publishBlockedReason,
   type DemoStage
 } from '../demoMachine';
-import { demoScenario, demoScenarioNotice, demoTimestamps } from '../scenario';
+import { demoScenario, demoScenarioNotice } from '../scenario';
 import { useDemoSession } from '../useDemoSession';
 import DemoDiffPreview from './DemoDiffPreview.vue';
 import DemoIcon from './DemoIcon.vue';
@@ -58,7 +59,9 @@ const {
   resetSession
 } = session;
 
+const rootEl = ref<HTMLElement | null>(null);
 const current = computed(() => currentCandidate(state.value));
+const timeline = computed(() => demoTimelineForCandidate(current.value));
 const files = computed(() => candidateFiles(current.value));
 const checks = computed(() => candidateChecks(current.value));
 const approvedNow = computed(() => isApproved(state.value));
@@ -210,23 +213,23 @@ const stageNotice = computed<{ tone: 'error' | 'warning' | 'success' | 'info'; t
 const stepNotice = computed(() => {
   if (current.value.candidate === 1) {
     if (current.value.checkRun === 'failed') {
-      return `Attempt 1 blocked at ${demoTimestamps.blockedCompletedAt} · checks_failed · nothing published`;
+      return `Attempt 1 blocked at ${timeline.value.checksCompletedAt} · checks_failed · nothing published`;
     }
     return 'Attempt 1 proposed · checks not run yet · nothing approved or published';
   }
   if (current.value.candidate > 2 && current.value.checkRun === 'not_run') {
-    return `Candidate ${current.value.candidate} changed at ${demoTimestamps.candidateChangedAt} · prior approval invalidated · fresh checks required`;
+    return `Candidate ${current.value.candidate} changed at ${timeline.value.changedAt} · prior approval invalidated · fresh checks required`;
   }
   if (current.value.draftCreated) {
-    return `Simulated draft at ${demoTimestamps.simulatedPublishedAt} · fictional only · no external link`;
+    return `Simulated draft at ${timeline.value.draftedAt} · candidate ${current.value.candidate} · fictional only · no external link`;
   }
   if (current.value.approved) {
-    return `Simulated approval at ${demoTimestamps.simulatedApprovedAt} · candidate ${current.value.candidate} only`;
+    return `Simulated approval at ${timeline.value.approvedAt} · candidate ${current.value.candidate} only`;
   }
   if (current.value.checkRun === 'passed') {
-    return `Attempt ${current.value.attempt} linked from attempt ${current.value.parentAttempt} · checks passed at ${demoTimestamps.correctedCompletedAt} · approval still required`;
+    return `Attempt ${current.value.attempt} linked from attempt ${current.value.parentAttempt} · checks passed at ${timeline.value.checksCompletedAt} · approval still required`;
   }
-  return `Attempt ${current.value.attempt}${current.value.parentAttempt ? ` linked from attempt ${current.value.parentAttempt}` : ''} · predefined correction applied`;
+  return `Attempt ${current.value.attempt}${current.value.parentAttempt ? ` linked from attempt ${current.value.parentAttempt}` : ''}${timeline.value.changedAt ? ` · changed at ${timeline.value.changedAt}` : ''} · predefined correction applied`;
 });
 
 const currentIdentity = computed(() => `Candidate ${current.value.candidate} · Attempt ${current.value.attempt} · ${approvedNow.value ? 'approval matches' : 'no current approval'}`);
@@ -243,8 +246,25 @@ const stageNoticeClass = computed(() => {
   return 'notice demo-info';
 });
 
-function perform(action: Parameters<typeof dispatchManual>[0]) {
+async function focusStageTarget() {
+  await nextTick();
+  const target = rootEl.value?.querySelector<HTMLElement>('.demo-stage-panel .demo-actions .button.primary')
+    || rootEl.value?.querySelector<HTMLElement>(`#demo-stage-heading-${state.value.stage}`);
+  target?.focus({ preventScroll: true });
+}
+
+async function perform(action: Parameters<typeof dispatchManual>[0]) {
   dispatchManual(action);
+  await focusStageTarget();
+}
+
+async function goToStage(stage: DemoStage) {
+  if (stage === state.value.stage) {
+    if (playing.value) cancelPlayback();
+    return;
+  }
+  dispatchManual({ type: 'inspectStage', stage });
+  await focusStageTarget();
 }
 
 function inspectStage(stage: DemoStage) {
@@ -259,9 +279,9 @@ function resetDemo() {
   resetSession();
 }
 
-function changeCandidate() {
+async function changeCandidate() {
   if (!approvedNow.value) return;
-  dispatchManual({ type: 'changeCandidate' });
+  await perform({ type: 'changeCandidate' });
 }
 
 function onTabKeydown(event: KeyboardEvent, currentStage: DemoStage) {
@@ -314,7 +334,7 @@ if (props.syncQuery) {
 </script>
 
 <template>
-  <div class="demo-explorer" :class="`demo-explorer--${mode}`" :data-motion="motionEnabled ? 'on' : 'off'">
+  <div ref="rootEl" class="demo-explorer" :class="`demo-explorer--${mode}`" :data-motion="motionEnabled ? 'on' : 'off'">
     <div class="demo-label" role="note">
       <strong>{{ demoScenarioNotice }}</strong>
       <span>{{ stepNotice }}</span>
@@ -484,7 +504,7 @@ if (props.syncQuery) {
 
           <div class="demo-actions">
             <template v-if="state.stage === 'task'">
-              <button type="button" class="button primary" @click="inspectStage('changes')">
+              <button type="button" class="button primary" @click="goToStage('changes')">
                 Inspect proposed change
                 <DemoIcon :src="arrowRightIcon" />
               </button>
@@ -495,19 +515,19 @@ if (props.syncQuery) {
                 Apply predefined correction
                 <DemoIcon :src="arrowRightIcon" />
               </button>
-              <button v-else-if="current.checkRun !== 'passed'" type="button" class="button primary" @click="inspectStage('checks')">
+              <button v-else-if="current.checkRun !== 'passed'" type="button" class="button primary" @click="goToStage('checks')">
                 Go to sample checks
                 <DemoIcon :src="checksIcon" />
               </button>
-              <button v-else-if="!approvedNow" type="button" class="button primary" @click="inspectStage('review')">
+              <button v-else-if="!approvedNow" type="button" class="button primary" @click="goToStage('review')">
                 Review these changes
                 <DemoIcon :src="diffIcon" />
               </button>
-              <button v-else type="button" class="button primary" @click="inspectStage('draft')">
+              <button v-else type="button" class="button primary" @click="goToStage('draft')">
                 Review sample draft
                 <DemoIcon :src="arrowRightIcon" />
               </button>
-              <button v-if="!current.corrected" type="button" class="button" @click="inspectStage('checks')">See the failed check path</button>
+              <button v-if="!current.corrected" type="button" class="button" @click="goToStage('checks')">See the failed check path</button>
             </template>
 
             <template v-else-if="state.stage === 'checks'">
@@ -519,11 +539,11 @@ if (props.syncQuery) {
                 Apply predefined correction
                 <DemoIcon :src="diffIcon" />
               </button>
-              <button v-else-if="!approvedNow" type="button" class="button primary" @click="inspectStage('review')">
+              <button v-else-if="!approvedNow" type="button" class="button primary" @click="goToStage('review')">
                 Review these changes
                 <DemoIcon :src="diffIcon" />
               </button>
-              <button v-else type="button" class="button primary" @click="inspectStage('draft')">
+              <button v-else type="button" class="button primary" @click="goToStage('draft')">
                 Review sample draft
                 <DemoIcon :src="arrowRightIcon" />
               </button>
@@ -534,11 +554,11 @@ if (props.syncQuery) {
                 Approve this sample candidate
                 <DemoIcon :src="checkIcon" />
               </button>
-              <button v-else-if="approvedNow" type="button" class="button primary" @click="inspectStage('draft')">
+              <button v-else-if="approvedNow" type="button" class="button primary" @click="goToStage('draft')">
                 Review sample draft
                 <DemoIcon :src="arrowRightIcon" />
               </button>
-              <button v-else type="button" class="button primary" @click="inspectStage(current.corrected || current.checkRun === 'failed' ? 'checks' : 'changes')">
+              <button v-else type="button" class="button primary" @click="goToStage(current.corrected || current.checkRun === 'failed' ? 'checks' : 'changes')">
                 {{ current.corrected ? 'Go to sample checks' : 'Inspect predefined correction' }}
                 <DemoIcon :src="arrowRightIcon" />
               </button>
@@ -553,7 +573,7 @@ if (props.syncQuery) {
                 <DemoIcon :src="refreshIcon" />
                 Replay sample
               </button>
-              <button v-else type="button" class="button primary" @click="inspectStage(approvedNow ? 'review' : 'checks')">
+              <button v-else type="button" class="button primary" @click="goToStage(approvedNow ? 'review' : 'checks')">
                 {{ approvedNow ? 'Review sample approval' : 'Return to sample checks' }}
                 <DemoIcon :src="arrowRightIcon" />
               </button>

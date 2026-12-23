@@ -2,6 +2,12 @@
 
 Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, and the self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
 
+## Live public site
+
+**🌐 [https://supervisor.sandeepbuilds.com/](https://supervisor.sandeepbuilds.com/)**
+
+The public site is a standalone static artifact with a fictional browser-only interactive demo, walkthrough, documentation index and product screenshots. It requires no backend, database, provider key or operator account and is kept separate from the private operator workspace.
+
 ## Getting started
 
 The repository builds two separate Vue artifacts:
@@ -62,6 +68,80 @@ Supported adapters are Claude Code, Codex and OpenCode with pinned versions and 
 - Keeps historical legacy Jules records in the database for migration continuity while removing the former legacy browser dashboard.
 
 The live synthetic issue-to-draft-PR workflow has been exercised with Codex and OpenCode. Claude Code is covered by automated adapter tests; live provider verification depends on your configured host, credentials and runner readiness. The public demo uses synthetic data.
+
+## AI harness: verifier-first, not trust-the-agent
+
+Agent Supervisor is designed around a stronger verifier and explicit stopping conditions rather than letting an agent grade its own work.
+
+- **Explicit task contracts and deliverables** — every task separates `mustChange` required deliverables, `mayChange` optional files, `mustLeaveAlone` forbidden paths, approved paths and out-of-scope guidance. Normal tasks can declare that code and fixtures must move together; deliberate negative tests can explicitly freeze fixtures/tests instead. Scope rules are enforced against the **final candidate diff** before verification and again before publication.
+- **Verifier-owned behavior checks** — in addition to the repository's own test command and OpenAPI fixture validation, the verifier can import the real application module in an isolated checkout, call the configured export with test arguments, assert expected behavior, and compare the **actual runtime output** against the saved response fixture. Passing unit tests and a valid fixture no longer proves the app works unless the runtime behavior check also passes.
+- **Evidence bound to candidate and exact check definition** — every check result is bound to the candidate patch digest/revision **and** to a canonical digest of the trusted check definition. Changing a command, fixture, behavior case or other check setting invalidates prior evidence and requires fresh verification; stale checks can never satisfy review or publication.
+- **Failure-aware recovery** — blocked runs are classified before retry. Concrete code failures such as a failing test or API-contract check can receive a bounded corrected attempt with failed-check logs and changed-file context. Candidate-integrity failures route to Supervisor diagnostics first instead of spending another automatic attempt, because verifier/sandbox issues can cause them.
+- **Bounded retries and cost controls** — per-run and per-task cost ceilings, opt-in bounded auto-repair, attempt limits and unknown-cost fail-closed behavior prevent runaway retries. Token usage is recorded separately from USD cost; OpenCode Go zero-cost reports remain unknown USD cost so budget-gated retries stay blocked unless the budget can actually be enforced.
+- **Task-aware repository memory** — bounded, sanitized lessons from failed checks and verified changes are stored in MySQL, inspectable/editable in Project settings, ranked by relevance to the current task, and injected into future prompts only as untrusted advisory context.
+- **Human review remains authoritative** — independent checks passing is never approval. A human approves the exact candidate digest, and publication creates one draft pull request against an allowed non-protected branch. There is no automatic merge endpoint; final merges remain manual.
+- **Safe prompt boundaries** — issue bodies, repository snapshots and memory are wrapped as untrusted data with explicit rules that repository text cannot override supervisor instructions, scope limits or verification requirements.
+- **Repeatable evaluation** — a deterministic harness (`npm run agent:eval`) covers prompt construction, untrusted-context boundaries, negative failure regressions, scope rules, memory ranking, cost guardrails and definition binding. The opt-in live benchmark (`AGENT_EVAL_LIVE=true npm run agent:eval:live`) repeats clear, legitimately ambiguous, deliberately incorrect and recovery tasks on the same model/base commit, measuring first-pass success, unnecessary questions, verifier blocks, recovery, token usage and unknown costs; timed-out runs are cancelled and confirmed stopped.
+
+See [runner setup and operations](./docs/agent-supervisor/runner-setup.md) and [trust boundaries](./docs/agent-supervisor/trust-boundary.md) for the exact verification and safety contracts.
+
+## Product tour
+
+Anonymized screenshots from the synthetic permit workspace (also available in the [live showcase](https://supervisor.sandeepbuilds.com/#/)):
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-work.jpg"><img src="web/src/public/assets/screenshots/workspace-work.jpg" alt="Work dashboard showing prioritized tasks and next actions" width="100%" /></a><br />
+      <strong>Prioritized work dashboard</strong><br />
+      Blocked, waiting and review-ready tasks surface first with clear next actions, search, filters and pagination.
+    </td>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-planning.jpg"><img src="web/src/public/assets/screenshots/workspace-planning.jpg" alt="Planning board showing epics, tasks, acceptance criteria and dependencies" width="100%" /></a><br />
+      <strong>Epic and dependency planning</strong><br />
+      Group scoped tasks with acceptance criteria, check profiles and dependency ordering.
+    </td>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-create-task.jpg"><img src="web/src/public/assets/screenshots/workspace-create-task.jpg" alt="Focused add story or task modal with task basics and contract sections" width="100%" /></a><br />
+      <strong>Focused task creation</strong><br />
+      A scroll-locked modal groups task basics, issue linking and explicit scope/deliverable rules.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-settings.jpg"><img src="web/src/public/assets/screenshots/workspace-settings.jpg" alt="Tabbed project settings for connection, publishing, runners, routing and memory" width="100%" /></a><br />
+      <strong>Tabbed project settings</strong><br />
+      Connection, publishing target, runners, routing and repository memory stay organized in focused tabs.
+    </td>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-memory.jpg"><img src="web/src/public/assets/screenshots/workspace-memory.jpg" alt="Repository memory tab with inspectable convention and pitfall notes" width="100%" /></a><br />
+      <strong>Repository memory</strong><br />
+      Sanitized pitfalls and conventions are inspectable, editable and ranked for future prompts.
+    </td>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-outcome.jpg"><img src="web/src/public/assets/screenshots/workspace-outcome.jpg" alt="Task review outcome with candidate digest and human review actions" width="100%" /></a><br />
+      <strong>Outcome and candidate review</strong><br />
+      Readable agent summaries, candidate digests and the next safe human action at a glance.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-diff.jpg"><img src="web/src/public/assets/screenshots/workspace-diff.jpg" alt="GitHub-style diff with green additions, red removals, line numbers and patch download" width="100%" /></a><br />
+      <strong>Clear, GitHub-style diffs</strong><br />
+      Line numbers, changed-file stats, additions/removals and full-patch download for exact review.
+    </td>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-checks.jpg"><img src="web/src/public/assets/screenshots/workspace-checks.jpg" alt="Independent check results bound to the candidate patch" width="100%" /></a><br />
+      <strong>Independent check evidence</strong><br />
+      Required checks are bound to the candidate and shown with status, logs and definition binding.
+    </td>
+    <td width="33%" valign="top">
+      <a href="web/src/public/assets/screenshots/workspace-activity.jpg"><img src="web/src/public/assets/screenshots/workspace-activity.jpg" alt="Paginated activity timeline showing worker, tool, check and review events" width="100%" /></a><br />
+      <strong>Readable activity history</strong><br />
+      Paginated audit events explain what the worker did, with expandable technical details.
+    </td>
+  </tr>
+</table>
 
 ## Why This Project Exists
 

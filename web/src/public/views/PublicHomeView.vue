@@ -7,6 +7,10 @@ import taskIcon from '../assets/plus.svg';
 import diffIcon from '../assets/file-diff.svg';
 import checksIcon from '../assets/list-checks.svg';
 import pullRequestIcon from '../assets/git-pull-request.svg';
+import outcomeShot from '../assets/screenshots/workspace-outcome.jpg';
+import diffShot from '../assets/screenshots/workspace-diff.jpg';
+import checksShot from '../assets/screenshots/workspace-checks.jpg';
+import activityShot from '../assets/screenshots/workspace-activity.jpg';
 
 const route = useRoute();
 
@@ -37,6 +41,42 @@ watch(() => route.query.section, scrollToRequestedSection);
       <h2 id="how-heading">See why a passing test is not enough.</h2>
       <p class="lead">Inspect a fictional permit response, apply a predefined application-and-fixture correction, run scripted sample checks, and decide separately whether to approve and create a simulated draft.</p>
       <WorkflowExplorer mode="compact" />
+    </section>
+
+    <section id="workspace-preview" class="public-section public-showcase" aria-labelledby="showcase-heading">
+      <p class="eyebrow">Inside the operator workspace</p>
+      <h2 id="showcase-heading">Built for reviewing exact changes with confidence.</h2>
+      <p class="lead">Anonymized screenshots from a local synthetic permit trial using the OpenCode runner: review outcomes, inspect line-by-line diffs, verify independent checks and follow a clear activity history.</p>
+      <div class="public-showcase-grid">
+        <figure class="public-showcase-card">
+          <img :src="outcomeShot" alt="Task review overview showing the agent outcome, review status and draft PR action" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Outcome and next action</strong>
+            <span>Readable agent summaries, review status and the next safe action at a glance.</span>
+          </figcaption>
+        </figure>
+        <figure class="public-showcase-card">
+          <img :src="diffShot" alt="GitHub-style diff view with green additions, red removals, line numbers and patch downloads" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Clear, GitHub-style diffs</strong>
+            <span>Green additions, red removals, line numbers, changed-file stats and full-patch download.</span>
+          </figcaption>
+        </figure>
+        <figure class="public-showcase-card">
+          <img :src="checksShot" alt="Independent check results showing tests and API contract checks passed for the candidate" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Independent check evidence</strong>
+            <span>Required checks are bound to the candidate and shown with their status and logs.</span>
+          </figcaption>
+        </figure>
+        <figure class="public-showcase-card">
+          <img :src="activityShot" alt="Paginated activity timeline showing worker progress, tool use and review events" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Readable activity history</strong>
+            <span>Paginated events explain what the worker did, with expandable technical details.</span>
+          </figcaption>
+        </figure>
+      </div>
     </section>
 
     <section class="public-section" aria-labelledby="features-heading">

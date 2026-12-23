@@ -61,7 +61,14 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(explorer.findAll('.demo-stage-button').map(item => item.text())).toEqual(['1 Task', '2 Changes', '3 Checks', '4 Review', '5 Draft']);
     expect(explorer.find('.demo-stage-button[aria-current="step"]').text()).toBe('1 Task');
     expect(explorer.find('.demo-identity').text()).toContain('Candidate 1 · Attempt 1 · no current approval');
-
+    const showcaseImages = wrapper.findAll('.public-showcase-grid img');
+    expect(showcaseImages).toHaveLength(4);
+    for (const image of showcaseImages) {
+      expect(image.attributes('alt')).toBeTruthy();
+      expect(image.attributes('width')).toBe('1440');
+      expect(image.attributes('height')).toBe('900');
+      expect(image.attributes('src')).toBeTruthy();
+    }
     const licenseLink = wrapper.findAll('a').find(link => link.text() === 'Icon license');
     expect(licenseLink?.exists()).toBe(true);
     expect(licenseLink?.attributes('href')).toContain('lucide-LICENSE');

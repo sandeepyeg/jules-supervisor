@@ -247,7 +247,7 @@ sequenceDiagram
     API->>Run: Optional bounded auto-repair with failed-check evidence
   else Candidate-integrity failure
     Gate-->>API: blocked / integrity failure
-    API->>API: Record supervisor diagnostics; no automatic retry
+    API->>API: Record supervisor diagnostics and stop automatic retries
   else Verification passed
     Gate-->>API: review_ready
     API-->>Human: Show outcome, diff, checks, usage and gate state

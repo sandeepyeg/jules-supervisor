@@ -732,3 +732,33 @@ test('verification commands cannot read a sentinel outside their checkout', {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('verification command caches stay outside the candidate checkout', {
+  skip: process.platform !== 'darwin' || !fs.existsSync('/usr/bin/sandbox-exec')
+}, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-scratch-'));
+  try {
+    const workspace = path.join(root, 'checkout');
+    fs.mkdirSync(workspace, { mode: 0o700 });
+    fs.writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({
+      name: 'verification-scratch-regression',
+      version: '1.0.0',
+      private: true,
+      scripts: { test: 'node -e "console.log(\'scratch verification passed\')"' }
+    }, null, 2));
+    const result = await runCommandCheck({
+      command: 'npm',
+      args: ['test'],
+      cwd: workspace,
+      env: { PATH: process.env.PATH, AGENT_SANDBOX_ENABLED: 'true' },
+      timeoutMs: 30000
+    });
+    assert.strictEqual(result.status, 'passed', JSON.stringify(result));
+    assert.match(result.logExcerpt || '', /scratch verification passed/);
+    assert.deepStrictEqual(fs.readdirSync(workspace), ['package.json']);
+    const leftovers = fs.readdirSync(root).filter(name => name.startsWith('.agent-supervisor-check-'));
+    assert.deepStrictEqual(leftovers, [], 'verification scratch directory must be cleaned up');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

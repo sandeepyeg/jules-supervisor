@@ -49,6 +49,7 @@ export function runCliProcess({
         cwd,
         workerRoot: sandbox.workerRoot,
         extraReadPaths: sandbox.extraReadPaths || [],
+        extraWritablePaths: sandbox.extraWritablePaths || [],
         verification: sandbox.verification === true
       });
       spawnCommand = wrapped.command;

@@ -157,20 +157,28 @@ test('Linux container sandbox builds an isolated Docker invocation without expos
     assert.ok(!spec.envKeys.includes('PATH'));
     assert.ok(!spec.envKeys.includes('CUSTOM_UNLISTED_KEY'));
 
+    const scratch = path.join(tree.root, 'verification-scratch');
+    fs.mkdirSync(scratch, { mode: 0o700 });
     const verificationSpec = buildLinuxContainerSandboxSpec({
       command: 'npm',
       args: ['test'],
       cwd: tree.checkout,
       env,
-      commandEnv: { HOME: tree.checkout },
+      commandEnv: { HOME: scratch },
       workerRoot: tree.checkout,
+      extraReadPaths: [scratch],
+      extraWritablePaths: [scratch],
       verification: true,
       uid: 1001,
       gid: 1001
     });
     assert.strictEqual(verificationSpec.network, 'none');
     assert.strictEqual(argumentAfter(verificationSpec.args, '--network'), 'none');
-    assert.deepStrictEqual(verificationSpec.mounts.map(mount => mount.target), [fs.realpathSync(tree.checkout)]);
+    assert.deepStrictEqual(verificationSpec.mounts.map(mount => mount.target), [
+      fs.realpathSync(tree.checkout),
+      fs.realpathSync(scratch)
+    ]);
+    assert.deepStrictEqual(verificationSpec.mounts.map(mount => mount.readonly), [false, false]);
   } finally {
     tree.cleanup();
   }

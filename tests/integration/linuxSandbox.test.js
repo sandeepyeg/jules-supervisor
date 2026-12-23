@@ -135,6 +135,7 @@ test('Linux container sandbox integration: boundaries, checks, timeout cleanup, 
     });
     assert.strictEqual(result.status, 'passed', JSON.stringify(result, null, 2));
     assert.match(result.logExcerpt || '', /synthetic container npm test passed/);
+    assert.deepStrictEqual(fs.readdirSync(npmCheckout), ['package.json']);
   });
 
   await t.test('verification timeout kills and removes its container', async () => {

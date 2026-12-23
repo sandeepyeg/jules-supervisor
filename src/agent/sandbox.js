@@ -289,6 +289,7 @@ export function buildLinuxContainerSandboxSpec({
   commandEnv = {},
   workerRoot,
   extraReadPaths = [],
+  extraWritablePaths = [],
   verification = false,
   uid = typeof process.getuid === 'function' ? process.getuid() : null,
   gid = typeof process.getgid === 'function' ? process.getgid() : null,
@@ -336,6 +337,18 @@ export function buildLinuxContainerSandboxSpec({
 
   const mounts = [{ source: resolvedWorkerRoot, target: resolvedWorkerRoot, readonly: false }];
   const seenMounts = new Set([resolvedWorkerRoot]);
+  for (const rawPath of extraWritablePaths || []) {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
+    const resolved = realOrResolve(rawPath.trim());
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Sandbox write path does not exist: ${rawPath.trim()}`);
+    }
+    assertSafeMountPath(resolved);
+    if (seenMounts.has(resolved)) continue;
+    if (isPathWithin(resolvedWorkerRoot, resolved)) continue;
+    mounts.push({ source: resolved, target: resolved, readonly: false });
+    seenMounts.add(resolved);
+  }
   for (const rawPath of extraReadPaths || []) {
     if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
     const resolved = realOrResolve(rawPath.trim());
@@ -444,6 +457,7 @@ export function wrapCommandWithSandbox({
   cwd = null,
   workerRoot,
   extraReadPaths = [],
+  extraWritablePaths = [],
   verification = false,
   spawnSyncImpl = spawnSync,
   platform = process.platform,
@@ -475,6 +489,7 @@ export function wrapCommandWithSandbox({
       commandEnv: commandEnv || {},
       workerRoot: resolvedWorkerRoot,
       extraReadPaths: [...(verification ? [] : envReadPaths), ...(extraReadPaths || [])],
+      extraWritablePaths: extraWritablePaths || [],
       verification,
       uid: uid ?? (typeof process.getuid === 'function' ? process.getuid() : null),
       gid: gid ?? (typeof process.getgid === 'function' ? process.getgid() : null),
@@ -518,6 +533,7 @@ export function wrapCommandWithSandbox({
   const profile = buildMacSandboxProfile({
     workerRoot: resolvedWorkerRoot,
     extraReadPaths: [...commandReadPaths(resolvedCommand, env), ...(verification ? [] : envReadPaths), ...extraReadPaths],
+    extraWritePaths: extraWritablePaths || [],
     verification
   });
   return {

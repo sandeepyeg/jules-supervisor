@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { runCliProcess } from './cliProcess.js';
 import { isSandboxEnabled } from './sandbox.js';
 import { buildWorkerEnv } from './workspace.js';
@@ -31,14 +33,25 @@ export async function runCommandCheck({
   }
 
   let stdout = '';
-  const childEnv = buildWorkerEnv({ baseEnv: env, workerHome: cwd });
-  childEnv.TMPDIR = cwd;
+  const scratchRoot = fs.mkdtempSync(path.join(path.dirname(cwd), '.agent-supervisor-check-'));
+  fs.chmodSync(scratchRoot, 0o700);
+  const childEnv = buildWorkerEnv({ baseEnv: env, workerHome: scratchRoot });
   // A checkout can change the code invoked by a test command. Run it without
-  // credentials, outside network access, and with only this checkout writable.
+  // credentials, outside network access, and with only this checkout plus a
+  // disposable scratch home writable. The scratch directory keeps tool caches
+  // and logs (for example npm's .npm/_logs) out of the candidate checkout.
   try {
     const result = await runCliProcess({
       command, args, cwd, timeoutMs, env: childEnv, signal,
-      sandbox: sandboxed ? { env, workerRoot: cwd, verification: true } : null,
+      sandbox: sandboxed
+        ? {
+            env,
+            workerRoot: cwd,
+            verification: true,
+            extraReadPaths: [scratchRoot],
+            extraWritablePaths: [scratchRoot]
+          }
+        : null,
       onStdoutLine: line => { stdout = (stdout + line + '\n').slice(-20000); }
     });
     return {
@@ -49,6 +62,12 @@ export async function runCommandCheck({
     };
   } catch (error) {
     return { status: 'error', exitCode: null, durationMs: Date.now() - started, logExcerpt: error.message };
+  } finally {
+    try {
+      fs.rmSync(scratchRoot, { recursive: true, force: true });
+    } catch {
+      // the disposable run workspace cleanup removes any leftover scratch dir
+    }
   }
 }
 

@@ -281,6 +281,36 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
     expect(runLink.exists()).toBe(true);
   });
 
+  it('paginates the epic list with range, page size and previous/next controls', async () => {
+    epics = Array.from({ length: 12 }, (_, index) => ({
+      id: index + 1,
+      repositoryId: REPO,
+      title: `Epic ${index + 1}`,
+      description: null,
+      status: 'open'
+    }));
+    const { wrapper } = await mountPlanning();
+    expect(wrapper.findAll('.epic-card').length).toBe(5);
+    expect(wrapper.text()).toContain('Showing 1–5 of 12 epics');
+    expect(wrapper.find('.planning-epic-pagination').text()).toContain('Page 1 of 3');
+
+    await wrapper.findAll('button').find(button => button.text().includes('Next'))!.trigger('click');
+    expect(wrapper.findAll('.epic-card').length).toBe(5);
+    expect(wrapper.findAll('.epic-card')[0].text()).toContain('Epic 6');
+    expect(wrapper.text()).toContain('Showing 6–10 of 12 epics');
+    expect(wrapper.find('.planning-epic-pagination').text()).toContain('Page 2 of 3');
+
+    await wrapper.find('#epic-page-size').setValue('10');
+    expect(wrapper.findAll('.epic-card').length).toBe(10);
+    expect(wrapper.text()).toContain('Showing 1–10 of 12 epics');
+    expect(wrapper.find('.planning-epic-pagination').text()).toContain('Page 1 of 2');
+
+    await wrapper.findAll('button').find(button => button.text().includes('Next'))!.trigger('click');
+    expect(wrapper.findAll('.epic-card').length).toBe(2);
+    expect(wrapper.findAll('.epic-card')[0].text()).toContain('Epic 11');
+    expect(wrapper.text()).toContain('Showing 11–12 of 12 epics');
+  });
+
   it('supports linked issue snapshot and explicit create-issue preview/publish without automatic creation', async () => {
     const { wrapper } = await mountPlanning();
     await wrapper.find('#epic-title').setValue('Issue-linked epic');

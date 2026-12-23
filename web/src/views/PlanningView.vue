@@ -18,6 +18,9 @@ const error = ref('');
 const message = ref('');
 const busy = ref('');
 const openItemModalEpicId = ref<number | null>(null);
+const EPIC_PAGE_SIZE_OPTIONS = [5, 10, 20];
+const epicPageSize = ref(5);
+const epicPageIndex = ref(0);
 let previousBodyOverflow = '';
 let previousHtmlOverflow = '';
 let lastModalTrigger: HTMLElement | null = null;
@@ -30,6 +33,33 @@ let repositoriesSeq = 0;
 let boardSeq = 0;
 
 const selectedRepo = computed(() => repositories.value.find(repo => repo.repositoryId === selectedRepoId.value) || null);
+const epicPageCount = computed(() => Math.max(1, Math.ceil(epics.value.length / epicPageSize.value)));
+const activeEpicPageIndex = computed(() => Math.min(epicPageIndex.value, epicPageCount.value - 1));
+const pagedEpics = computed(() => {
+  const start = activeEpicPageIndex.value * epicPageSize.value;
+  return epics.value.slice(start, start + epicPageSize.value);
+});
+const epicRangeLabel = computed(() => {
+  if (epics.value.length === 0) return '0 epics';
+  const start = activeEpicPageIndex.value * epicPageSize.value + 1;
+  const end = Math.min(start + pagedEpics.value.length - 1, epics.value.length);
+  return `Showing ${start}–${end} of ${epics.value.length} epic${epics.value.length === 1 ? '' : 's'}`;
+});
+
+function goToEpicPage(index: number) {
+  const clamped = Math.max(0, Math.min(index, epicPageCount.value - 1));
+  if (clamped === epicPageIndex.value) return;
+  closeItemModal();
+  epicPageIndex.value = clamped;
+}
+
+watch(epicPageSize, () => {
+  epicPageIndex.value = 0;
+});
+watch(() => epics.value.length, length => {
+  const lastPage = Math.max(0, Math.ceil(length / epicPageSize.value) - 1);
+  if (epicPageIndex.value > lastPage) epicPageIndex.value = lastPage;
+});
 
 function isAbortError(err: unknown) {
   return err instanceof Error && err.name === 'AbortError';
@@ -130,6 +160,7 @@ function handleModalKeydown(event: KeyboardEvent) {
 function resetRepositoryScopedState() {
   closeItemModal();
   epics.value = [];
+  epicPageIndex.value = 0;
   error.value = '';
   message.value = '';
   busy.value = '';
@@ -296,6 +327,7 @@ function createEpic() {
     epicForm.description = '';
     message.value = `Created epic #${result.epic.id}.`;
     await loadBoard();
+    epicPageIndex.value = Math.max(0, Math.ceil(epics.value.length / epicPageSize.value) - 1);
   });
 }
 
@@ -560,7 +592,7 @@ onMounted(() => {
           <p class="subtle">Create an epic above to start organizing stories, tasks, and dependencies.</p>
         </section>
 
-        <section v-for="epic in epics" :key="epic.id" class="card epic-card" :aria-labelledby="`epic-${epic.id}-heading`">
+        <section v-for="epic in pagedEpics" :key="epic.id" class="card epic-card" :aria-labelledby="`epic-${epic.id}-heading`">
           <div class="section-head epic-head">
             <div>
               <p class="eyebrow">Epic #{{ epic.id }}</p>
@@ -768,6 +800,23 @@ onMounted(() => {
             </div>
           </div>
         </section>
+
+        <div v-if="epics.length > 0" class="work-footer planning-epic-pagination" aria-label="Epic pagination">
+          <div class="work-footer-summary">
+            <span class="subtle">{{ epicRangeLabel }}</span>
+            <label class="activity-page-size" for="epic-page-size">
+              Epics per page
+              <select id="epic-page-size" v-model.number="epicPageSize">
+                <option v-for="size in EPIC_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }}</option>
+              </select>
+            </label>
+          </div>
+          <div v-if="epicPageCount > 1" class="pagination-controls">
+            <button type="button" class="button" :disabled="activeEpicPageIndex === 0" @click="goToEpicPage(activeEpicPageIndex - 1)">← Previous</button>
+            <span class="page-indicator" aria-live="polite">Page {{ activeEpicPageIndex + 1 }} of {{ epicPageCount }}</span>
+            <button type="button" class="button" :disabled="activeEpicPageIndex >= epicPageCount - 1" @click="goToEpicPage(activeEpicPageIndex + 1)">Next →</button>
+          </div>
+        </div>
       </template>
     </template>
   </div>

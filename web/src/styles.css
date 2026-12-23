@@ -565,6 +565,7 @@ textarea { resize: vertical; width: 100%; }
 .epic-add-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: 10px; background: #fcfbf8; }
 .epic-add-bar strong { display: block; font-size: 0.92rem; }
 .epic-add-bar .subtle { margin: 0.1rem 0 0; }
+.planning-epic-pagination { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0.65rem 0.85rem; margin-top: 0; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(20, 27, 24, 0.55); display: flex; align-items: center; justify-content: center; padding: 1.25rem; backdrop-filter: blur(2px); }
 .modal-card { width: min(900px, 100%); max-height: calc(100vh - 2.5rem); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgba(24, 32, 28, 0.3); display: flex; flex-direction: column; overflow: hidden; }
 .modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.1rem 1.25rem; border-bottom: 1px solid var(--line); background: #fcfbf8; flex-shrink: 0; }

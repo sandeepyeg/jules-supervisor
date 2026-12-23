@@ -11,6 +11,7 @@ import type {
   RunSummary
 } from '../types';
 import StatusBadge from '../components/StatusBadge.vue';
+import PaginationBar from '../components/PaginationBar.vue';
 import OutcomeMarkdown from '../components/OutcomeMarkdown.vue';
 import { parseUnifiedDiff } from '../diff';
 
@@ -151,7 +152,7 @@ const eventRangeLabel = computed(() => {
   if (eventTotal.value === 0) return 'No events';
   const start = eventPageIndex.value * eventPageSize.value + 1;
   const end = Math.min(start + events.value.length - 1, eventTotal.value);
-  return `Showing ${start}–${end} of ${eventTotal.value}`;
+  return `Showing ${start}–${end} of ${eventTotal.value} event${eventTotal.value === 1 ? '' : 's'}`;
 });
 const failedCheckKeys = computed(() => (run.value?.checks || [])
   .filter(check => check.status === 'failed' || check.status === 'error')
@@ -418,8 +419,7 @@ async function loadEventsPage(pageIndex: number) {
   }
 }
 
-function changeEventPageSize(event: Event) {
-  const value = Number((event.target as HTMLSelectElement).value);
+function changeEventPageSize(value: number) {
   if (!EVENT_PAGE_SIZE_OPTIONS.includes(value)) return;
   eventPageSize.value = value;
   eventPageIndex.value = 0;
@@ -1096,12 +1096,6 @@ onBeforeUnmount(() => {
                 <h2>Activity</h2>
                 <p class="subtle">Ordered history of worker, check, review and publication events.</p>
               </div>
-              <label class="activity-page-size" for="activity-page-size">
-                Rows per page
-                <select id="activity-page-size" :value="eventPageSize" :disabled="eventLoading" @change="changeEventPageSize">
-                  <option v-for="size in EVENT_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }}</option>
-                </select>
-              </label>
             </div>
             <div v-if="eventError" class="notice error" role="alert">{{ eventError }}</div>
             <div v-if="events.length === 0 && !eventLoading" class="card empty-state">
@@ -1127,14 +1121,20 @@ onBeforeUnmount(() => {
                   </div>
                 </li>
               </ol>
-              <div v-if="eventTotal > 0" class="pagination-bar">
-                <span class="subtle">{{ eventRangeLabel }}</span>
-                <div class="pagination-controls">
-                  <button type="button" class="button" :disabled="eventLoading || eventPageIndex === 0" @click="loadEventsPage(eventPageIndex - 1)">← Previous</button>
-                  <span class="page-indicator" aria-live="polite">Page {{ eventPageIndex + 1 }} of {{ eventPageCount }}</span>
-                  <button type="button" class="button" :disabled="eventLoading || eventPageIndex >= eventPageCount - 1" @click="loadEventsPage(eventPageIndex + 1)">Next →</button>
-                </div>
-              </div>
+              <PaginationBar
+                v-if="eventTotal > 0"
+                id="activity-page-size"
+                :page-index="eventPageIndex"
+                :page-count="eventPageCount"
+                :page-size="eventPageSize"
+                :page-size-options="EVENT_PAGE_SIZE_OPTIONS"
+                :range-label="eventRangeLabel"
+                :loading="eventLoading"
+                size-label="Rows per page"
+                label="Activity pagination"
+                @update:page-index="loadEventsPage"
+                @update:page-size="changeEventPageSize"
+              />
             </template>
           </div>
         </template>

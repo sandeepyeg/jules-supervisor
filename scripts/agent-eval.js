@@ -1,6 +1,7 @@
 import { buildTaskPrompt, classifyFinalText, formatCheckDefinition } from '../src/agent/taskInstructions.js';
 import { classifyFailureCategory } from '../src/agent/failureCategories.js';
 import { getAutoRepairPolicy } from '../src/agent/autoRepair.js';
+import { rankRepositoryMemory } from '../src/agent/repositoryMemory.js';
 
 const task = {
   contractVersion: 1,
@@ -110,6 +111,21 @@ check('auto-repair policy is off by default and bounds attempts/cost', () => {
   if (!on.enabled || on.maxAttempts !== 3 || on.maxCostUsd !== 0.25 || on.allowedReasons.length !== 2) {
     throw new Error('auto-repair policy parse failed');
   }
+});
+
+check('repository memory ranks task-relevant lessons first', () => {
+  const ranked = rankRepositoryMemory(
+    [
+      { id: 2, kind: 'convention', content: 'Unrelated billing PDF export note.', sourceTaskRef: null },
+      { id: 1, kind: 'pitfall', content: 'contactPreference missing from permit fixture.', sourceTaskRef: 'permit-contact-preference' }
+    ],
+    {
+      taskReference: 'permit-contact-preference',
+      title: 'Add contact preference to permit response',
+      approvedScope: { paths: ['src/form.js', 'fixtures/api-responses.json'] }
+    }
+  );
+  if (ranked[0]?.id !== 1) throw new Error('task-relevant memory was not ranked first');
 });
 
 check('check definition formatter remains readable', () => {

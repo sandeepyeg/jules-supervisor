@@ -59,7 +59,7 @@ export function createOpenCodeAdapter({
         throw new Error('OpenCode requires a dedicated OPENCODE_CONFIG_DIR');
       }
 
-      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId);
+      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId, context.task);
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,

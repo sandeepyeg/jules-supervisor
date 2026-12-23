@@ -270,14 +270,14 @@ watch(repositoryId, (next, previous) => {
         <div class="settings-summary-item"><span>Publish target</span><strong>{{ repository.publicationPolicy.allowedBaseBranches.join(', ') || 'Not set' }}</strong></div>
         <div class="settings-summary-item"><span>Model routing</span><strong>{{ routingMode }}</strong></div>
       </div>
-      <div class="settings-tabbar" role="tablist" aria-label="Project settings sections">
+      <div class="tabs" role="tablist" aria-label="Project settings sections">
         <button
           v-for="tab in settingsTabs"
           :id="`settings-tab-${tab.id}`"
           :key="tab.id"
           type="button"
           role="tab"
-          class="settings-tab"
+          class="tab-button"
           :aria-selected="activeTab === tab.id"
           :tabindex="activeTab === tab.id ? 0 : -1"
           :aria-controls="`settings-panel-${tab.id}`"

@@ -3,7 +3,77 @@ import { pool } from '../db/connection.js';
 
 const MAX_ENTRY_CHARS = 280;
 const MAX_PROMPT_ENTRIES = 6;
+const MAX_PROMPT_CANDIDATES = 50;
 const MAX_PROMPT_CHARS = 2400;
+const MEMORY_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'when', 'only',
+  'must', 'should', 'keep', 'make', 'change', 'changes', 'update', 'updates',
+  'file', 'files', 'task', 'return', 'returns', 'using', 'have', 'been',
+  'after', 'before', 'same', 'than', 'then', 'also', 'not', 'but', 'can',
+  'will', 'all', 'any', 'are', 'was', 'were', 'its', 'their', 'there',
+  'where', 'which', 'what', 'why', 'how', 'does', 'did', 'done', 'use',
+  'used', 'new', 'old', 'more', 'less', 'one', 'two'
+]);
+
+function tokenizeMemoryText(value) {
+  return String(value || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(token => token.length >= 3 && !MEMORY_STOP_WORDS.has(token));
+}
+
+function taskMemoryKeywords(task) {
+  if (!task || typeof task !== 'object') return new Set();
+  const fields = [
+    task.title,
+    task.description,
+    task.taskReference,
+    task.instructions,
+    task.approvedScope?.summary,
+    ...(Array.isArray(task.approvedScope?.paths) ? task.approvedScope.paths : []),
+    task.checkProfile?.id,
+    task.issueSnapshot?.title,
+    ...(Array.isArray(task.acceptanceCriteria) ? task.acceptanceCriteria : [])
+  ];
+  const tokens = new Set();
+  for (const token of tokenizeMemoryText(fields.filter(Boolean).join(' '))) {
+    if (tokens.size >= 160) break;
+    tokens.add(token);
+  }
+  return tokens;
+}
+
+/**
+ * Ranks stored memory for a task, keeping recency as the fallback order when
+ * no keywords match. Pure and deterministic for evaluation/testing.
+ */
+export function rankRepositoryMemory(entries, task = null) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (!task || typeof task !== 'object') return list;
+  const keywords = taskMemoryKeywords(task);
+  const taskRef = String(task.taskReference || '').trim().toLowerCase();
+  if (keywords.size === 0 && !taskRef) return list;
+
+  return list
+    .map((entry, index) => {
+      const text = `${entry.content || ''} ${entry.sourceTaskRef || ''}`.toLowerCase();
+      const tokens = new Set(tokenizeMemoryText(text));
+      let score = entry.kind === 'pitfall' ? 0.5 : 0;
+      let overlap = 0;
+      for (const token of tokens) {
+        if (keywords.has(token)) overlap += 1;
+      }
+      score += Math.min(overlap, 8) * 2;
+      if (taskRef && entry.sourceTaskRef && String(entry.sourceTaskRef).toLowerCase() === taskRef) {
+        score += 8;
+      } else if (taskRef && text.includes(taskRef)) {
+        score += 3;
+      }
+      return { entry, index, score };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(item => item.entry);
+}
 
 function sanitizeMemoryText(value, maxChars = MAX_ENTRY_CHARS) {
   let text = String(value || '')
@@ -100,11 +170,12 @@ export async function deleteRepositoryMemory(repositoryId, id) {
   return (result?.affectedRows || 0) > 0;
 }
 
-export async function getRepositoryMemoryPrompt(repositoryId) {
+export async function getRepositoryMemoryPrompt(repositoryId, task = null) {
   try {
-    const entries = await listRepositoryMemory(repositoryId, { limit: MAX_PROMPT_ENTRIES });
+    const entries = await listRepositoryMemory(repositoryId, { limit: MAX_PROMPT_CANDIDATES });
     if (entries.length === 0) return '';
-    const lines = entries.map(entry => `- [${entry.kind}] ${sanitizeMemoryText(entry.content)}`);
+    const selected = rankRepositoryMemory(entries, task).slice(0, MAX_PROMPT_ENTRIES);
+    const lines = selected.map(entry => `- [${entry.kind}] ${sanitizeMemoryText(entry.content)}`);
     const text = lines.join('\n');
     return text.length > MAX_PROMPT_CHARS ? `${text.slice(0, MAX_PROMPT_CHARS - 1)}…` : text;
   } catch {

@@ -52,7 +52,7 @@ export function createCodexAdapter({
         throw new Error('Codex sandbox must be read-only or workspace-write');
       }
 
-      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId);
+      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId, context.task);
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,

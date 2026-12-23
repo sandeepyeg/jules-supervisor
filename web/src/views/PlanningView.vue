@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError, getPortalKey, setPortalKey } from '../api';
 import type { IssueSummary, PlanningEpic, PlanningItem, RepositorySettings, RepositorySourceOptions } from '../types';
 import StatusBadge from '../components/StatusBadge.vue';
+import PaginationBar from '../components/PaginationBar.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -801,22 +802,20 @@ onMounted(() => {
           </div>
         </section>
 
-        <div v-if="epics.length > 0" class="work-footer planning-epic-pagination" aria-label="Epic pagination">
-          <div class="work-footer-summary">
-            <span class="subtle">{{ epicRangeLabel }}</span>
-            <label class="activity-page-size" for="epic-page-size">
-              Epics per page
-              <select id="epic-page-size" v-model.number="epicPageSize">
-                <option v-for="size in EPIC_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }}</option>
-              </select>
-            </label>
-          </div>
-          <div v-if="epicPageCount > 1" class="pagination-controls">
-            <button type="button" class="button" :disabled="activeEpicPageIndex === 0" @click="goToEpicPage(activeEpicPageIndex - 1)">← Previous</button>
-            <span class="page-indicator" aria-live="polite">Page {{ activeEpicPageIndex + 1 }} of {{ epicPageCount }}</span>
-            <button type="button" class="button" :disabled="activeEpicPageIndex >= epicPageCount - 1" @click="goToEpicPage(activeEpicPageIndex + 1)">Next →</button>
-          </div>
-        </div>
+        <PaginationBar
+          v-if="epics.length > 0"
+          class="planning-epic-pagination"
+          id="epic-page-size"
+          :page-index="activeEpicPageIndex"
+          :page-count="epicPageCount"
+          :page-size="epicPageSize"
+          :page-size-options="EPIC_PAGE_SIZE_OPTIONS"
+          :range-label="epicRangeLabel"
+          size-label="Epics per page"
+          label="Epic pagination"
+          @update:page-index="goToEpicPage"
+          @update:page-size="epicPageSize = $event"
+        />
       </template>
     </template>
   </div>

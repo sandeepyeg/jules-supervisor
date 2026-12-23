@@ -5,6 +5,7 @@ import { api, ApiError } from '../api';
 import { session, setSessionRepositories, selectSessionRepository } from '../session';
 import type { RunSummary } from '../types';
 import StatusBadge from '../components/StatusBadge.vue';
+import PaginationBar from '../components/PaginationBar.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -308,22 +309,20 @@ onBeforeUnmount(() => {
         </ul>
       </template>
 
-      <div class="work-footer">
-        <div class="work-footer-summary">
-          <span class="subtle">{{ workRangeLabel }}</span>
-          <label class="activity-page-size" for="work-page-size">
-            Rows per page
-            <select id="work-page-size" v-model.number="pageSize" :disabled="loading">
-              <option v-for="size in WORK_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }}</option>
-            </select>
-          </label>
-        </div>
-        <div v-if="filteredRuns.length > 0" class="pagination-controls">
-          <button type="button" class="button" :disabled="pageIndex === 0" @click="pageIndex -= 1">← Previous</button>
-          <span class="page-indicator" aria-live="polite">Page {{ pageIndex + 1 }} of {{ pageCount }}</span>
-          <button type="button" class="button" :disabled="pageIndex >= pageCount - 1" @click="pageIndex += 1">Next →</button>
-        </div>
-      </div>
+      <PaginationBar
+        v-if="filteredRuns.length > 0"
+        id="work-page-size"
+        :page-index="pageIndex"
+        :page-count="pageCount"
+        :page-size="pageSize"
+        :page-size-options="WORK_PAGE_SIZE_OPTIONS"
+        :range-label="workRangeLabel"
+        :loading="loading"
+        size-label="Rows per page"
+        label="Task pagination"
+        @update:page-index="pageIndex = $event"
+        @update:page-size="pageSize = $event"
+      />
       <p v-if="runsTotal > runs.length" class="subtle work-load-note">
         Loaded the {{ runs.length }} most recent of {{ runsTotal }} tasks. Search and filters cover only the loaded tasks.
       </p>

@@ -55,7 +55,7 @@ export function createClaudeCodeAdapter({
         throw new Error('Claude bare mode requires ANTHROPIC_API_KEY or a reviewed AGENT_CLAUDE_API_KEY_HELPER');
       }
 
-      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId);
+      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId, context.task);
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,

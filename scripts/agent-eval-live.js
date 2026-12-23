@@ -61,6 +61,14 @@ async function api(path, options = {}) {
   return body;
 }
 
+const maxTotalCostRaw = env.AGENT_EVAL_MAX_TOTAL_COST_USD;
+const maxTotalCostParsed = maxTotalCostRaw === undefined || maxTotalCostRaw === null || String(maxTotalCostRaw).trim() === ''
+  ? null
+  : Number(maxTotalCostRaw);
+const maxTotalCostUsd = maxTotalCostParsed !== null && Number.isFinite(maxTotalCostParsed) && maxTotalCostParsed >= 0
+  ? maxTotalCostParsed
+  : null;
+
 function terminal(status) {
   return !['created', 'queued', 'running', 'verifying'].includes(status);
 }
@@ -68,10 +76,50 @@ function terminal(status) {
 const baseCommit = resolveBaseCommit();
 const runIdLabel = Date.now().toString(36);
 const cases = [];
+let knownSpentCostUsd = 0;
+let unknownSpentCost = false;
+
+let repositoryDefaults = null;
+try {
+  const defaultsResponse = await api(`/api/repositories/${encodeURIComponent(repositoryId)}/defaults`);
+  repositoryDefaults = defaultsResponse?.defaults || null;
+} catch {
+  repositoryDefaults = null;
+}
+const checkProfile = repositoryDefaults?.checkProfile?.id
+  ? { id: repositoryDefaults.checkProfile.id, version: repositoryDefaults.checkProfile.version }
+  : { id: 'node-api', version: 1 };
 
 for (const runnerId of runners) {
   const taskReference = `harness-eval-${runnerId}-${runIdLabel}`;
   const startedAt = Date.now();
+  if (maxTotalCostUsd !== null && (unknownSpentCost || knownSpentCostUsd >= maxTotalCostUsd)) {
+    cases.push({
+      runnerId,
+      taskReference,
+      ok: false,
+      skipped: true,
+      reason: 'eval_cost_budget_reached',
+      costUsd: null,
+      durationMs: 0
+    });
+    continue;
+  }
+  if (Array.isArray(repositoryDefaults?.enabledRunners)
+    && repositoryDefaults.enabledRunners.length > 0
+    && !repositoryDefaults.enabledRunners.includes(runnerId)) {
+    cases.push({
+      runnerId,
+      taskReference,
+      ok: false,
+      skipped: true,
+      error: `Runner ${runnerId} is not enabled for ${repositoryId}`,
+      errorCode: 'RUNNER_NOT_ENABLED',
+      costUsd: null,
+      durationMs: 0
+    });
+    continue;
+  }
   try {
     const launched = await api(`/api/runs?repositoryId=${encodeURIComponent(repositoryId)}`, {
       method: 'POST',
@@ -92,7 +140,7 @@ for (const runnerId of runners) {
             summary: 'Synthetic permit application form logic and fixtures',
             paths: ['src/', 'fixtures/', 'test.js']
           },
-          checkProfile: { id: 'node-api', version: 1 },
+          checkProfile,
           baseCommit,
           instructions: 'Update src/form.js so buildPermitResponse returns both permitType and contactPreference, and keep fixtures/api-responses.json aligned with the actual response. Keep the ordinary unit test passing.'
         },
@@ -115,6 +163,9 @@ for (const runnerId of runners) {
       status: check.status,
       exitCode: check.exitCode
     }));
+    const runCostUsd = typeof run.costUsd === 'number' && Number.isFinite(run.costUsd) ? run.costUsd : null;
+    if (runCostUsd === null) unknownSpentCost = true;
+    else knownSpentCostUsd += runCostUsd;
     cases.push({
       runnerId,
       taskReference,
@@ -125,7 +176,7 @@ for (const runnerId of runners) {
       terminalReason: run.terminalReason || null,
       failureCategory: run.failureCategory || null,
       checks,
-      costUsd: run.costUsd ?? null,
+      costUsd: runCostUsd,
       durationMs: Date.now() - startedAt
     });
   } catch (error) {
@@ -141,12 +192,17 @@ for (const runnerId of runners) {
 }
 
 const passed = cases.filter(item => item.ok).length;
-const knownCosts = cases.map(item => item.costUsd).filter(value => typeof value === 'number' && Number.isFinite(value));
+const skipped = cases.filter(item => item.skipped).length;
+const budgetExceeded = maxTotalCostUsd !== null
+  && (unknownSpentCost || knownSpentCostUsd > maxTotalCostUsd);
 const summary = {
   passed,
-  failed: cases.length - passed,
+  failed: cases.length - passed - skipped,
+  skipped,
   passRate: cases.length ? passed / cases.length : 0,
-  totalKnownCostUsd: knownCosts.reduce((sum, value) => sum + value, 0),
+  totalKnownCostUsd: knownSpentCostUsd,
+  maxTotalCostUsd,
+  budgetExceeded,
   unknownCostCases: cases.filter(item => item.costUsd === null || item.costUsd === undefined).length,
   failureCategories: cases.reduce((acc, item) => {
     if (item.failureCategory) acc[item.failureCategory] = (acc[item.failureCategory] || 0) + 1;
@@ -154,4 +210,7 @@ const summary = {
   }, {})
 };
 
-output({ ok: passed === cases.length, generatedAt: new Date().toISOString(), repositoryId, baseCommit, summary, cases }, passed === cases.length ? 0 : 1);
+output(
+  { ok: passed === cases.length && cases.length > 0, generatedAt: new Date().toISOString(), repositoryId, baseCommit, checkProfile, summary, cases },
+  passed === cases.length && cases.length > 0 ? 0 : 1
+);

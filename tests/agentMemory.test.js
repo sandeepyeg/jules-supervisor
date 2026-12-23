@@ -10,6 +10,7 @@ import {
   recordRepositoryMemory,
   deleteRepositoryMemory,
   getRepositoryMemoryPrompt,
+  rankRepositoryMemory,
   recordVerificationMemory
 } from '../src/agent/repositoryMemory.js';
 import { buildTaskPrompt } from '../src/agent/taskInstructions.js';
@@ -90,6 +91,48 @@ test('AS-41 repository memory records bounded sanitized lessons and injects them
   const deleted = await deleteRepositoryMemory(repo, pitfall.id);
   assert.strictEqual(deleted, true);
   assert.strictEqual((await listRepositoryMemory(repo)).length, 2);
+});
+
+test('AS-41 repository memory ranks task-relevant lessons ahead of newer unrelated notes', async () => {
+  resetInMemoryDb();
+  const repo = 'acme/permits';
+  await recordRepositoryMemory({
+    repositoryId: repo,
+    kind: 'pitfall',
+    content: 'Previous block on check "api-contract": contactPreference missing from permit response fixture.',
+    sourceTaskRef: 'permit-contact-preference'
+  });
+  for (let index = 0; index < 8; index += 1) {
+    await recordRepositoryMemory({
+      repositoryId: repo,
+      kind: 'convention',
+      content: `Unrelated billing PDF export note ${index}.`
+    });
+  }
+
+  const ranked = rankRepositoryMemory(
+    [
+      { id: 2, kind: 'convention', content: 'Unrelated billing PDF export note.', sourceTaskRef: null },
+      { id: 1, kind: 'pitfall', content: 'contactPreference missing from permit response fixture.', sourceTaskRef: 'permit-contact-preference' }
+    ],
+    {
+      taskReference: 'permit-contact-preference',
+      title: 'Add contact preference to permit response',
+      checkProfile: { id: 'node-api', version: 1 },
+      approvedScope: { paths: ['src/form.js', 'fixtures/api-responses.json'] }
+    }
+  );
+  assert.strictEqual(ranked[0].id, 1);
+
+  const prompt = await getRepositoryMemoryPrompt(repo, {
+    taskReference: 'permit-contact-preference',
+    title: 'Add contact preference to permit response',
+    acceptanceCriteria: ['Return contactPreference in buildPermitResponse'],
+    checkProfile: { id: 'node-api', version: 1 },
+    approvedScope: { paths: ['src/form.js', 'fixtures/api-responses.json'] }
+  });
+  assert.ok(prompt.includes('contactPreference missing'));
+  assert.ok(prompt.split('\n').length <= 6);
 });
 
 test('AS-41 repository memory API requires auth and supports inspect/add/remove without secrets', async () => {

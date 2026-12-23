@@ -5,22 +5,37 @@ This document describes what leaves the server, what is stored, how credentials 
 ## Data-flow overview
 
 ```text
-Operator browser (portal key) / Telegram
-        |
-        v
-Express API (server, MySQL, GitHub/Telegram/AI clients)
-        |  task contract + issue snapshot + instructions
-        v
-Self-hosted worker boundary (disposable checkout)
-        |  explicit provider API calls only (runner CLI)
-        v
-Candidate patch + normalized progress/result
-        |
-        v
-MySQL durable records (agent_runs, events, checks, approvals, publications)
-        |
-        v
-Human review -> explicit approval -> explicit draft PR publication (no merge)
+Operator browser (/app/, portal key) ──► Express API ──► MySQL 8 (runs, events, checks, approvals, publications, memory)
+                                              │
+                                              ├──► GitHub REST API (issues, refs, draft PRs; never merge)
+                                              └──► Worker loop
+                                                       │  task contract + untrusted issue/repo/memory context
+                                                       ▼
+                                            Disposable checkout + pinned runner CLI
+                                                       │  explicit provider API calls only
+                                                       ▼
+                                            Candidate patch + outcome + token usage
+                                                       │
+                                                       ▼
+                                            Independent verifier
+                                              • scope allowlist / mustChange / mustLeaveAlone
+                                              • command checks
+                                              • OpenAPI fixture validation
+                                              • verifier-owned runtime behavior check
+                                              • evidence bound to candidate + exact check definition digest
+                                                       │
+                                                       ▼
+                                            Review gate ──► blocked code failure ──► bounded auto-repair
+                                                       │
+                                                       ├──► candidate-integrity failure ──► supervisor diagnostics
+                                                       │
+                                                       └──► review_ready ──► human review
+                                                                                  │
+                                                                                  ▼
+                                                                    explicit approval for exact candidate
+                                                                                  │
+                                                                                  ▼
+                                                                    one draft PR publication (no merge)
 ```
 
 ## Provider inputs

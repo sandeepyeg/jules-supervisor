@@ -171,25 +171,90 @@ Jules Supervisor is built around those constraints.
 
 ## Architecture
 
-```text
-Operator browser at /app/ (Vue private app)
-    |
-    v
-Express API (auth, repositories, planning, runs, review/publication)
-    |
-    +--> Agent workflow (src/agent)
-    |      task contract -> queued run -> worker + pinned CLI adapter
-    |      -> disposable checkout -> independent checks -> review gate
-    |      -> human approval -> single draft PR
-    |
-    +--> Legacy compatibility routes (phases/tasks/status/webhook)
-    |
-    +--> GitHub REST API / configured model provider / MySQL 8
-    |
-    v
-MySQL 8 (agent_* runs, planning, memory; legacy records preserved)
+```mermaid
+flowchart TB
+  subgraph Public["Public artifact (static, no backend)"]
+    Site["Public site / demo / docs<br/>supervisor.sandeepbuilds.com"]
+  end
 
-Separate static artifact: web/dist-public (public home/docs/demo, no backend)
+  subgraph Private["Private operator instance"]
+    UI["Vue operator app<br/>/app/ (Work, Planning, Settings, Review)"]
+    API["Express API<br/>timing-safe portal auth + request security"]
+    Repo["Repositories + Planning<br/>epics, tasks, dependencies, source options"]
+    Engine["Run engine + worker loop"]
+    Worker["Disposable checkout<br/>pinned Claude Code / Codex / OpenCode"]
+    Verifier["Independent verifier<br/>scope + command + OpenAPI + runtime behavior checks"]
+    Gate["Review gate<br/>candidate digest + check-definition digest binding"]
+    Repair["Failure classifier<br/>concrete code failure vs integrity diagnostics"]
+    Eval["Deterministic harness<br/>+ opt-in live benchmark"]
+  end
+
+  subgraph Storage["Persistence"]
+    DB[("MySQL 8<br/>runs, events, checks, approvals, publications, memory")]
+  end
+
+  subgraph External["External services"]
+    Provider["Configured model provider"]
+    GitHub["GitHub REST API"]
+  end
+
+  UI --> API
+  API --> Repo
+  API --> Engine
+  Repo --> DB
+  Engine --> DB
+  Engine --> Worker
+  Worker -->|prompt with untrusted issue/repo/memory blocks| Provider
+  Worker -->|candidate patch, outcome, token usage| Engine
+  Engine --> Verifier
+  Verifier -->|evidence bound to candidate + exact definition| Gate
+  Gate -->|blocked code failure| Repair
+  Repair -->|bounded auto-repair with failed-check context| Engine
+  Repair -->|candidate-integrity failure| Diagnostics["Supervisor diagnostics"]
+  Gate -->|review_ready| UI
+  UI -->|explicit human approval for exact candidate| API
+  API -->|single draft PR, never merge| GitHub
+  API --> GitHub
+  Eval --> Engine
+
+  classDef external fill:#eef4f1,stroke:#2f5d50,color:#1d2420;
+  class Provider,GitHub,Diagnostics external;
+```
+
+### Verification, recovery and human approval flow
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Op as Operator UI
+  participant API as API + Run Engine
+  participant Run as Worker + pinned runner CLI
+  participant Ver as Independent verifier
+  participant Gate as Review gate
+  participant Human as Human reviewer
+  participant GH as GitHub
+
+  Op->>API: Create task contract with explicit scope/deliverables
+  API->>Run: Queue run in disposable checkout
+  Run->>Run: Execute agent task
+  Run->>API: Candidate patch + outcome + token usage
+  API->>Ver: Verify exact candidate patch
+  Ver->>Ver: Enforce approved paths, mustChange and mustLeaveAlone
+  Ver->>Ver: Run command + OpenAPI + verifier-owned behavior checks
+  Ver->>Gate: Bind check evidence to candidate + exact definition digest
+  alt Concrete code failure
+    Gate-->>API: blocked / checks_failed
+    API->>Run: Optional bounded auto-repair with failed-check evidence
+  else Candidate-integrity failure
+    Gate-->>API: blocked / integrity failure
+    API->>API: Record supervisor diagnostics; no automatic retry
+  else Verification passed
+    Gate-->>API: review_ready
+    API-->>Human: Show outcome, diff, checks, usage and gate state
+    Human->>API: Explicit approval for exact candidate digest
+    API->>GH: Publish one draft PR against allowed branch
+    Note over API,GH: Merging never happens automatically
+  end
 ```
 
 ## Project Structure
@@ -290,6 +355,8 @@ The private Vue app at `/app/` is intentionally a single-operator workspace prot
 The legacy browser dashboard has been removed; legacy Jules records remain readable through the preserved compatibility APIs.
 
 ## Legacy Jules workflow (compatibility)
+
+The diagram below describes the preserved legacy poller path; the primary Agent Supervisor workflow is shown in the architecture diagrams above.
 
 ```mermaid
 graph TD

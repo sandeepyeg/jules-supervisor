@@ -62,7 +62,7 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(explorer.find('.demo-stage-button[aria-current="step"]').text()).toBe('1 Task');
     expect(explorer.find('.demo-identity').text()).toContain('Candidate 1 · Attempt 1 · no current approval');
     const showcaseImages = wrapper.findAll('.public-showcase-grid img');
-    expect(showcaseImages).toHaveLength(4);
+    expect(showcaseImages).toHaveLength(8);
     for (const image of showcaseImages) {
       expect(image.attributes('alt')).toBeTruthy();
       expect(image.attributes('width')).toBe('1440');

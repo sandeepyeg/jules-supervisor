@@ -7,6 +7,10 @@ import taskIcon from '../assets/plus.svg';
 import diffIcon from '../assets/file-diff.svg';
 import checksIcon from '../assets/list-checks.svg';
 import pullRequestIcon from '../assets/git-pull-request.svg';
+import workShot from '../assets/screenshots/workspace-work.jpg';
+import planningShot from '../assets/screenshots/workspace-planning.jpg';
+import createTaskShot from '../assets/screenshots/workspace-create-task.jpg';
+import settingsShot from '../assets/screenshots/workspace-settings.jpg';
 import outcomeShot from '../assets/screenshots/workspace-outcome.jpg';
 import diffShot from '../assets/screenshots/workspace-diff.jpg';
 import checksShot from '../assets/screenshots/workspace-checks.jpg';
@@ -45,9 +49,37 @@ watch(() => route.query.section, scrollToRequestedSection);
 
     <section id="workspace-preview" class="public-section public-showcase" aria-labelledby="showcase-heading">
       <p class="eyebrow">Inside the operator workspace</p>
-      <h2 id="showcase-heading">Built for reviewing exact changes with confidence.</h2>
-      <p class="lead">Anonymized screenshots from a local synthetic permit trial using the OpenCode runner: review outcomes, inspect line-by-line diffs, verify independent checks and follow a clear activity history.</p>
+      <h2 id="showcase-heading">Built for planning, reviewing and verifying exact changes.</h2>
+      <p class="lead">Anonymized screenshots from a local synthetic permit workspace: organize epics and tasks, configure runners and checks, then inspect outcomes, line-by-line diffs, independent checks and activity history.</p>
       <div class="public-showcase-grid">
+        <figure class="public-showcase-card">
+          <img :src="workShot" alt="Work dashboard showing blocked, needs-input and review-ready tasks with next actions and pagination" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Prioritized work dashboard</strong>
+            <span>Blocked and waiting tasks surface first with a clear next action, search, filters and consistent pagination.</span>
+          </figcaption>
+        </figure>
+        <figure class="public-showcase-card">
+          <img :src="planningShot" alt="Planning board showing epics with scoped tasks, acceptance criteria, dependencies and status" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Epic and dependency planning</strong>
+            <span>Group work into epics with scoped tasks, acceptance criteria, check profiles and dependency ordering.</span>
+          </figcaption>
+        </figure>
+        <figure class="public-showcase-card">
+          <img :src="createTaskShot" alt="Focused add story or task modal with task basics, GitHub issue option and task contract sections" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Focused task creation</strong>
+            <span>A centered, scroll-locked modal groups task basics, optional GitHub issue linking and the task contract.</span>
+          </figcaption>
+        </figure>
+        <figure class="public-showcase-card">
+          <img :src="settingsShot" alt="Project settings with tabs for General, Runners, Model routing and Memory plus connection and publishing controls" width="1440" height="900" loading="lazy" decoding="async" />
+          <figcaption>
+            <strong>Tabbed project settings</strong>
+            <span>Connection, publishing target, runners, routing and repository memory are organized into focused tabs.</span>
+          </figcaption>
+        </figure>
         <figure class="public-showcase-card">
           <img :src="outcomeShot" alt="Task review overview showing the agent outcome, review status and draft PR action" width="1440" height="900" loading="lazy" decoding="async" />
           <figcaption>

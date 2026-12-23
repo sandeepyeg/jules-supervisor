@@ -6,6 +6,7 @@ import { evaluateReviewGateFromEvidence } from '../src/agent/reviewGate.js';
 import { buildCorrectedFollowUpContext } from '../src/agent/runEngine.js';
 import { extractTokenUsage } from '../src/agent/tokenUsage.js';
 import { extractCostUsd } from '../src/agent/adapters/common.js';
+import { normalizeCheckProfileDefinition, computeCheckDefinitionDigest } from '../src/agent/checkProfiles.js';
 
 const task = {
   contractVersion: 1,
@@ -39,6 +40,12 @@ const checks = {
     { checkKey: 'tests', type: 'command', required: true, command: 'npm', args: ['test'] },
     { checkKey: 'api-contract', type: 'openapi', required: true, specPath: 'openapi.json', fixtures: ['fixtures/api-responses.json'] }
   ]
+};
+
+const normalizedChecks = normalizeCheckProfileDefinition(checks, { id: 'node-api', version: 1 });
+const definitionDigest = checkKey => {
+  const definition = normalizedChecks.checks.find(item => item.checkKey === checkKey);
+  return definition ? computeCheckDefinitionDigest(definition) : null;
 };
 
 const cases = [];
@@ -217,8 +224,8 @@ check('live failure regression: candidate-integrity failure blocks approval with
     failedKey: 'candidate-integrity',
     expectedLog: 'Verification commands modified the candidate checkout.',
     checkRows: [
-      { id: 1, check_key: 'tests', status: 'passed', exit_code: 0, candidate_patch_digest: 'sha256:eval-candidate', log_excerpt: 'synthetic permit unit test passed' },
-      { id: 2, check_key: 'api-contract', status: 'passed', exit_code: 0, candidate_patch_digest: 'sha256:eval-candidate', log_excerpt: 'Validated response fixture' },
+      { id: 1, check_key: 'tests', status: 'passed', exit_code: 0, candidate_patch_digest: 'sha256:eval-candidate', definition_digest: definitionDigest('tests'), log_excerpt: 'synthetic permit unit test passed' },
+      { id: 2, check_key: 'api-contract', status: 'passed', exit_code: 0, candidate_patch_digest: 'sha256:eval-candidate', definition_digest: definitionDigest('api-contract'), log_excerpt: 'Validated response fixture' },
       { id: 3, check_key: 'candidate-integrity', status: 'failed', exit_code: null, candidate_patch_digest: 'sha256:eval-candidate', log_excerpt: 'Verification commands modified the candidate checkout.' }
     ]
   });
@@ -231,8 +238,8 @@ check('live failure regression: tests pass but API contract failure blocks appro
     failedKey: 'api-contract',
     expectedLog: 'missing required property "contactPreference"',
     checkRows: [
-      { id: 11, check_key: 'tests', status: 'passed', exit_code: 0, candidate_patch_digest: 'sha256:eval-candidate', log_excerpt: 'synthetic permit unit test passed' },
-      { id: 12, check_key: 'api-contract', status: 'failed', exit_code: 1, candidate_patch_digest: 'sha256:eval-candidate', log_excerpt: 'fixtures/api-responses.json: missing required property "contactPreference"' }
+      { id: 11, check_key: 'tests', status: 'passed', exit_code: 0, candidate_patch_digest: 'sha256:eval-candidate', definition_digest: definitionDigest('tests'), log_excerpt: 'synthetic permit unit test passed' },
+      { id: 12, check_key: 'api-contract', status: 'failed', exit_code: 1, candidate_patch_digest: 'sha256:eval-candidate', definition_digest: definitionDigest('api-contract'), log_excerpt: 'fixtures/api-responses.json: missing required property "contactPreference"' }
     ]
   });
 });

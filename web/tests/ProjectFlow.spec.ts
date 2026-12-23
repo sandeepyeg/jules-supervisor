@@ -251,6 +251,7 @@ describe('Contextual Work, compact composer and project settings', () => {
     await wrapper.find('#new-task-change').setValue('Return contactPreference from the synthetic response.');
     await wrapper.find('#new-task-criteria').setValue('Response includes contactPreference\nOrdinary tests pass');
     await wrapper.find('#new-task-files').setValue('src/form.js, fixtures/api-responses.json');
+    await wrapper.find('#new-task-optional-files').setValue('openapi.json');
     expect(wrapper.text()).toContain('Ready to submit');
     expect(wrapper.text()).not.toContain('Complete required fields');
 
@@ -263,7 +264,13 @@ describe('Contextual Work, compact composer and project settings', () => {
       description: 'Return contactPreference from the synthetic response.',
       issueReference: null,
       acceptanceCriteria: ['Response includes contactPreference', 'Ordinary tests pass'],
-      approvedScope: { summary: 'Add contact preference to permit response', paths: ['src/form.js', 'fixtures/api-responses.json'] },
+      approvedScope: {
+        summary: 'Add contact preference to permit response',
+        paths: ['src/form.js', 'fixtures/api-responses.json', 'openapi.json'],
+        mustChange: ['src/form.js', 'fixtures/api-responses.json'],
+        mayChange: ['openapi.json'],
+        changeCodeAndFixturesTogether: true
+      },
       checkProfile: { id: 'node-api', version: 1 },
       baseCommit: '4f6a1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a40'
     });

@@ -154,6 +154,16 @@ try {
 const checkProfile = repositoryDefaults?.checkProfile?.id
   ? { id: repositoryDefaults.checkProfile.id, version: repositoryDefaults.checkProfile.version }
   : { id: 'node-api', version: 1 };
+const expectedVerifierCheckKeys = new Set(
+  (repositoryDefaults?.checkProfile?.checks || [])
+    .filter(check => ['openapi', 'behavior'].includes(check.type))
+    .map(check => check.checkKey)
+    .filter(Boolean)
+);
+if (expectedVerifierCheckKeys.size === 0) {
+  expectedVerifierCheckKeys.add('api-contract');
+  expectedVerifierCheckKeys.add('runtime-behavior');
+}
 
 function makeCaseTask(caseId, { runnerId, repeat, attempt = 1, recovery = false }) {
   const suffix = `${runnerId}-${caseId}-r${repeat}-${runIdLabel}${attempt > 1 ? `-a${attempt}` : ''}`;
@@ -274,9 +284,27 @@ function trackRunCost(run) {
   return costUsd;
 }
 
+function isBudgetBlocked() {
+  return maxTotalCostUsd !== null && (unknownSpentCost || knownSpentCostUsd >= maxTotalCostUsd);
+}
+
 async function runCase({ runnerId, caseId, repeat }) {
   const taskReference = `eval-${caseId}-${runnerId}-r${repeat}-${runIdLabel}`;
   const startedAt = Date.now();
+  if (isBudgetBlocked()) {
+    budgetStopped = true;
+    return {
+      runnerId,
+      caseId,
+      repeat,
+      taskReference,
+      ok: false,
+      skipped: true,
+      reason: 'eval_cost_budget_reached',
+      costUsd: null,
+      durationMs: 0
+    };
+  }
   if (caseId === 'clear' || caseId === 'ambiguous' || caseId === 'incorrect') {
     const task = makeCaseTask(caseId, { runnerId, repeat });
     const initial = await launchCaseTask(task, {
@@ -289,9 +317,12 @@ async function runCase({ runnerId, caseId, repeat }) {
     trackRunCost(final);
     const expectedStatus = caseId === 'ambiguous' ? 'needs_input' : (caseId === 'incorrect' ? 'blocked' : 'review_ready');
     const questionAsked = final.status === 'needs_input' && Boolean(final.question);
-    const verifierBlocked = final.status === 'blocked'
-      && ['checks_failed', 'file-scope', 'candidate-integrity'].includes(final.terminalReason || '')
-      && (summary.checks || []).some(check => ['failed', 'error'].includes(check.status));
+    const failedCheckKeys = (summary.checks || [])
+      .filter(check => ['failed', 'error'].includes(check.status))
+      .map(check => check.checkKey);
+    const expectedFailureObserved = failedCheckKeys.some(key => expectedVerifierCheckKeys.has(key));
+    const unrelatedFailure = final.status === 'blocked' && !expectedFailureObserved;
+    const verifierBlocked = !waited.timedOut && final.status === 'blocked' && expectedFailureObserved;
     const ok = !waited.timedOut && final.status === expectedStatus
       && (caseId !== 'ambiguous' || questionAsked)
       && (caseId !== 'incorrect' || verifierBlocked);
@@ -308,6 +339,9 @@ async function runCase({ runnerId, caseId, repeat }) {
       cancelStatus: waited.cancelStatus,
       questionAsked,
       unnecessaryQuestion: caseId === 'clear' && final.status === 'needs_input',
+      failedCheckKeys,
+      expectedFailureObserved,
+      unrelatedFailure,
       verifierBlocked,
       ...summary,
       durationMs: Date.now() - startedAt
@@ -341,6 +375,26 @@ async function runCase({ runnerId, caseId, repeat }) {
       cancelRequested: firstWait.cancelRequested,
       cancelConfirmed: firstWait.cancelConfirmed,
       cancelStatus: firstWait.cancelStatus,
+      ...firstSummary,
+      durationMs: Date.now() - startedAt
+    };
+  }
+
+  if (isBudgetBlocked()) {
+    budgetStopped = true;
+    return {
+      runnerId,
+      caseId,
+      repeat,
+      taskReference: firstTask.taskReference,
+      ok: false,
+      skipped: true,
+      reason: 'eval_cost_budget_reached',
+      expectedStatus: 'review_ready',
+      initialBlocked: firstBlocked,
+      skippedRecovery: true,
+      firstRunId: initial.id,
+      firstStatus: firstRun.status,
       ...firstSummary,
       durationMs: Date.now() - startedAt
     };
@@ -389,7 +443,7 @@ for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
 
 for (const item of plan) {
   const taskReference = `eval-${item.caseId}-${item.runnerId}-r${item.repeat}-${runIdLabel}`;
-  if (budgetStopped || (maxTotalCostUsd !== null && (unknownSpentCost || knownSpentCostUsd >= maxTotalCostUsd))) {
+  if (budgetStopped || isBudgetBlocked()) {
     budgetStopped = true;
     cases.push({
       runnerId: item.runnerId,
@@ -497,6 +551,18 @@ const summary = {
     count: timedOutCases.length,
     cancelRequested: timedOutCases.filter(item => item.cancelRequested).length,
     cancelConfirmed: timedOutCases.filter(item => item.cancelConfirmed).length
+  },
+  unrelatedFailures: {
+    count: cases.filter(item => item.unrelatedFailure).length,
+    cases: cases
+      .filter(item => item.unrelatedFailure)
+      .map(item => ({
+        runnerId: item.runnerId,
+        caseId: item.caseId,
+        repeat: item.repeat,
+        failedCheckKeys: item.failedCheckKeys || [],
+        terminalReason: item.terminalReason || null
+      }))
   },
   failureCategories: cases.reduce((acc, item) => {
     if (item.failureCategory) acc[item.failureCategory] = (acc[item.failureCategory] || 0) + 1;

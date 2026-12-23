@@ -373,13 +373,14 @@ export async function insertCheckResult({
   logExcerpt = null,
   durationMs = null,
   candidateRevision = null,
-  candidatePatchDigest = null
+  candidatePatchDigest = null,
+  definitionDigest = null
 }) {
   const [result] = await pool.query(
     `INSERT INTO agent_check_results (
       run_id, check_key, required, status, exit_code, log_excerpt, duration_ms,
-      candidate_revision, candidate_patch_digest, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      candidate_revision, candidate_patch_digest, definition_digest, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       runId,
       checkKey,
@@ -390,6 +391,7 @@ export async function insertCheckResult({
       durationMs,
       candidateRevision,
       candidatePatchDigest,
+      definitionDigest,
       new Date()
     ]
   );
@@ -413,6 +415,7 @@ export async function insertVerificationCheckResult({
   durationMs = null,
   candidateRevision = null,
   candidatePatchDigest = null,
+  definitionDigest = null,
   owner,
   verificationToken,
   attempt,
@@ -436,6 +439,7 @@ export async function insertVerificationCheckResult({
     durationMs,
     candidateRevision,
     candidatePatchDigest,
+    definitionDigest,
     now,
     runId,
     owner,
@@ -445,9 +449,9 @@ export async function insertVerificationCheckResult({
   ];
   let sql = `INSERT INTO agent_check_results (
       run_id, check_key, required, status, exit_code, log_excerpt, duration_ms,
-      candidate_revision, candidate_patch_digest, created_at
+      candidate_revision, candidate_patch_digest, definition_digest, created_at
     )
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     FROM agent_runs
     WHERE id = ?
       AND status = 'verifying'

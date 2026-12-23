@@ -299,6 +299,41 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     assert.match(result.checks[0].log_excerpt, /outside\.txt/);
   });
 
+  await t.test('enforces required deliverables and must-leave-alone paths against the final diff', async () => {
+    const { run, claimToken } = await createVerifyingRun({
+      repo,
+      baseSha,
+      workspaceRoot,
+      taskOverrides: {
+        approvedScope: {
+          summary: 'Required form change with forbidden fixture edit',
+          paths: ['src/', 'fixtures/', 'test.js'],
+          mustChange: ['src/form.js'],
+          mayChange: ['fixtures/api-responses.json'],
+          mustLeaveAlone: ['fixtures/api-responses.json']
+        }
+      },
+      patchBuilder: workspace => {
+        fs.writeFileSync(
+          path.join(workspace, 'fixtures/api-responses.json'),
+          fixtureData({ permitType: 'residential', contactPreference: 'email' })
+        );
+      }
+    });
+    const result = await verifyRunCandidate({
+      runId: run.id,
+      workerId: 'worker-verify',
+      claimToken,
+      sourceRepoPath: repo.dir,
+      workspaceRoot
+    });
+    assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
+    assert.ok(result.checks.some(check => check.check_key === 'file-scope' && check.status === 'failed'));
+    const scopeCheck = result.checks.find(check => check.check_key === 'file-scope');
+    assert.match(scopeCheck.log_excerpt, /required deliverables not changed: src\/form\.js/i);
+    assert.match(scopeCheck.log_excerpt, /must leave alone were changed: fixtures\/api-responses\.json/i);
+  });
+
   await t.test('failing required contract check blocks publication even when agent reports success', async () => {
     const { run, claimToken } = await createVerifyingRun({
       repo,
@@ -536,6 +571,61 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
       if (previous.maxAttempts === undefined) delete process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS;
       else process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = previous.maxAttempts;
     }
+  });
+
+  await t.test('changing a check definition under the same profile key invalidates prior evidence', async () => {
+    const { run, claimToken } = await createVerifyingRun({
+      repo,
+      baseSha,
+      workspaceRoot,
+      patchBuilder: workspace => {
+        fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "residential";\nexport const contactPreference = "email";\n');
+        fs.writeFileSync(
+          path.join(workspace, 'fixtures/api-responses.json'),
+          fixtureData({ permitType: 'residential', contactPreference: 'email' })
+        );
+      }
+    });
+    const verified = await verifyRunCandidate({
+      runId: run.id,
+      workerId: 'worker-verify',
+      claimToken,
+      sourceRepoPath: repo.dir,
+      workspaceRoot,
+      env: process.env
+    });
+    assert.strictEqual(verified.run.status, RUN_STATES.REVIEW_READY);
+
+    registerCheckProfileDefinition({
+      id: 'node-api',
+      version: 1,
+      checks: [
+        {
+          checkKey: 'tests',
+          type: 'command',
+          required: true,
+          command: process.execPath,
+          args: ['-e', 'console.log("changed test definition")']
+        },
+        {
+          checkKey: 'api-contract',
+          type: 'openapi',
+          required: true,
+          specPath: 'openapi.json',
+          fixtures: ['fixtures/api-responses.json']
+        }
+      ]
+    });
+    await assert.rejects(
+      () => approveRunReview(run.id, { actor: 'reviewer' }),
+      error => {
+        assert.ok(error instanceof ReviewGateError);
+        assert.strictEqual(error.code, 'REVIEW_GATE_BLOCKED');
+        assert.strictEqual(error.details?.gate?.code, 'check_definition_changed');
+        assert.ok(error.details?.gate?.definitionChanged?.includes('tests'));
+        return true;
+      }
+    );
   });
 
   await t.test('corrected rerun passes, approval binds candidate, and candidate change invalidates evidence/approval', async () => {

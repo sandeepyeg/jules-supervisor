@@ -1,9 +1,39 @@
+import crypto from 'node:crypto';
 import fs from 'fs';
 
 const profileRegistry = new Map();
 
 function profileKey(profile) {
   return `${profile.id}@${profile.version}`;
+}
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) {
+      sorted[key] = canonicalize(value[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+/**
+ * Binds stored check evidence to the exact trusted definition that produced it.
+ */
+export function computeCheckDefinitionDigest(check) {
+  const normalized = {
+    checkKey: check.checkKey,
+    type: check.type,
+    required: check.required !== false
+  };
+  for (const key of Object.keys(check).sort()) {
+    if (['checkKey', 'type', 'required'].includes(key)) continue;
+    normalized[key] = check[key];
+  }
+  const canonical = JSON.stringify(canonicalize(normalized));
+  return `sha256:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 function normalizeCheckDefinition(check, index) {

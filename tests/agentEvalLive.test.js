@@ -285,3 +285,146 @@ test('live evaluation benchmark reports clear, ambiguous, verifier-negative and 
     await new Promise(resolve => server.close(() => resolve()));
   }
 });
+
+test('recovery retry does not launch when the budget is exceeded or cost is unknown', async () => {
+  for (const costUsd of [0.02, null]) {
+    const app = express();
+    app.use(express.json());
+    const runs = new Map();
+    const launched = [];
+    app.use((req, res, next) => {
+      if (req.headers['x-portal-key'] !== 'test-eval-secret') {
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+      next();
+    });
+    app.get('/api/repositories/:repositoryId/defaults', (req, res) => {
+      res.json({
+        defaults: {
+          repositoryId: req.params.repositoryId,
+          enabledRunners: ['opencode'],
+          checkProfile: { id: 'node-api', version: 1, checks: [{ checkKey: 'api-contract', type: 'openapi' }] }
+        }
+      });
+    });
+    app.post('/api/runs', (req, res) => {
+      const runId = runs.size + 1;
+      launched.push(req.body);
+      runs.set(runId, {
+        id: runId,
+        status: 'blocked',
+        terminalReason: 'checks_failed',
+        checks: [
+          { checkKey: 'tests', status: 'passed', exitCode: 0 },
+          { checkKey: 'api-contract', status: 'failed', exitCode: 1 }
+        ],
+        costUsd,
+        usage: null,
+        question: null
+      });
+      res.status(201).json({ run: { id: runId, status: 'queued' } });
+    });
+    app.get('/api/runs/:id', (req, res) => {
+      res.json({ run: runs.get(Number(req.params.id)) });
+    });
+
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    try {
+      const result = await runScript({
+        AGENT_EVAL_LIVE: 'true',
+        PORTAL_SECRET: 'test-eval-secret',
+        AGENT_EVAL_BASE_URL: `http://127.0.0.1:${port}`,
+        AGENT_EVAL_REPOSITORY_ID: 'acme/permits',
+        AGENT_EVAL_RUNNERS: 'opencode',
+        AGENT_EVAL_CASES: 'recovery',
+        AGENT_EVAL_REPEATS: '1',
+        AGENT_EVAL_BASE_COMMIT: 'abcdef1234567890abcdef1234567890abcdef12',
+        AGENT_EVAL_MAX_TOTAL_COST_USD: '0.01',
+        AGENT_EVAL_POLL_MS: '5',
+        AGENT_EVAL_TIMEOUT_MS: '1000'
+      });
+      assert.strictEqual(result.code, 1);
+      const payload = JSON.parse(result.stdout);
+      assert.strictEqual(launched.length, 1, `retry must not launch for cost ${String(costUsd)}`);
+      assert.strictEqual(payload.cases.length, 1);
+      assert.strictEqual(payload.cases[0].skipped, true);
+      assert.strictEqual(payload.cases[0].reason, 'eval_cost_budget_reached');
+      assert.strictEqual(payload.cases[0].skippedRecovery, true);
+      assert.strictEqual(payload.summary.budgetExceeded, true);
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise(resolve => server.close(() => resolve()));
+    }
+  }
+});
+
+test('negative eval does not pass for an unrelated scope failure', async () => {
+  const app = express();
+  app.use(express.json());
+  const runs = new Map();
+  app.use((req, res, next) => {
+    if (req.headers['x-portal-key'] !== 'test-eval-secret') {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    next();
+  });
+  app.get('/api/repositories/:repositoryId/defaults', (req, res) => {
+    res.json({
+      defaults: {
+        repositoryId: req.params.repositoryId,
+        enabledRunners: ['opencode'],
+        checkProfile: { id: 'node-api', version: 1, checks: [
+          { checkKey: 'api-contract', type: 'openapi' },
+          { checkKey: 'runtime-behavior', type: 'behavior' }
+        ] }
+      }
+    });
+  });
+  app.post('/api/runs', (req, res) => {
+    const runId = runs.size + 1;
+    runs.set(runId, {
+      id: runId,
+      status: 'blocked',
+      terminalReason: 'checks_failed',
+      checks: [{ checkKey: 'file-scope', status: 'failed', exitCode: null }],
+      costUsd: null,
+      usage: null,
+      question: null
+    });
+    res.status(201).json({ run: { id: runId, status: 'queued' } });
+  });
+  app.get('/api/runs/:id', (req, res) => {
+    res.json({ run: runs.get(Number(req.params.id)) });
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  try {
+    const result = await runScript({
+      AGENT_EVAL_LIVE: 'true',
+      PORTAL_SECRET: 'test-eval-secret',
+      AGENT_EVAL_BASE_URL: `http://127.0.0.1:${port}`,
+      AGENT_EVAL_REPOSITORY_ID: 'acme/permits',
+      AGENT_EVAL_RUNNERS: 'opencode',
+      AGENT_EVAL_CASES: 'incorrect',
+      AGENT_EVAL_BASE_COMMIT: 'abcdef1234567890abcdef1234567890abcdef12',
+      AGENT_EVAL_POLL_MS: '5',
+      AGENT_EVAL_TIMEOUT_MS: '1000'
+    });
+    assert.strictEqual(result.code, 1);
+    const payload = JSON.parse(result.stdout);
+    assert.strictEqual(payload.cases[0].ok, false);
+    assert.strictEqual(payload.cases[0].verifierBlocked, false);
+    assert.strictEqual(payload.cases[0].unrelatedFailure, true);
+    assert.deepStrictEqual(payload.cases[0].failedCheckKeys, ['file-scope']);
+    assert.strictEqual(payload.summary.verifierBlocks.passed, 0);
+    assert.strictEqual(payload.summary.unrelatedFailures.count, 1);
+    assert.strictEqual(payload.summary.unrelatedFailures.cases[0].failedCheckKeys[0], 'file-scope');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(() => resolve()));
+  }
+});

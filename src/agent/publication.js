@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { outOfScopePaths } from './scope.js';
+import { scopeViolations } from './scope.js';
 import path from 'path';
 import {
   getRunById,
@@ -334,9 +334,14 @@ export async function publishRunToDraftPR({
         409
       );
     }
-    const violations = outOfScopePaths(run.task_contract.approvedScope, appliedChange.changedFiles);
-    if (violations.length) {
-      throw new PublicationError('Candidate changes paths outside approved scope', 'FILE_SCOPE_VIOLATION', 409, { violations });
+    const violations = scopeViolations(run.task_contract.approvedScope, appliedChange.changedFiles);
+    if (violations.outOfScope.length || violations.missingRequired.length || violations.forbidden.length) {
+      throw new PublicationError(
+        'Candidate does not satisfy approved scope and deliverable rules',
+        'FILE_SCOPE_VIOLATION',
+        409,
+        { violations }
+      );
     }
     const changedFiles = appliedChange.changedFiles.map(safeChangedFilePath);
     if (changedFiles.some(file => !file)) {

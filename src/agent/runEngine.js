@@ -951,6 +951,7 @@ export async function recordCheckResult(runId, input = {}, options = {}) {
     durationMs: Number.isFinite(input.durationMs) ? Math.round(input.durationMs) : null,
     candidateRevision,
     candidatePatchDigest,
+    definitionDigest: typeof input.definitionDigest === 'string' ? input.definitionDigest : null,
     owner: guard.owner,
     verificationToken: guard.verificationToken,
     attempt: guard.attempt,

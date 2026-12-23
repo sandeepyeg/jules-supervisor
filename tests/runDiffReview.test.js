@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { resetInMemoryDb } from '../src/db/connection.js';
 import { getPortalSecret } from '../src/api/auth.js';
 import runsRouter from '../src/api/runs.js';
+import { getCheckProfileDefinition, computeCheckDefinitionDigest } from '../src/agent/checkProfiles.js';
 import {
   createRunRecord,
   updateRunConditional,
@@ -81,13 +82,16 @@ async function createFixtureRun({
 }
 
 async function addPassingChecks(runId, digest) {
+  const profile = getCheckProfileDefinition({ id: 'node-api', version: 1 }, { env: process.env });
   for (const checkKey of ['tests', 'api-contract']) {
+    const definition = profile.checks.find(check => check.checkKey === checkKey);
     await insertCheckResult({
       runId,
       checkKey,
       required: true,
       status: 'passed',
       candidatePatchDigest: digest,
+      definitionDigest: definition ? computeCheckDefinitionDigest(definition) : null,
       logExcerpt: `${checkKey} passed`
     });
   }

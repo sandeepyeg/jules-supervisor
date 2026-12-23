@@ -6,7 +6,11 @@ import {
   getActiveReviewApproval,
   invalidateReviewApprovals
 } from './runRepository.js';
-import { getCheckProfileDefinition } from './checkProfiles.js';
+import {
+  getCheckProfileDefinition,
+  normalizeCheckProfileDefinition,
+  computeCheckDefinitionDigest
+} from './checkProfiles.js';
 import { normalizeVerificationGuard } from './verificationOwnership.js';
 import { RUN_STATES, RunConflictError } from './runStates.js';
 import { transitionRun } from './runEngine.js';
@@ -61,6 +65,7 @@ export function evaluateReviewGateFromEvidence({
   const reasons = [];
   const requiredChecks = [];
   let profileError = null;
+  let resolvedDefinition = null;
 
   if (Array.isArray(expectedRequiredChecks)) {
     for (const key of expectedRequiredChecks) {
@@ -71,6 +76,17 @@ export function evaluateReviewGateFromEvidence({
     if (requiredChecks.length === 0) {
       reasons.push('no_required_checks');
     }
+    if (profileDefinition) {
+      try {
+        resolvedDefinition = normalizeCheckProfileDefinition(
+          profileDefinition,
+          run.task_contract?.checkProfile || null
+        );
+      } catch (error) {
+        profileError = error.message;
+        reasons.push('check_profile_unavailable');
+      }
+    }
   } else {
     // Resolve required checks from the trusted, current profile definition.
     // Never infer a permissive requirement set from arbitrary stored rows.
@@ -80,6 +96,7 @@ export function evaluateReviewGateFromEvidence({
         ? { [`${profile.id}@${profile.version}`]: profileDefinition }
         : null;
       const definition = getCheckProfileDefinition(profile, { env, overrides });
+      resolvedDefinition = definition;
       for (const check of definition.checks) {
         if (check.required !== false && !requiredChecks.includes(check.checkKey)) {
           requiredChecks.push(check.checkKey);
@@ -94,9 +111,19 @@ export function evaluateReviewGateFromEvidence({
     }
   }
 
+  const expectedDefinitionDigests = new Map();
+  if (resolvedDefinition?.checks) {
+    for (const check of resolvedDefinition.checks) {
+      if (requiredChecks.includes(check.checkKey)) {
+        expectedDefinitionDigests.set(check.checkKey, computeCheckDefinitionDigest(check));
+      }
+    }
+  }
+
   const missing = [];
   const stale = [];
   const failed = [];
+  const definitionChanged = [];
 
   if (!run.patch_digest && !run.result_commit) {
     reasons.push('candidate_missing');
@@ -118,6 +145,12 @@ export function evaluateReviewGateFromEvidence({
       reasons.push(`stale:${checkKey}`);
       continue;
     }
+    const expectedDigest = expectedDefinitionDigests.get(checkKey);
+    if (expectedDigest && check.definition_digest !== expectedDigest) {
+      definitionChanged.push(checkKey);
+      reasons.push(`definition_changed:${checkKey}`);
+      continue;
+    }
     if (check.status !== 'passed') {
       failed.push({ checkKey, status: check.status });
       reasons.push(`failed:${checkKey}:${check.status}`);
@@ -128,6 +161,7 @@ export function evaluateReviewGateFromEvidence({
   if (reasons.includes('check_profile_unavailable')) code = 'check_profile_unavailable';
   else if (reasons.includes('no_required_checks')) code = 'no_required_checks';
   else if (reasons.some(r => r.startsWith('stale:'))) code = 'checks_stale';
+  else if (reasons.some(r => r.startsWith('definition_changed:'))) code = 'check_definition_changed';
   else if (reasons.some(r => r.startsWith('failed:'))) code = 'checks_failed';
   else if (missing.length > 0 || reasons.includes('no_check_evidence')) code = 'checks_missing';
   else if (reasons.includes('candidate_missing')) code = 'candidate_missing';
@@ -140,6 +174,7 @@ export function evaluateReviewGateFromEvidence({
     requiredChecks,
     missing,
     stale,
+    definitionChanged,
     failed,
     ...(profileError ? { profileError } : {}),
     candidate: {

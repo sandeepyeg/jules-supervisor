@@ -4,7 +4,7 @@ import { runCliProcess } from './cliProcess.js';
 import { isSandboxEnabled } from './sandbox.js';
 import { buildWorkerEnv } from './workspace.js';
 import { checkOpenApiResponseFixtures } from './openapiContractCheck.js';
-import { getCheckProfileDefinition } from './checkProfiles.js';
+import { getCheckProfileDefinition, computeCheckDefinitionDigest } from './checkProfiles.js';
 import { buildBehaviorProbeCommand } from './behaviorCheck.js';
 
 const MAX_LOG_CHARS = 4000;
@@ -77,6 +77,7 @@ export async function runCheckDefinition(check, {
   env = process.env,
   signal = null
 }) {
+  const definitionDigest = computeCheckDefinitionDigest(check);
   if (check.type === 'openapi') {
     if (signal?.aborted) {
       return {
@@ -85,7 +86,8 @@ export async function runCheckDefinition(check, {
         status: 'error',
         exitCode: null,
         logExcerpt: 'Verification cancelled before OpenAPI check',
-        durationMs: 0
+        durationMs: 0,
+        definitionDigest
       };
     }
     const started = Date.now();
@@ -103,7 +105,8 @@ export async function runCheckDefinition(check, {
       logExcerpt: result.ok
         ? `Validated ${result.checkedResponses} response fixture(s) against ${check.specPath}`
         : truncateLog(result.errors.join('\n'), ''),
-      durationMs
+      durationMs,
+      definitionDigest
     };
   }
 
@@ -115,7 +118,8 @@ export async function runCheckDefinition(check, {
         status: 'error',
         exitCode: null,
         logExcerpt: 'Verification cancelled before behavior check',
-        durationMs: 0
+        durationMs: 0,
+        definitionDigest
       };
     }
     const probe = buildBehaviorProbeCommand(check);
@@ -133,7 +137,8 @@ export async function runCheckDefinition(check, {
       ...result,
       logExcerpt: result.status === 'passed'
         ? `Behavior check passed for ${check.modulePath} export ${check.exportName}`
-        : result.logExcerpt
+        : result.logExcerpt,
+      definitionDigest
     };
   }
 
@@ -148,7 +153,8 @@ export async function runCheckDefinition(check, {
   return {
     checkKey: check.checkKey,
     required: check.required,
-    ...result
+    ...result,
+    definitionDigest
   };
 }
 

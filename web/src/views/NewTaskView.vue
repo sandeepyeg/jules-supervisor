@@ -20,7 +20,8 @@ const form = reactive({
   title: '',
   change: '',
   criteria: '',
-  files: ''
+  files: '',
+  optionalFiles: ''
 });
 
 const errors = computed(() => {
@@ -100,7 +101,9 @@ async function startTask() {
   submitting.value = true;
   const taskReference = `ui-${Date.now().toString(36)}`;
   try {
-    const files = parsePaths(form.files);
+    const requiredFiles = parsePaths(form.files);
+    const optionalFiles = parsePaths(form.optionalFiles);
+    const allowedPaths = [...new Set([...requiredFiles, ...optionalFiles])];
     const task = {
       contractVersion: 1,
       repositoryId: repositoryId.value,
@@ -111,9 +114,10 @@ async function startTask() {
       acceptanceCriteria: parseLines(form.criteria),
       approvedScope: {
         summary: form.title.trim(),
-        paths: files,
-        mustChange: files,
-        changeCodeAndFixturesTogether: files.some(path => /fixture/i.test(path))
+        paths: allowedPaths,
+        mustChange: requiredFiles,
+        mayChange: optionalFiles,
+        changeCodeAndFixturesTogether: requiredFiles.some(path => /fixture/i.test(path))
       },
       checkProfile: {
         id: defaults.value.checkProfile.id,
@@ -236,8 +240,18 @@ watch(repositoryId, (next, previous) => {
               placeholder="src/form.js, fixtures/api-responses.json"
               :disabled="submitting"
             />
-            <p id="files-hint" class="subtle">Comma-separated paths or folders. Changes outside this scope are blocked.</p>
+            <p id="files-hint" class="subtle">Required deliverables (comma-separated files or folders). These paths must change, and changes outside the combined approved scope are blocked.</p>
             <p v-if="hasFieldErrors && errors.files" id="error-files" class="field-error" role="alert">{{ errors.files }}</p>
+          </div>
+          <div class="field-row">
+            <label for="new-task-optional-files">Optional files or folders <span class="optional-label">optional</span></label>
+            <input
+              id="new-task-optional-files"
+              v-model="form.optionalFiles"
+              placeholder="openapi.json"
+              :disabled="submitting"
+            />
+            <p class="subtle">Allowed to change when needed, but not required deliverables. Kept distinct from must-change paths.</p>
           </div>
         </section>
 

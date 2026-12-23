@@ -11,7 +11,8 @@ import {
   WorkspaceError
 } from './workspace.js';
 import {
-  getCheckProfileDefinition
+  getCheckProfileDefinition,
+  computeCheckDefinitionDigest
 } from './checkProfiles.js';
 import {
   runCheckDefinition
@@ -22,7 +23,7 @@ import {
 import {
   finalizeVerification
 } from './reviewGate.js';
-import { outOfScopePaths } from './scope.js';
+import { scopeViolations } from './scope.js';
 import {
   RUN_STATES,
   RunConflictError
@@ -342,7 +343,8 @@ export async function verifyRunCandidate({
 
     assertOwned();
     const candidate = await collectWorkspaceChangeAsync(verificationWorkspace, { baseCommit: run.base_commit, env });
-    const violations = outOfScopePaths(run.task_contract.approvedScope, candidate.changedFiles);
+    const violations = scopeViolations(run.task_contract.approvedScope, candidate.changedFiles);
+    const blockDefinitionDigest = computeCheckDefinitionDigest({ checkKey: 'verifier', type: 'verifier', required: true });
     const evidence = {
       candidateRevision: run.result_commit ?? null,
       candidatePatchDigest: run.patch_digest ?? null
@@ -350,7 +352,17 @@ export async function verifyRunCandidate({
     const block = async (checkKey, logExcerpt) => {
       assertOwned();
       const check = await recordCheckResult(runId, {
-        ...evidence, checkKey, required: true, status: 'failed', logExcerpt
+        ...evidence,
+        checkKey,
+        required: true,
+        status: 'failed',
+        logExcerpt,
+        definitionDigest: computeCheckDefinitionDigest({
+          checkKey,
+          type: 'verifier',
+          required: true,
+          ...(checkKey === 'candidate-integrity' ? { rule: 'candidate-integrity' } : { rule: 'scope' })
+        })
       }, verificationContext);
       assertOwned();
       await stopRenewal();
@@ -373,8 +385,13 @@ export async function verifyRunCandidate({
     if (!candidate.patchDigest || candidate.patchDigest !== run.patch_digest) {
       return await block('candidate-integrity', 'The verification checkout does not match the candidate patch.');
     }
-    if (violations.length) {
-      return await block('file-scope', `Changed files outside approved scope: ${violations.join(', ')}`);
+    if (violations.outOfScope.length || violations.missingRequired.length || violations.forbidden.length) {
+      const details = [
+        violations.outOfScope.length ? `outside approved paths: ${violations.outOfScope.join(', ')}` : null,
+        violations.missingRequired.length ? `required deliverables not changed: ${violations.missingRequired.join(', ')}` : null,
+        violations.forbidden.length ? `paths marked must leave alone were changed: ${violations.forbidden.join(', ')}` : null
+      ].filter(Boolean);
+      return await block('file-scope', `Scope verification failed: ${details.join('; ')}`);
     }
 
     for (const check of definition.checks) {
@@ -393,7 +410,8 @@ export async function verifyRunCandidate({
         logExcerpt: result.logExcerpt,
         durationMs: result.durationMs,
         candidateRevision: run.result_commit ?? null,
-        candidatePatchDigest: run.patch_digest ?? null
+        candidatePatchDigest: run.patch_digest ?? null,
+        definitionDigest: result.definitionDigest || null
       }, verificationContext);
       recordedChecks.push(recorded);
     }

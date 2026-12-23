@@ -3,12 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, ApiError } from '../api';
 import { setSessionRepositories, selectSessionRepository } from '../session';
-import type { RepositoryMemoryEntry, RepositorySettings, RoutingSettings } from '../types';
+import type { RepositoryDefaults, RepositoryMemoryEntry, RepositorySettings, RoutingSettings } from '../types';
 import RunnerSettings from '../components/RunnerSettings.vue';
 
 const route = useRoute();
 const repositoryId = computed(() => String(route.params.repositoryId || ''));
 const repository = ref<RepositorySettings | null>(null);
+const repositoryDefaults = ref<RepositoryDefaults | null>(null);
 const allowedBaseText = ref('');
 const loading = ref(false);
 const error = ref('');
@@ -33,7 +34,25 @@ const memoryEntries = ref<RepositoryMemoryEntry[]>([]);
 const memoryKind = ref<'convention' | 'pitfall'>('convention');
 const memoryContent = ref('');
 const savingMemory = ref(false);
+const settingsTabs = [
+  { id: 'general', label: 'General' },
+  { id: 'runners', label: 'Runners' },
+  { id: 'routing', label: 'Model routing' },
+  { id: 'memory', label: 'Memory' }
+] as const;
+type SettingsTabId = (typeof settingsTabs)[number]['id'];
+const activeTab = ref<SettingsTabId>('general');
 let loadSeq = 0;
+
+function cycleSettingsTab(current: SettingsTabId, direction: 1 | -1) {
+  const index = settingsTabs.findIndex(tab => tab.id === current);
+  const nextIndex = (index + direction + settingsTabs.length) % settingsTabs.length;
+  activeTab.value = settingsTabs[nextIndex].id;
+  const next = settingsTabs[nextIndex];
+  requestAnimationFrame(() => {
+    document.getElementById(`settings-tab-${next.id}`)?.focus();
+  });
+}
 
 function applyRoutingSettings(settings: RoutingSettings | null | undefined) {
   routingMode.value = settings?.mode || 'off';
@@ -64,15 +83,17 @@ async function loadSettings() {
   loading.value = true;
   error.value = '';
   try {
-    const [result, routing, memory] = await Promise.all([
+    const [result, routing, memory, defaults] = await Promise.all([
       api.listRepositories(),
       api.getRoutingSettings(repositoryId.value).catch(() => null),
-      api.getRepositoryMemory(repositoryId.value).catch(() => null)
+      api.getRepositoryMemory(repositoryId.value).catch(() => null),
+      api.getRepositoryDefaults(repositoryId.value).catch(() => null)
     ]);
     if (seq !== loadSeq) return;
     setSessionRepositories(result.repositories);
     const found = result.repositories.find(repo => repo.repositoryId === repositoryId.value) || null;
     repository.value = found;
+    repositoryDefaults.value = defaults?.defaults || null;
     selectSessionRepository(repositoryId.value);
     allowedBaseText.value = found?.publicationPolicy.allowedBaseBranches.join(', ') || '';
     applyRoutingSettings(routing?.settings || null);
@@ -249,35 +270,125 @@ watch(repositoryId, (next, previous) => {
         <div class="settings-summary-item"><span>Publish target</span><strong>{{ repository.publicationPolicy.allowedBaseBranches.join(', ') || 'Not set' }}</strong></div>
         <div class="settings-summary-item"><span>Model routing</span><strong>{{ routingMode }}</strong></div>
       </div>
-      <div class="settings-grid">
-        <section class="card settings-card" aria-labelledby="connection-heading">
-          <h2 id="connection-heading">Repository connection</h2>
-          <p class="subtle">{{ repository.githubConfigured ? 'Configured on the server; verify identity and permissions.' : 'Server-side GitHub configuration is missing or does not match this project.' }}</p>
-          <button type="button" class="button" :disabled="verifying" @click="verifyRepository">
-            {{ verifying ? 'Verifying…' : repository.githubConfigured ? 'Verify repository connection' : 'Retry server configuration' }}
-          </button>
-          <div v-if="verifiedRepository" class="preview-box" role="status">
-            <strong>{{ verifiedRepository.fullName }}</strong>
-            <span> · push: {{ (verifiedRepository.permissions as any)?.push ? 'yes' : 'no' }}</span>
-          </div>
-        </section>
+      <div class="settings-tabbar" role="tablist" aria-label="Project settings sections">
+        <button
+          v-for="tab in settingsTabs"
+          :id="`settings-tab-${tab.id}`"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          class="settings-tab"
+          :aria-selected="activeTab === tab.id"
+          :tabindex="activeTab === tab.id ? 0 : -1"
+          :aria-controls="`settings-panel-${tab.id}`"
+          @click="activeTab = tab.id"
+          @keydown.right.prevent="cycleSettingsTab(tab.id, 1)"
+          @keydown.left.prevent="cycleSettingsTab(tab.id, -1)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
 
+      <div
+        id="settings-panel-general"
+        class="settings-panel"
+        role="tabpanel"
+        aria-labelledby="settings-tab-general"
+        :tabindex="activeTab === 'general' ? 0 : -1"
+        v-show="activeTab === 'general'"
+      >
+        <div class="settings-grid">
+          <section class="card settings-card" aria-labelledby="connection-heading">
+            <div class="settings-card-head">
+              <div>
+                <h2 id="connection-heading">Repository connection</h2>
+                <p class="subtle">{{ repository.githubConfigured ? 'Configured on the server; verify identity and permissions.' : 'Server-side GitHub configuration is missing or does not match this project.' }}</p>
+              </div>
+              <span class="settings-status-pill" :class="repository.githubConfigured ? 'is-ok' : 'is-warn'">
+                {{ repository.githubConfigured ? 'Configured' : 'Missing' }}
+              </span>
+            </div>
+            <div class="settings-status-row">
+              <span class="tag">{{ repository.repositoryId }}</span>
+              <span class="subtle">Credentials stay on the server</span>
+            </div>
+            <ul class="settings-fact-list">
+              <li><span>Verification</span><strong>Identity, push permission and base refs</strong></li>
+              <li><span>Secrets</span><strong>Server-side only, never returned</strong></li>
+              <li><span>Merge safety</span><strong>Draft PRs only; humans merge</strong></li>
+            </ul>
+            <button type="button" class="button" :disabled="verifying" @click="verifyRepository">
+              {{ verifying ? 'Verifying…' : repository.githubConfigured ? 'Verify repository connection' : 'Retry server configuration' }}
+            </button>
+            <div v-if="verifiedRepository" class="preview-box" role="status">
+              <strong>{{ verifiedRepository.fullName }}</strong>
+              <span> · push: {{ (verifiedRepository.permissions as any)?.push ? 'yes' : 'no' }}</span>
+            </div>
+          </section>
+
+          <section class="card settings-card" aria-labelledby="publication-settings-heading">
+            <div class="settings-card-head">
+              <div>
+                <h2 id="publication-settings-heading">Publishing target</h2>
+                <p class="subtle">Only allowed non-protected branches can receive draft PRs. main, master and develop are rejected. Merging remains manual.</p>
+              </div>
+            </div>
+            <div class="field-row">
+              <label for="allowed-bases">Allowed target branch</label>
+              <input id="allowed-bases" v-model="allowedBaseText" placeholder="feature/phase-10" />
+              <p class="subtle">Example: feature/phase-10 (dedicated phase or feature branch).</p>
+            </div>
+            <button type="button" class="button primary" :disabled="savingPolicy" @click="savePublicationPolicy">
+              {{ savingPolicy ? 'Saving…' : 'Save target branch' }}
+            </button>
+          </section>
+        </div>
+
+        <section class="card settings-card" aria-labelledby="checks-info-heading">
+          <div class="settings-card-head">
+            <div>
+              <h2 id="checks-info-heading">Checks</h2>
+              <p class="subtle">Checks run independently after the agent finishes: ordinary tests and the API contract.</p>
+            </div>
+            <span v-if="repositoryDefaults?.checkProfile" class="tag">
+              {{ repositoryDefaults.checkProfile.id }}@{{ repositoryDefaults.checkProfile.version }}
+            </span>
+          </div>
+          <ul v-if="repositoryDefaults?.checkProfile?.checks?.length" class="settings-check-list">
+            <li v-for="check in repositoryDefaults.checkProfile.checks" :key="check.checkKey">
+              <span><strong>{{ check.checkKey }}</strong> <code>{{ check.type }}</code></span>
+              <span class="tag">{{ check.required ? 'Required' : 'Optional' }}</span>
+            </li>
+          </ul>
+          <details>
+            <summary>Diagnostics (technical)</summary>
+            <pre class="log-output">Project: {{ repository.repositoryId }}
+GitHub configured: {{ repository.githubConfigured ? 'yes' : 'no' }}
+Default runner: {{ repository.defaultRunner || 'not configured' }}</pre>
+          </details>
+        </section>
+      </div>
+
+      <div
+        id="settings-panel-runners"
+        class="settings-panel"
+        role="tabpanel"
+        aria-labelledby="settings-tab-runners"
+        :tabindex="activeTab === 'runners' ? 0 : -1"
+        v-show="activeTab === 'runners'"
+      >
         <RunnerSettings :settings="repository" :saving="savingRunner" @save="saveRunnerSettings" />
+      </div>
 
-        <section class="card settings-card" aria-labelledby="publication-settings-heading">
-          <h2 id="publication-settings-heading">Publishing target</h2>
-          <p class="subtle">Only allowed non-protected branches can receive draft PRs. main, master and develop are rejected. Merging remains manual.</p>
-          <div class="field-row">
-            <label for="allowed-bases">Allowed target branch</label>
-            <input id="allowed-bases" v-model="allowedBaseText" placeholder="feature/phase-10" />
-            <p class="subtle">Example: feature/phase-10 (dedicated phase or feature branch).</p>
-          </div>
-          <button type="button" class="button primary" :disabled="savingPolicy" @click="savePublicationPolicy">
-            {{ savingPolicy ? 'Saving…' : 'Save target branch' }}
-          </button>
-        </section>
-
-        <section class="card settings-card settings-card-wide" aria-labelledby="routing-settings-heading">
+      <div
+        id="settings-panel-routing"
+        class="settings-panel"
+        role="tabpanel"
+        aria-labelledby="settings-tab-routing"
+        :tabindex="activeTab === 'routing' ? 0 : -1"
+        v-show="activeTab === 'routing'"
+      >
+        <section class="card settings-card" aria-labelledby="routing-settings-heading">
           <h2 id="routing-settings-heading">Model routing and fallback</h2>
           <p class="subtle">Optional policy for choosing among ready runners. Manual selection stays authoritative; fallback never auto-approves or publishes.</p>
           <div class="field-row">
@@ -313,12 +424,23 @@ watch(repositoryId, (next, previous) => {
             <input id="routing-allowed-reasons" v-model="routingAllowedReasons" placeholder="timeout, rate_limit, provider_error" />
             <p class="subtle">Comma-separated. Code-quality failures such as <code>checks_failed</code> should be corrected, not silently sent to another model.</p>
           </div>
-          <button type="button" class="button primary" :disabled="savingRouting" @click="saveRoutingSettings">
-            {{ savingRouting ? 'Saving…' : 'Save routing settings' }}
-          </button>
+          <div class="settings-card-actions">
+            <button type="button" class="button primary" :disabled="savingRouting" @click="saveRoutingSettings">
+              {{ savingRouting ? 'Saving…' : 'Save routing settings' }}
+            </button>
+          </div>
         </section>
+      </div>
 
-        <section class="card settings-card settings-card-wide" aria-labelledby="memory-heading">
+      <div
+        id="settings-panel-memory"
+        class="settings-panel"
+        role="tabpanel"
+        aria-labelledby="settings-tab-memory"
+        :tabindex="activeTab === 'memory' ? 0 : -1"
+        v-show="activeTab === 'memory'"
+      >
+        <section class="card settings-card" aria-labelledby="memory-heading">
           <h2 id="memory-heading">Repository memory</h2>
           <p class="subtle">Bounded advisory notes from failed checks and verified changes are added to future prompts as untrusted context. Add or remove notes here.</p>
           <div v-if="memoryEntries.length" class="memory-list">
@@ -346,17 +468,6 @@ watch(repositoryId, (next, previous) => {
             </div>
             <button type="button" class="button" :disabled="savingMemory || !memoryContent.trim()" @click="addMemoryEntry">{{ savingMemory ? 'Saving…' : 'Add note' }}</button>
           </div>
-        </section>
-
-        <section class="card settings-card" aria-labelledby="checks-info-heading">
-          <h2 id="checks-info-heading">Checks</h2>
-          <p class="subtle">Checks run independently after the agent finishes: ordinary tests and the API contract.</p>
-          <details>
-            <summary>Diagnostics (technical)</summary>
-            <pre class="log-output">Project: {{ repository.repositoryId }}
-GitHub configured: {{ repository.githubConfigured ? 'yes' : 'no' }}
-Default runner: {{ repository.defaultRunner || 'not configured' }}</pre>
-          </details>
         </section>
       </div>
     </template>

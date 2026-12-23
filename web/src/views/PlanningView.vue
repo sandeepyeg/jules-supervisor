@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError, getPortalKey, setPortalKey } from '../api';
 import type { IssueSummary, PlanningEpic, PlanningItem, RepositorySettings, RepositorySourceOptions } from '../types';
@@ -17,6 +17,10 @@ const loading = ref(false);
 const error = ref('');
 const message = ref('');
 const busy = ref('');
+const openItemModalEpicId = ref<number | null>(null);
+let previousBodyOverflow = '';
+let previousHtmlOverflow = '';
+let lastModalTrigger: HTMLElement | null = null;
 
 const epicForm = reactive({ title: '', description: '' });
 const itemForms = reactive<Record<number, any>>({});
@@ -86,7 +90,45 @@ function invalidateFetchedIssue(form: any) {
   form.issueSnapshot = null;
 }
 
+function openItemModal(epicId: number) {
+  if (openItemModalEpicId.value === epicId) return;
+  if (openItemModalEpicId.value === null) {
+    lastModalTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousBodyOverflow = document.body.style.overflow;
+    previousHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+  }
+  error.value = '';
+  message.value = '';
+  ensureItemForm(epicId);
+  openItemModalEpicId.value = epicId;
+  nextTick(() => {
+    document.getElementById(`item-title-${epicId}`)?.focus();
+  });
+}
+
+function closeItemModal() {
+  if (openItemModalEpicId.value === null) return;
+  const trigger = lastModalTrigger;
+  openItemModalEpicId.value = null;
+  document.body.style.overflow = previousBodyOverflow;
+  document.documentElement.style.overflow = previousHtmlOverflow;
+  lastModalTrigger = null;
+  if (trigger && document.contains(trigger)) {
+    nextTick(() => trigger.focus());
+  }
+}
+
+function handleModalKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && openItemModalEpicId.value !== null) {
+    event.preventDefault();
+    closeItemModal();
+  }
+}
+
 function resetRepositoryScopedState() {
+  closeItemModal();
   epics.value = [];
   error.value = '';
   message.value = '';
@@ -214,6 +256,8 @@ watch(() => route.params.repositoryId, value => {
 });
 
 onBeforeUnmount(() => {
+  closeItemModal();
+  window.removeEventListener('keydown', handleModalKeydown);
   repositoriesSeq += 1;
   boardSeq += 1;
   activeController?.abort();
@@ -369,6 +413,7 @@ function createItem(epicId: number) {
     }
     message.value = `Added ${form.type} "${itemTitle}".`;
     resetItemForm(epicId);
+    closeItemModal();
     await loadBoard();
   });
 }
@@ -433,7 +478,10 @@ function epicDoneCount(epic: PlanningEpic) {
   return epic.items.filter(item => item.status === 'done').length;
 }
 
-onMounted(loadRepositories);
+onMounted(() => {
+  window.addEventListener('keydown', handleModalKeydown);
+  loadRepositories();
+});
 </script>
 
 <template>
@@ -585,108 +633,140 @@ onMounted(loadRepositories);
           </div>
 
           <p v-if="epic.status === 'done'" class="epic-done-note">This epic is marked done. Reopen it to add more items or start runs.</p>
-          <details v-if="epic.status !== 'done'" class="add-item-panel">
-            <summary>
-              <span>
-                <strong>Add story or task</strong>
-                <span class="subtle">Define acceptance criteria, scope, checks and optional GitHub issue.</span>
-              </span>
-            </summary>
-            <form class="planning-form" @submit.prevent="createItem(epic.id)">
-              <fieldset class="form-section">
-                <legend>Task basics</legend>
-                <div class="field-row two-col">
-                  <div>
-                    <label :for="`type-${epic.id}`">Type</label>
-                    <select :id="`type-${epic.id}`" v-model="ensureItemForm(epic.id).type">
-                      <option value="task">Task</option>
-                      <option value="story">Story</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label :for="`task-ref-${epic.id}`">Task reference <span class="optional-label">optional</span></label>
-                    <input :id="`task-ref-${epic.id}`" v-model="ensureItemForm(epic.id).taskReference" placeholder="permit-contact-preference" />
-                  </div>
-                </div>
-                <div class="field-row">
-                  <label :for="`item-title-${epic.id}`">Title</label>
-                  <input :id="`item-title-${epic.id}`" v-model="ensureItemForm(epic.id).title" placeholder="Add contact preference to permit response" @input="invalidateIssuePreview(ensureItemForm(epic.id))" />
-                </div>
-                <div class="field-row">
-                  <label :for="`item-description-${epic.id}`">Description</label>
-                  <textarea :id="`item-description-${epic.id}`" v-model="ensureItemForm(epic.id).description" rows="2" placeholder="Describe the scoped change." @input="invalidateIssuePreview(ensureItemForm(epic.id))"></textarea>
-                </div>
-              </fieldset>
+          <div v-else class="epic-add-bar">
+            <div>
+              <strong>Plan the next step</strong>
+              <p class="subtle">Turn a requirement into a scoped task with clear checks and dependencies.</p>
+            </div>
+            <button type="button" class="button primary" @click="openItemModal(epic.id)">+ Add story or task</button>
+          </div>
 
-              <fieldset class="form-section issue-mode-fieldset">
-                <legend>GitHub issue option</legend>
-                <div class="mode-tabs">
-                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="internal" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Keep internal (default)</label>
-                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="linked" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Link existing issue</label>
-                  <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="created" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Create new issue</label>
+          <div
+            v-if="epic.status !== 'done'"
+            v-show="openItemModalEpicId === epic.id"
+            class="modal-backdrop"
+            @click.self="closeItemModal"
+          >
+            <div class="modal-card planning-modal" role="dialog" aria-modal="true" :aria-labelledby="`add-item-title-${epic.id}`">
+              <header class="modal-header">
+                <div>
+                  <p class="eyebrow">Epic #{{ epic.id }} · {{ epic.title }}</p>
+                  <h2 :id="`add-item-title-${epic.id}`">Add story or task</h2>
+                  <p class="subtle">Defaults for base commit, check profile and dependency are ready to use.</p>
                 </div>
-                <div v-if="ensureItemForm(epic.id).issueMode === 'linked'" class="inline-form">
-                  <label :for="`issue-num-${epic.id}`">Issue number</label>
-                  <input :id="`issue-num-${epic.id}`" v-model="ensureItemForm(epic.id).issueNumber" inputmode="numeric" placeholder="42" @input="invalidateFetchedIssue(ensureItemForm(epic.id))" />
-                  <button type="button" class="button" :disabled="Boolean(busy) || !ensureItemForm(epic.id).issueNumber" @click="fetchIssueForForm(epic.id)">Fetch issue snapshot</button>
-                  <span v-if="ensureItemForm(epic.id).issueReference" class="subtle">Linked {{ ensureItemForm(epic.id).issueReference }}</span>
-                </div>
-                <div v-if="ensureItemForm(epic.id).issueMode === 'created'" class="sub-panel">
-                  <button type="button" class="button" :disabled="Boolean(busy) || !ensureItemForm(epic.id).title" @click="previewCreateIssue(epic.id)">Preview new issue</button>
-                  <div v-if="ensureItemForm(epic.id).issuePreview" class="preview-box" aria-live="polite">
-                    <h4>Preview (not published)</h4>
-                    <p><strong>{{ ensureItemForm(epic.id).issuePreview.title }}</strong></p>
-                    <pre class="preview-body" tabindex="0">{{ ensureItemForm(epic.id).issuePreview.body }}</pre>
-                    <button type="button" class="button primary" :disabled="Boolean(busy)" @click="publishCreateIssue(epic.id)">Publish issue to GitHub</button>
-                  </div>
-                  <span v-if="ensureItemForm(epic.id).issueReference" class="subtle">Created and linked {{ ensureItemForm(epic.id).issueReference }}</span>
-                </div>
-              </fieldset>
+                <button type="button" class="icon-button modal-close" aria-label="Close add story or task" @click="closeItemModal">×</button>
+              </header>
+              <div class="modal-body">
+                <div v-if="error" class="notice blocked-notice modal-notice" role="alert">{{ error }}</div>
+                <div v-if="message" class="notice success-note modal-notice" role="status">{{ message }}</div>
+                <details class="add-item-panel modal-form-panel" open>
+                  <summary class="sr-only">Add story or task</summary>
+                  <form :id="`planning-form-${epic.id}`" class="planning-form" @submit.prevent="createItem(epic.id)">
+                    <fieldset class="form-section">
+                      <legend>Task basics</legend>
+                      <div class="field-row two-col">
+                        <div>
+                          <label :for="`type-${epic.id}`">Type</label>
+                          <select :id="`type-${epic.id}`" v-model="ensureItemForm(epic.id).type">
+                            <option value="task">Task</option>
+                            <option value="story">Story</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label :for="`task-ref-${epic.id}`">Task reference <span class="optional-label">optional</span></label>
+                          <input :id="`task-ref-${epic.id}`" v-model="ensureItemForm(epic.id).taskReference" placeholder="permit-contact-preference" />
+                        </div>
+                      </div>
+                      <div class="field-row">
+                        <label :for="`item-title-${epic.id}`">Title</label>
+                        <input :id="`item-title-${epic.id}`" v-model="ensureItemForm(epic.id).title" placeholder="Add contact preference to permit response" @input="invalidateIssuePreview(ensureItemForm(epic.id))" />
+                      </div>
+                      <div class="field-row">
+                        <label :for="`item-description-${epic.id}`">Description</label>
+                        <textarea :id="`item-description-${epic.id}`" v-model="ensureItemForm(epic.id).description" rows="2" placeholder="Describe the scoped change." @input="invalidateIssuePreview(ensureItemForm(epic.id))"></textarea>
+                      </div>
+                    </fieldset>
 
-              <fieldset class="form-section">
-                <legend>Task contract</legend>
-                <div class="field-row">
-                  <label :for="`criteria-${epic.id}`">Acceptance criteria (one per line)</label>
-                  <textarea :id="`criteria-${epic.id}`" v-model="ensureItemForm(epic.id).acceptanceCriteriaText" rows="3" placeholder="Return contactPreference in buildPermitResponse&#10;Keep the OpenAPI response valid" @input="invalidateIssuePreview(ensureItemForm(epic.id))"></textarea>
-                </div>
-                <div class="field-row two-col">
-                  <div>
-                    <label :for="`base-commit-${epic.id}`">Base commit</label>
-                    <input :id="`base-commit-${epic.id}`" v-model="ensureItemForm(epic.id).baseCommit" list="planning-base-commit-options" placeholder="Choose from Git history or enter a SHA" />
-                  </div>
-                  <div>
-                    <label :for="`profile-${epic.id}`">Check profile</label>
-                    <select :id="`profile-${epic.id}`" v-model="ensureItemForm(epic.id).checkProfileId" @change="applyCheckProfileVersion(ensureItemForm(epic.id))">
-                      <option v-for="profile in sourceOptions?.checkProfiles || [{ id: 'node-api', version: 1, label: 'node-api@1' }]" :key="`${profile.id}@${profile.version}`" :value="profile.id">{{ profile.label }}</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="field-row">
-                  <label :for="`scope-${epic.id}`">Approved paths (comma separated)</label>
-                  <input :id="`scope-${epic.id}`" v-model="ensureItemForm(epic.id).scopePaths" list="planning-file-options" placeholder="Choose files from the mirror or type paths" />
-                  <p class="subtle">Suggestions come from the configured local Git mirror{{ sourceOptions?.mirrorAvailable ? '' : ' (mirror unavailable)' }}. Separate multiple paths with commas.</p>
-                </div>
-                <div class="field-row">
-                  <label :for="`instructions-${epic.id}`">Additional instructions <span class="optional-label">optional</span></label>
-                  <textarea :id="`instructions-${epic.id}`" v-model="ensureItemForm(epic.id).instructions" rows="2" placeholder="Any extra guidance for the runner."></textarea>
-                </div>
-                <div class="field-row">
-                  <label :for="`dep-new-${epic.id}`">Dependency <span class="optional-label">optional</span></label>
-                  <select :id="`dep-new-${epic.id}`" v-model="ensureItemForm(epic.id).dependsOnItemId">
-                    <option value="">None</option>
-                    <option v-for="candidate in epic.items" :key="candidate.id" :value="candidate.id">
-                      #{{ candidate.id }} {{ candidate.title }} ({{ candidate.status }})
-                    </option>
-                  </select>
-                </div>
-              </fieldset>
-              <div class="form-actions">
-                <button type="submit" class="button primary" :disabled="Boolean(busy) || !ensureItemForm(epic.id).title">
-                  {{ ensureItemForm(epic.id).createdItemId ? 'Retry dependency for created item' : 'Add item' }}
-                </button>
+                    <fieldset class="form-section issue-mode-fieldset">
+                      <legend>GitHub issue option</legend>
+                      <div class="mode-tabs">
+                        <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="internal" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Keep internal (default)</label>
+                        <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="linked" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Link existing issue</label>
+                        <label><input v-model="ensureItemForm(epic.id).issueMode" type="radio" value="created" @change="invalidateIssuePreview(ensureItemForm(epic.id)); invalidateFetchedIssue(ensureItemForm(epic.id))" /> Create new issue</label>
+                      </div>
+                      <div v-if="ensureItemForm(epic.id).issueMode === 'linked'" class="inline-form">
+                        <label :for="`issue-num-${epic.id}`">Issue number</label>
+                        <input :id="`issue-num-${epic.id}`" v-model="ensureItemForm(epic.id).issueNumber" inputmode="numeric" placeholder="42" @input="invalidateFetchedIssue(ensureItemForm(epic.id))" />
+                        <button type="button" class="button" :disabled="Boolean(busy) || !ensureItemForm(epic.id).issueNumber" @click="fetchIssueForForm(epic.id)">Fetch issue snapshot</button>
+                        <span v-if="ensureItemForm(epic.id).issueReference" class="subtle">Linked {{ ensureItemForm(epic.id).issueReference }}</span>
+                      </div>
+                      <div v-if="ensureItemForm(epic.id).issueMode === 'created'" class="sub-panel">
+                        <button type="button" class="button" :disabled="Boolean(busy) || !ensureItemForm(epic.id).title" @click="previewCreateIssue(epic.id)">Preview new issue</button>
+                        <div v-if="ensureItemForm(epic.id).issuePreview" class="preview-box" aria-live="polite">
+                          <h4>Preview (not published)</h4>
+                          <p><strong>{{ ensureItemForm(epic.id).issuePreview.title }}</strong></p>
+                          <pre class="preview-body" tabindex="0">{{ ensureItemForm(epic.id).issuePreview.body }}</pre>
+                          <button type="button" class="button primary" :disabled="Boolean(busy)" @click="publishCreateIssue(epic.id)">Publish issue to GitHub</button>
+                        </div>
+                        <span v-if="ensureItemForm(epic.id).issueReference" class="subtle">Created and linked {{ ensureItemForm(epic.id).issueReference }}</span>
+                      </div>
+                    </fieldset>
+
+                    <fieldset class="form-section">
+                      <legend>Task contract</legend>
+                      <div class="field-row">
+                        <label :for="`criteria-${epic.id}`">Acceptance criteria (one per line)</label>
+                        <textarea :id="`criteria-${epic.id}`" v-model="ensureItemForm(epic.id).acceptanceCriteriaText" rows="3" placeholder="Return contactPreference in buildPermitResponse&#10;Keep the OpenAPI response valid" @input="invalidateIssuePreview(ensureItemForm(epic.id))"></textarea>
+                      </div>
+                      <div class="field-row two-col">
+                        <div>
+                          <label :for="`base-commit-${epic.id}`">Base commit</label>
+                          <input :id="`base-commit-${epic.id}`" v-model="ensureItemForm(epic.id).baseCommit" list="planning-base-commit-options" placeholder="Choose from Git history or enter a SHA" />
+                        </div>
+                        <div>
+                          <label :for="`profile-${epic.id}`">Check profile</label>
+                          <select :id="`profile-${epic.id}`" v-model="ensureItemForm(epic.id).checkProfileId" @change="applyCheckProfileVersion(ensureItemForm(epic.id))">
+                            <option v-for="profile in sourceOptions?.checkProfiles || [{ id: 'node-api', version: 1, label: 'node-api@1' }]" :key="`${profile.id}@${profile.version}`" :value="profile.id">{{ profile.label }}</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="field-row">
+                        <label :for="`scope-${epic.id}`">Approved paths (comma separated)</label>
+                        <input :id="`scope-${epic.id}`" v-model="ensureItemForm(epic.id).scopePaths" list="planning-file-options" placeholder="Choose files from the mirror or type paths" />
+                        <p class="subtle">Suggestions come from the configured local Git mirror{{ sourceOptions?.mirrorAvailable ? '' : ' (mirror unavailable)' }}. Separate multiple paths with commas.</p>
+                      </div>
+                      <div class="field-row">
+                        <label :for="`instructions-${epic.id}`">Additional instructions <span class="optional-label">optional</span></label>
+                        <textarea :id="`instructions-${epic.id}`" v-model="ensureItemForm(epic.id).instructions" rows="2" placeholder="Any extra guidance for the runner."></textarea>
+                      </div>
+                      <div class="field-row">
+                        <label :for="`dep-new-${epic.id}`">Dependency <span class="optional-label">optional</span></label>
+                        <select :id="`dep-new-${epic.id}`" v-model="ensureItemForm(epic.id).dependsOnItemId">
+                          <option value="">None</option>
+                          <option v-for="candidate in epic.items" :key="candidate.id" :value="candidate.id">
+                            #{{ candidate.id }} {{ candidate.title }} ({{ candidate.status }})
+                          </option>
+                        </select>
+                      </div>
+                    </fieldset>
+                  </form>
+                </details>
               </div>
-            </form>
-          </details>
+              <footer class="modal-footer">
+                <span class="subtle modal-footer-hint">
+                  {{ ensureItemForm(epic.id).title.trim()
+                    ? (ensureItemForm(epic.id).createdItemId ? 'Item created — retry saving the dependency.' : 'Ready to add to this epic.')
+                    : 'Add a title to continue.' }}
+                </span>
+                <div class="button-row modal-footer-actions">
+                  <button type="button" class="button" :disabled="Boolean(busy)" @click="closeItemModal">Cancel</button>
+                  <button type="submit" :form="`planning-form-${epic.id}`" class="button primary" :disabled="Boolean(busy) || !ensureItemForm(epic.id).title">
+                    {{ busy === `create-item-${epic.id}` ? 'Adding…' : ensureItemForm(epic.id).createdItemId ? 'Retry dependency' : 'Add item' }}
+                  </button>
+                </div>
+              </footer>
+            </div>
+          </div>
         </section>
       </template>
     </template>

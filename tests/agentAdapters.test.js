@@ -628,4 +628,5 @@ test('AS-40 runner failure categories are stable and actionable', async () => {
   assert.strictEqual(classifyFailureCategory({ reason: 'missing_final_result', summary: 'invalid JSON line' }), 'malformed_output');
   assert.strictEqual(classifyFailureCategory({ reason: 'sandbox_error', summary: 'sandbox-exec EPERM' }), 'sandbox_error');
   assert.strictEqual(classifyFailureCategory({ reason: 'codex_error', summary: 'codex backend error' }), 'provider_error');
+  assert.strictEqual(classifyFailureCategory({ reason: 'cost_budget_exceeded', summary: 'exceeded cost budget' }), 'cost_limit');
 });

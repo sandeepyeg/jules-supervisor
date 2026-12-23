@@ -636,8 +636,36 @@ export async function submitRunnerResult(runId, rawResult, {
   }
 
   const result = normalizeRunnerResult(rawResult);
+  const rawMaxRunCost = process.env.AGENT_MAX_COST_USD_PER_RUN;
+  const parsedMaxRunCost = rawMaxRunCost === undefined || rawMaxRunCost === null || String(rawMaxRunCost).trim() === ''
+    ? null
+    : Number(rawMaxRunCost);
+  const maxRunCost = parsedMaxRunCost !== null && Number.isFinite(parsedMaxRunCost) && parsedMaxRunCost >= 0
+    ? parsedMaxRunCost
+    : null;
+  const costLimitExceeded = maxRunCost !== null && result.costUsd !== null && result.costUsd > maxRunCost;
+  const effectiveOutcome = costLimitExceeded ? 'failed' : result.outcome;
+  const effectiveSummary = costLimitExceeded
+    ? `Run cost $${result.costUsd} exceeded AGENT_MAX_COST_USD_PER_RUN ($${maxRunCost})`
+    : result.summary;
+  const effectiveReason = costLimitExceeded ? 'cost_budget_exceeded' : result.reason;
+  const approvalEventPayload = costLimitExceeded
+    ? {
+        outcome: effectiveOutcome,
+        summary: effectiveSummary,
+        resultRevision: result.resultRevision,
+        patchDigest: result.patchDigest,
+        reason: effectiveReason,
+        failureCategory: 'cost_limit'
+      }
+    : {
+        outcome: result.outcome,
+        summary: result.summary,
+        resultRevision: result.resultRevision,
+        patchDigest: result.patchDigest
+      };
   const commonFields = {
-    outcome_summary: result.summary || null,
+    outcome_summary: effectiveSummary || null,
     result_commit: result.resultRevision,
     patch_digest: result.patchDigest,
     patch_text: result.patchText,
@@ -654,41 +682,38 @@ export async function submitRunnerResult(runId, rawResult, {
 
   let toStatus;
   let fields;
-  let eventPayload = {
-    outcome: result.outcome,
-    summary: result.summary,
-    resultRevision: result.resultRevision,
-    patchDigest: result.patchDigest
-  };
+  let eventPayload = approvalEventPayload;
 
-  if (result.outcome === 'completed') {
+  if (effectiveOutcome === 'completed') {
     toStatus = RUN_STATES.VERIFYING;
     fields = { ...commonFields, verification_token: null, question: null };
-  } else if (result.outcome === 'needs_input') {
+  } else if (effectiveOutcome === 'needs_input') {
     toStatus = RUN_STATES.NEEDS_INPUT;
     fields = { ...commonFields, ...clearClaim, question: result.question };
     eventPayload.question = result.question;
-  } else if (result.outcome === 'blocked') {
+  } else if (effectiveOutcome === 'blocked') {
     toStatus = RUN_STATES.BLOCKED;
-    fields = { ...commonFields, ...clearClaim, terminal_reason: result.reason || 'runner_blocked' };
+    fields = { ...commonFields, ...clearClaim, terminal_reason: effectiveReason || 'runner_blocked' };
     eventPayload.reason = fields.terminal_reason;
-  } else if (result.outcome === 'failed') {
+  } else if (effectiveOutcome === 'failed') {
     toStatus = RUN_STATES.FAILED;
-    const failureCategory = result.failureCategory || classifyFailureCategory({
-      reason: result.reason,
-      summary: result.summary
-    });
+    const failureCategory = costLimitExceeded
+      ? 'cost_limit'
+      : (result.failureCategory || classifyFailureCategory({
+          reason: effectiveReason,
+          summary: effectiveSummary
+        }));
     fields = {
       ...commonFields,
       ...clearClaim,
-      terminal_reason: result.reason || 'runner_failed',
+      terminal_reason: effectiveReason || 'runner_failed',
       failure_category: failureCategory
     };
     eventPayload.reason = fields.terminal_reason;
     eventPayload.failureCategory = failureCategory;
   } else {
     toStatus = RUN_STATES.CANCELLED;
-    fields = { ...commonFields, ...clearClaim, terminal_reason: result.reason || 'cancelled' };
+    fields = { ...commonFields, ...clearClaim, terminal_reason: effectiveReason || 'cancelled' };
     eventPayload.reason = fields.terminal_reason;
   }
 

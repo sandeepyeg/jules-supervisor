@@ -435,6 +435,29 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
     assert.strictEqual(crashedRun.terminal_reason, 'runner_start_error');
   });
 
+  await t.test('runner result over per-run cost budget fails with cost_limit category', async () => {
+    const previous = process.env.AGENT_MAX_COST_USD_PER_RUN;
+    process.env.AGENT_MAX_COST_USD_PER_RUN = '0.01';
+    try {
+      const run = await launchRun({ task: makeTask('acme/permits#54') });
+      await claimSpecificRun(run.id, 'worker-cost');
+      await submitRunnerResult(run.id, {
+        outcome: 'completed',
+        summary: 'done but expensive',
+        resultRevision: 'rev-cost',
+        patchDigest: 'sha256:cost-patch',
+        costUsd: 0.5
+      }, { workerId: 'worker-cost', attempt: 1 });
+      const finalRun = await getRunById(run.id);
+      assert.strictEqual(finalRun.status, RUN_STATES.FAILED);
+      assert.strictEqual(finalRun.terminal_reason, 'cost_budget_exceeded');
+      assert.strictEqual(finalRun.failure_category, 'cost_limit');
+    } finally {
+      if (previous === undefined) delete process.env.AGENT_MAX_COST_USD_PER_RUN;
+      else process.env.AGENT_MAX_COST_USD_PER_RUN = previous;
+    }
+  });
+
   await t.test('check evidence must be bound to candidate revision or patch digest and truncates logs', async () => {
     const run = await launchRun({ task: makeTask('acme/permits#53') });
     await claimSpecificRun(run.id, 'worker-1');

@@ -12,7 +12,7 @@
     "agent:isolation-check": "node scripts/agent-isolation-check.js",
     "agent:eval": "node scripts/agent-eval.js",
     "agent:eval:live": "node --env-file=.env scripts/agent-eval-live.js",
-    "m5:create-synthetic-repo": "node scripts/create-synthetic-permit-repo.js",
+    "agent:create-synthetic-repo": "node scripts/create-synthetic-permit-repo.js",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
     "web:public:build": "npm --prefix web run build:public",

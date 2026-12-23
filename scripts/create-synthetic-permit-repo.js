@@ -32,7 +32,7 @@ const files = {
   'README.md': `# Synthetic Permit Application (fictional data only)
 
 This repository is a deterministic synthetic fixture for the Agent Supervisor
-M5 live workflow. It contains no real client, applicant, or government data.
+live workflow smoke test. It contains no real client, applicant, or government data.
 Do not connect real permits or personal information.
 
 Base state intentionally has a valid ordinary unit test while the response

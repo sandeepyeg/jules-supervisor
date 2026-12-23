@@ -58,12 +58,9 @@ describe('Public artifact import boundary', () => {
     const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     expect(readme).toMatch(/^## Self-hosting$/m);
     const linkedFiles = [
-      'docs/self-hosting/README.md',
-      'docs/public-site-deployment.md',
       'docs/agent-supervisor/runner-setup.md',
       'docs/agent-supervisor/deployment.md',
-      'docs/agent-supervisor/trust-boundary.md',
-      'docs/agent-supervisor/synthetic-trial.md'
+      'docs/agent-supervisor/trust-boundary.md'
     ];
     for (const file of linkedFiles) {
       expect(fs.existsSync(path.join(repoRoot, file)), file).toBe(true);

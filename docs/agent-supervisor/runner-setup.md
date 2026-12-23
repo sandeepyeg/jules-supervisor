@@ -7,7 +7,7 @@ Agent Supervisor supports self-hosted **Claude Code**, **Codex**, and **OpenCode
 - Node.js 24 (tested on 24.18.0); frontend tooling requires Node ^22.12 or ^24, npm
 - MySQL 8 (or mock DB for tests)
 - At least one pinned runner CLI installed in the dedicated worker account/container
-- GitHub repository configured as described in [`github-setup.md`](./github-setup.md)
+- A GitHub repository configured with `GITHUB_TOKEN`, `GITHUB_OWNER`, `GITHUB_REPO` and `AGENT_REPOSITORY_IDS` in the server `.env`
 
 ```bash
 npm install
@@ -123,7 +123,7 @@ Or configure profiles through `AGENT_CHECK_PROFILES_JSON` / registered definitio
 
 ## Automated validation
 
-For an authorized live synthetic workflow, use the setup checklist in [`synthetic-trial.md`](./synthetic-trial.md). Live execution is gated on an explicitly authorized synthetic repository, pinned runner/provider configuration, and a supported isolation environment; Windows is not a supported live worker boundary.
+Live execution is gated on an explicitly authorized synthetic repository, pinned runner/provider configuration, and a supported isolation environment. You can generate a local synthetic permit fixture repository with `npm run agent:create-synthetic-repo -- <target-directory>`; do not use real client data. Windows is not a supported live worker boundary.
 
 Run backend tests with fake CLIs, intercepted HTTP, and the in-memory database:
 
@@ -148,7 +148,7 @@ On Windows, backend test files execute serially to avoid a Node 24/libuv paralle
 
 ## Implementing another runner
 
-See [`runner-contract.md`](./runner-contract.md). In short: implement an adapter object `{ id, version, start(context) -> { result(), cancel() } }`, emit normalized progress through `context.emitProgress`, return one of `completed|needs_input|blocked|failed|cancelled`, add a preflight spec/readiness entry, register it in `src/agent/adapters/initialize.js`, and test success/malformed/missing-result/failure/cancellation with a mock CLI plus the shared verification/publication gate.
+Implement an adapter object `{ id, version, start(context) -> { result(), cancel() } }` under `src/agent/adapters/`, emit normalized progress through `context.emitProgress`, return one of `completed|needs_input|blocked|failed|cancelled`, add a preflight spec/readiness entry, register it in `src/agent/adapters/initialize.js`, and test success/malformed/missing-result/failure/cancellation with a mock CLI plus the shared verification/publication gate.
 
 ## Follow-ups
 

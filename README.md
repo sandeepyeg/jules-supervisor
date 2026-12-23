@@ -2,8 +2,6 @@
 
 Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, and the self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
 
-For current architecture, validation and the documentation map, see [project status](./docs/agent-supervisor/project-handoff.md).
-
 ## Getting started
 
 The repository builds two separate Vue artifacts:
@@ -11,7 +9,7 @@ The repository builds two separate Vue artifacts:
 - **Private operator app:** `npm run web:build` writes `web/dist`, served by Express at `/app/`. It requires a configured MySQL instance and `PORTAL_SECRET` and shows operator sign-in when unauthenticated.
 - **Standalone public site/demo:** `npm run web:public:build` writes `web/dist-public`, a static artifact with public home, browser-only fictional demo and docs index. It requires no backend or credentials and must never be published together with `.env`, `server.js`, worker artifacts or the private build.
 
-Use the [runner setup](./docs/agent-supervisor/runner-setup.md) and [GitHub setup](./docs/agent-supervisor/github-setup.md) guides (or the [self-hosting index](./docs/self-hosting/README.md)) to configure a self-hosted instance. Existing operators can follow the [cutover and rollback guide](./docs/agent-supervisor/cutover.md).
+Use the [runner setup guide](./docs/agent-supervisor/runner-setup.md) and [deployment guide](./docs/agent-supervisor/deployment.md) to configure a self-hosted instance. Configure `GITHUB_TOKEN`, `GITHUB_OWNER`, `GITHUB_REPO` and `AGENT_REPOSITORY_IDS` for one least-privilege repository in `.env`.
 
 ```bash
 npm ci
@@ -20,19 +18,19 @@ npm run web:build
 npm run web:public:build
 ```
 
-After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for the private operator workspace (`/` redirects there, and the former public homepage/demo routes redirect to Work/sign-in). Preview the separate static public build with `npm run web:public:preview` (see [`docs/public-site-deployment.md`](./docs/public-site-deployment.md)).
+After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for the private operator workspace (`/` redirects there, and the former public homepage/demo routes redirect to Work/sign-in). Preview the separate static public build with `npm run web:public:preview` and publish only `web/dist-public`.
 
 > **Google Jules wind-down:** Google made Jules read-only after November 11, 2026 and listed December 31, 2026 as the service wind-down date. The original supervisor requires Jules to launch coding sessions, so its legacy release cannot launch new agent work after that cutoff. Existing code, branches, and pull requests remain in GitHub. Google provides an export for Jules session history and settings. [Google Jules wind-down and export instructions](https://jules.google/docs/changelog#jules-turndown)
 
 ## Self-hosting
 
-Agent Supervisor runs on your own infrastructure. There is no hosted account or visitor repository connection. Start with the [self-hosting index](./docs/self-hosting/README.md), then verify the three separate checkpoints:
+Agent Supervisor runs on your own infrastructure. There is no hosted account or visitor repository connection. Verify the three separate checkpoints:
 
 1. **Web/API available:** Node.js 24, MySQL 8, locked installs or tested image, persistent `PORTAL_SECRET`, `/health` reports the expected database mode, and the private workspace is available at `/app/`.
 2. **Worker ready:** supported host/boundary, pinned runner CLI/version, provider configuration, mirror and isolation checks. A healthy app container does not prove worker readiness.
-3. **Synthetic task completed:** explicitly authorized synthetic repository/provider/server run following the [synthetic trial runbook](./docs/agent-supervisor/synthetic-trial.md); failed-check correction, human approval and draft-PR publication remain human-gated.
+3. **Synthetic task completed:** explicitly authorized synthetic repository/provider/server run using the synthetic permit repo helper (`npm run agent:create-synthetic-repo`); failed-check correction, human approval and draft-PR publication remain human-gated.
 
-Detailed guides: [Deployment](./docs/agent-supervisor/deployment.md) · [Runner setup and operations](./docs/agent-supervisor/runner-setup.md) · [GitHub setup](./docs/agent-supervisor/github-setup.md) · [Trust boundary](./docs/agent-supervisor/trust-boundary.md) · [Public site deployment](./docs/public-site-deployment.md).
+Detailed guides: [Deployment](./docs/agent-supervisor/deployment.md) · [Runner setup and operations](./docs/agent-supervisor/runner-setup.md) · [Trust boundary](./docs/agent-supervisor/trust-boundary.md).
 
 Supported adapters are Claude Code, Codex and OpenCode with pinned versions and readiness checks, not arbitrary plug-and-play agents. Self-hosting does not mean offline: configured providers and GitHub may receive task/code data according to their configuration and terms. The public demo is fictional and browser-only; it is not live execution evidence. No public licence has been selected yet.
 
@@ -41,7 +39,7 @@ Supported adapters are Claude Code, Codex and OpenCode with pinned versions and 
 - **Private operator Vue app:** `/app/` redirects to `/app/projects`; unauthenticated deep links show sign-in with destination preservation. Authenticated routes include `/app/projects`, `/app/projects/:repositoryId/new`, `/app/projects/:repositoryId/runs/:runId`, `/app/projects/:repositoryId/settings`, and `/app/planning/:repositoryId?`.
 - **Standalone public site/demo:** `web/dist-public` (local hash routes `/#/`, `/#/demo/`, `/#/docs/`), served separately from the operator instance.
 - **Flow:** versioned task contract -> durable queued run -> self-hosted runner CLI in a disposable checkout -> independent check evidence bound to the candidate patch digest -> review gate -> explicit human approval -> explicit single draft-PR publication. Publication never merges; final merges are human actions.
-- **Setup and deployment:** [`deployment.md`](./docs/agent-supervisor/deployment.md), [`runner-setup.md`](./docs/agent-supervisor/runner-setup.md), [`github-setup.md`](./docs/agent-supervisor/github-setup.md), [`cutover.md`](./docs/agent-supervisor/cutover.md), [`public-site-deployment.md`](./docs/public-site-deployment.md).
+- **Setup and deployment:** [`deployment.md`](./docs/agent-supervisor/deployment.md), [`runner-setup.md`](./docs/agent-supervisor/runner-setup.md), [`trust-boundary.md`](./docs/agent-supervisor/trust-boundary.md).
 
 ## Legacy Jules vs new Agent Supervisor behaviour
 

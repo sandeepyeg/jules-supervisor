@@ -31,7 +31,7 @@ function writeResponseFixture(target, body) {
   );
 }
 
-test('M5 synthetic permit fixture generator creates a deterministic contract-mismatch scenario without external mutation', async () => {
+test('synthetic permit fixture generator creates a deterministic contract-mismatch scenario without external mutation', async () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'm5-synthetic-fixture-'));
   const target = path.join(parent, 'synthetic-permit-app');
   try {

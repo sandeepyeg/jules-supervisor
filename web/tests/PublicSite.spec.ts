@@ -164,7 +164,6 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(hrefs).toContain('https://github.com/sandeepyeg/jules-supervisor#self-hosting');
     expect(hrefs).toContain('https://github.com/sandeepyeg/jules-supervisor/blob/main/docs/agent-supervisor/runner-setup.md');
     expect(hrefs).toContain('https://github.com/sandeepyeg/jules-supervisor/blob/main/docs/agent-supervisor/deployment.md');
-    expect(hrefs).toContain('https://github.com/sandeepyeg/jules-supervisor/blob/main/docs/agent-supervisor/synthetic-trial.md');
     expect(wrapper.findAll('.public-docs .card').length).toBeGreaterThanOrEqual(4);
   });
 

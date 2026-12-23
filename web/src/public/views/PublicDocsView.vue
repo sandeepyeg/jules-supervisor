@@ -43,7 +43,6 @@ import { PUBLIC_DOC_LINKS, SELF_HOST_URL } from '../links';
         <li><a :href="PUBLIC_DOC_LINKS.runnerSetup" rel="noopener noreferrer">Runner setup, pinned versions and worker boundary</a></li>
         <li><a :href="PUBLIC_DOC_LINKS.deployment" rel="noopener noreferrer">Deployment, packaging and CI</a></li>
         <li><a :href="PUBLIC_DOC_LINKS.trustBoundary" rel="noopener noreferrer">Trust boundary, data flows and operator recovery</a></li>
-        <li><a :href="PUBLIC_DOC_LINKS.syntheticTrial" rel="noopener noreferrer">Authorized synthetic workflow runbook</a></li>
       </ul>
       <div class="button-row">
         <RouterLink class="button" to="/demo/">Try interactive demo</RouterLink>

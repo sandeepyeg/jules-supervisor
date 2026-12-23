@@ -236,7 +236,6 @@ ALTER TABLE agent_runs ADD COLUMN review_rework_count INT DEFAULT 0;
 ALTER TABLE agent_runs MODIFY COLUMN runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL;
 ALTER TABLE agent_runs ADD COLUMN failure_category VARCHAR(64) NULL;
 ALTER TABLE agent_runs ADD COLUMN usage_json JSON NULL;
-ALTER TABLE agent_check_results ADD COLUMN definition_digest VARCHAR(128) NULL;
 
 CREATE TABLE IF NOT EXISTS agent_publications (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -278,6 +277,7 @@ CREATE TABLE IF NOT EXISTS agent_check_results (
   INDEX idx_agent_check_results_run (run_id),
   FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
 );
+ALTER TABLE agent_check_results ADD COLUMN definition_digest VARCHAR(128) NULL;
 
 CREATE TABLE IF NOT EXISTS agent_repository_memory (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,

@@ -119,7 +119,7 @@ test('MySQL 8 integration: schema, legacy preservation, run/event/check/approval
       defaultRunner: 'claude_code'
     });
     checkProfiles.clearCheckProfileDefinitions();
-    checkProfiles.registerCheckProfileDefinition({
+    const itProfile = checkProfiles.registerCheckProfileDefinition({
       id: 'it-profile',
       version: 1,
       checks: [
@@ -198,7 +198,8 @@ test('MySQL 8 integration: schema, legacy preservation, run/event/check/approval
       logExcerpt: 'integration check passed',
       durationMs: 1,
       candidateRevision: 'rev-integration-1',
-      candidatePatchDigest: 'sha256:integration-patch-digest'
+      candidatePatchDigest: 'sha256:integration-patch-digest',
+      definitionDigest: checkProfiles.computeCheckDefinitionDigest(itProfile.checks[0])
     }, { verification: verificationContext });
     const storedChecks = await runRepository.getCheckResults(launched.id);
     assert.strictEqual(storedChecks.length, 1);

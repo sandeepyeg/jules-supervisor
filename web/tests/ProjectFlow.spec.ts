@@ -212,6 +212,29 @@ describe('Contextual Work, compact composer and project settings', () => {
     expect(wrapper.find('.page-indicator').text()).toBe('Page 1 of 1');
   });
 
+  it('Work shows only the latest attempt per task instead of stale needs-input parents', async () => {
+    const parent = {
+      ...makeRun(301, 'acme/permits', 'needs_input', 'Permit flow task'),
+      taskRef: 'permit-flow',
+      attempt: 1,
+      parentRunId: null
+    };
+    const child = {
+      ...makeRun(302, 'acme/permits', 'blocked', 'Permit flow task'),
+      taskRef: 'permit-flow',
+      attempt: 2,
+      parentRunId: 301
+    };
+    runsByRepo['acme/permits'] = [child, parent];
+    const { wrapper } = await mountAt(ProjectView, '/projects/acme%2Fpermits');
+    const rows = wrapper.findAll('.work-run-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].text()).toContain('Attempt 2');
+    expect(rows[0].text()).toContain('Needs a correction');
+    expect(rows[0].text()).not.toContain('Needs your answer');
+    expect(wrapper.text()).toContain('Showing 1–1 of 1 tasks');
+  });
+
   it('compact composer shows defaults once, rejects incomplete submission and sends title/trusted defaults', async () => {
     const { wrapper, router } = await mountAt(NewTaskView, '/projects/acme%2Fpermits/new');
     expect(wrapper.text()).toContain('Project defaults');

@@ -180,7 +180,7 @@ describe('Task detail UI improvements', () => {
     expect(wrapper.find('.page-indicator').text()).toBe('Page 1 of 3');
   });
 
-  it('renders Markdown in the Next action card and answer panel', async () => {
+  it('renders Markdown in the answer panel and switches to the new follow-up attempt after answering', async () => {
     const question = 'Should I also add `"contactPreference": "email"` to **fixtures/api-responses.json**?';
     const run = {
       ...permitDemo.attempts[0].run,
@@ -190,9 +190,26 @@ describe('Task detail UI improvements', () => {
       question,
       outcomeSummary: null
     };
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const followUpRun = {
+      ...run,
+      id: 204,
+      attempt: 2,
+      parentRunId: 203,
+      status: 'queued' as const,
+      question: null
+    };
+    let followUpCreated = false;
+    const followUpBodies: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost');
-      if (url.pathname === '/api/runs/203') {
+      if (url.pathname === '/api/runs' && (init?.method || 'GET') === 'GET') {
+        return json(200, {
+          repositoryId: REPO,
+          runs: followUpCreated ? [run, followUpRun] : [run],
+          pagination: { limit: 200, offset: 0, total: followUpCreated ? 2 : 1, nextOffset: null }
+        });
+      }
+      if (url.pathname === '/api/runs/203' && (init?.method || 'GET') === 'GET') {
         return json(200, {
           run,
           review: {
@@ -204,6 +221,11 @@ describe('Task detail UI improvements', () => {
             disabledReason: { code: 'RUN_NOT_REVIEW_READY', message: 'Run is needs_input' }
           }
         });
+      }
+      if (url.pathname === '/api/runs/203/follow-up' && init?.method === 'POST') {
+        followUpCreated = true;
+        followUpBodies.push(JSON.parse(String(init.body || '{}')));
+        return json(201, { run: followUpRun });
       }
       if (url.pathname === '/api/runs/203/events') {
         return json(200, { runId: 203, events: [], pagination: { limit: 20, offset: 0, total: 0, nextOffset: null } });
@@ -224,10 +246,23 @@ describe('Task detail UI improvements', () => {
     await flushPromises();
 
     expect(wrapper.find('.next-action-content strong').text()).toBe('Needs your answer');
-    expect(wrapper.find('.next-action-markdown').text()).toContain('"contactPreference": "email"');
-    expect(wrapper.find('.next-action-markdown').text()).not.toContain('`');
-    expect(wrapper.find('.next-action-markdown .md-code').text()).toContain('"contactPreference": "email"');
+    expect(wrapper.find('.next-action-content').text()).toContain('waiting for clarification');
+    expect(wrapper.find('#human-response').exists()).toBe(true);
+    expect(wrapper.find('.answer-panel .md-code').text()).toContain('"contactPreference": "email"');
+    expect(wrapper.find('.answer-panel').text()).not.toContain('`');
     expect(wrapper.find('.question-markdown .md-bold').text()).toContain('fixtures/api-responses.json');
     expect(wrapper.find('.question-markdown').text()).not.toContain('**');
+    expect(wrapper.text()).toContain('Send answer & start attempt 2');
+
+    await wrapper.find('#human-response').setValue('Yes, update the fixture.');
+    await wrapper.findAll('button').find(button => button.text().includes('Send answer & start attempt 2'))!.trigger('click');
+    await flushPromises();
+    expect(followUpBodies).toEqual([{ humanResponse: 'Yes, update the fixture.', actor: 'operator' }]);
+    expect(wrapper.text()).toContain('Answer recorded. Follow-up attempt 2 (run #204) was started.');
+    expect(wrapper.find('.next-action-content strong').text()).toBe('Follow-up attempt started');
+    expect(wrapper.find('.next-action-content').text()).toContain('Attempt 2 (run #204) is Queued');
+    expect(wrapper.find('.answer-panel').exists()).toBe(false);
+    const followUpLink = wrapper.findAll('a').find(link => link.text().includes('Open attempt 2 (run #204)'));
+    expect(followUpLink).toBeTruthy();
   });
 });

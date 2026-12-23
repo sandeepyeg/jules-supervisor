@@ -46,6 +46,7 @@ const correctedInstructions = ref('');
 const correctedRunId = ref<number | null>(null);
 const correctionError = ref('');
 const correctionInstructionsEl = ref<HTMLTextAreaElement | null>(null);
+const answerResponseEl = ref<HTMLTextAreaElement | null>(null);
 const newerAttempt = ref<RunSummary | null>(null);
 const newerAttemptLoading = ref(false);
 const humanResponse = ref('');
@@ -90,7 +91,17 @@ const currentStatusLabel = computed(() => {
   if (isApproved.value) return 'Approved for draft publication';
   return statusLabelMap[run.value?.status || ''] || run.value?.status || '';
 });
-const statusKey = computed(() => isPublished.value ? 'review_ready' : run.value?.status || 'created');
+const statusKey = computed(() => {
+  if (isPublished.value) return 'review_ready';
+  if (newerAttempt.value && ['blocked', 'needs_input'].includes(run.value?.status || '')) return 'superseded';
+  return run.value?.status || 'created';
+});
+const statusLabel = computed(() => {
+  if (newerAttempt.value && ['blocked', 'needs_input'].includes(run.value?.status || '')) {
+    return `Superseded by attempt ${newerAttempt.value.attempt}`;
+  }
+  return undefined;
+});
 
 const selectedFile = computed<DiffFile | null>(() => {
   const files = diffManifest.value?.files || [];
@@ -261,7 +272,7 @@ async function loadAll() {
       }
     }
     setupFormDefaults(run.value);
-    if (run.value.status === 'blocked') {
+    if (['blocked', 'needs_input'].includes(run.value.status)) {
       void lookupNewerAttempt(repoId, id);
     } else {
       attemptLookupSeq += 1;
@@ -277,8 +288,8 @@ async function loadAll() {
 }
 
 async function lookupNewerAttempt(repoId: string, id: number, force = false) {
-  const blocked = run.value;
-  if (!blocked || blocked.status !== 'blocked') {
+  const current = run.value;
+  if (!current || !['blocked', 'needs_input'].includes(current.status)) {
     newerAttempt.value = null;
     return;
   }
@@ -289,9 +300,9 @@ async function lookupNewerAttempt(repoId: string, id: number, force = false) {
     const result = await api.listRuns(repoId, { limit: 200 });
     if (seq !== attemptLookupSeq || !isCurrent(repoId, id)) return;
     const candidates = result.runs
-      .filter(item => item.taskRef === blocked.taskRef && Number(item.attempt) > Number(blocked.attempt))
+      .filter(item => item.taskRef === current.taskRef && Number(item.attempt) > Number(current.attempt))
       .sort((a, b) => Number(b.attempt) - Number(a.attempt));
-    const next = candidates.find(item => item.parentRunId === blocked.id) || candidates[0] || null;
+    const next = candidates.find(item => item.parentRunId === current.id) || candidates[0] || null;
     newerAttempt.value = next;
     if (next) correctionOpen.value = false;
   } catch {
@@ -309,6 +320,12 @@ async function toggleCorrection() {
     correctionInstructionsEl.value?.focus();
     correctionInstructionsEl.value?.scrollIntoView?.({ block: 'nearest' });
   }
+}
+
+async function focusAnswer() {
+  await nextTick();
+  answerResponseEl.value?.scrollIntoView?.({ block: 'nearest' });
+  answerResponseEl.value?.focus();
 }
 
 async function loadEventsPage(pageIndex: number) {
@@ -505,10 +522,24 @@ function answerQuestion() {
   }
   answerError.value = '';
   return runAction('follow-up', async () => {
-    const result = await api.followUpRun(id, repoId, { humanResponse: humanResponse.value.trim(), actor: actor.value.trim() || 'operator' });
-    if (!isCurrent(repoId, id)) return;
-    message.value = `Recorded follow-up attempt ${result.run.attempt} (run #${result.run.id}).`;
-    await loadAll();
+    try {
+      const result = await api.followUpRun(id, repoId, { humanResponse: humanResponse.value.trim(), actor: actor.value.trim() || 'operator' });
+      if (!isCurrent(repoId, id)) return;
+      newerAttempt.value = result.run;
+      humanResponse.value = '';
+      message.value = `Answer recorded. Follow-up attempt ${result.run.attempt} (run #${result.run.id}) was started.`;
+      await loadAll();
+      if (isCurrent(repoId, id)) newerAttempt.value = result.run;
+    } catch (err) {
+      if (err instanceof ApiError && ['DUPLICATE_RUN_LAUNCH', 'ACTIVE_ATTEMPT_EXISTS'].includes(err.code)) {
+        await lookupNewerAttempt(repoId, id, true);
+        if (newerAttempt.value) {
+          answerError.value = `A follow-up attempt already exists (run #${newerAttempt.value.id}). Open it to continue.`;
+          return;
+        }
+      }
+      throw err;
+    }
   });
 }
 
@@ -658,7 +689,7 @@ onBeforeUnmount(() => {
           <p class="subtle">{{ run.repositoryId }} · {{ run.runner.id }}@{{ run.runner.version || 'unknown' }} · {{ run.runner.selectionSource === 'manual_override' ? 'manual selection' : 'project default' }}</p>
         </div>
         <div class="task-header-side">
-          <StatusBadge :status="statusKey" />
+          <StatusBadge :status="statusKey" :label="statusLabel" />
           <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
         </div>
       </header>
@@ -679,9 +710,16 @@ onBeforeUnmount(() => {
             </p>
           </template>
           <template v-else-if="run.status === 'needs_input'">
-            <strong>Needs your answer</strong>
-            <OutcomeMarkdown v-if="run.question" :text="run.question" class="next-action-markdown" />
-            <p v-else class="next-action-text">The agent asked a question.</p>
+            <template v-if="newerAttempt">
+              <strong>Follow-up attempt started</strong>
+              <p class="next-action-text">
+                Your answer was recorded. Attempt {{ newerAttempt.attempt }} (run #{{ newerAttempt.id }}) is {{ statusLabelMap[newerAttempt.status] || newerAttempt.status.replace(/_/g, ' ') }} — open it to follow progress. This needs-input attempt stays in history.
+              </p>
+            </template>
+            <template v-else>
+              <strong>Needs your answer</strong>
+              <p class="next-action-text">The agent is waiting for clarification. Review its question below, then send an answer to start a follow-up attempt.</p>
+            </template>
           </template>
           <strong v-else-if="run.status === 'interrupted'">Worker stopped — confirm before retry.</strong>
           <template v-else-if="run.status === 'failed'">
@@ -707,7 +745,10 @@ onBeforeUnmount(() => {
             <button type="button" class="button" @click="openTab('checks')">View failed check</button>
           </template>
           <template v-else-if="run.status === 'needs_input'">
-            <button type="button" class="button primary" @click="openTab('overview')">Answer question</button>
+            <RouterLink v-if="newerAttempt" class="button primary" :to="{ name: 'run-review', params: { repositoryId, runId: newerAttempt.id } }">
+              Open attempt {{ newerAttempt.attempt }} (run #{{ newerAttempt.id }})
+            </RouterLink>
+            <button v-else type="button" class="button primary" @click="focusAnswer">Answer question</button>
           </template>
           <template v-else-if="run.status === 'interrupted'">
             <button type="button" class="button primary" @click="openTab('overview')">Review recovery</button>
@@ -745,6 +786,22 @@ onBeforeUnmount(() => {
           <button type="button" class="button primary" :disabled="Boolean(busyAction)" @click="createCorrectedAttempt">{{ busyAction === 'corrected-attempt' ? 'Starting corrected attempt…' : `Start attempt ${run.attempt + 1}` }}</button>
           <button type="button" class="button" @click="toggleCorrection">Cancel</button>
           <RouterLink v-if="correctedRunId" class="button" :to="{ name: 'run-review', params: { repositoryId, runId: correctedRunId } }">Open corrected attempt #{{ correctedRunId }}</RouterLink>
+        </div>
+      </section>
+
+      <section v-if="run.status === 'needs_input' && !newerAttempt" class="card action-panel-wide answer-panel" aria-labelledby="answer-heading">
+        <h2 id="answer-heading">Answer the agent’s question</h2>
+        <p class="subtle">Your answer starts follow-up attempt {{ run.attempt + 1 }} for this task. Attempt {{ run.attempt }} stays in history.</p>
+        <OutcomeMarkdown v-if="run.question" :text="run.question" class="question-markdown answer-question" />
+        <p v-else>The agent requested more information.</p>
+        <div class="field-row">
+          <label for="human-response">Your answer</label>
+          <textarea id="human-response" ref="answerResponseEl" v-model="humanResponse" rows="3" aria-describedby="human-response-hint"></textarea>
+          <p id="human-response-hint" class="subtle">Include concrete guidance so the follow-up attempt can continue without another question.</p>
+          <p v-if="answerError" class="field-error" role="alert">{{ answerError }}</p>
+        </div>
+        <div class="button-row">
+          <button type="button" class="button primary" :disabled="Boolean(busyAction)" @click="answerQuestion">{{ busyAction === 'follow-up' ? 'Starting follow-up attempt…' : `Send answer & start attempt ${run.attempt + 1}` }}</button>
         </div>
       </section>
 
@@ -831,7 +888,7 @@ onBeforeUnmount(() => {
             <aside class="card">
               <h2>Candidate</h2>
               <dl class="meta-grid">
-                <div><dt>Attempt</dt><dd>{{ run.attempt }}<template v-if="run.parentRunId"> · parent run #{{ run.parentRunId }}</template></dd></div>
+                <div><dt>Attempt</dt><dd>{{ run.attempt }}<template v-if="run.parentRunId"> · <RouterLink :to="{ name: 'run-review', params: { repositoryId, runId: run.parentRunId } }">parent run #{{ run.parentRunId }}</RouterLink></template></dd></div>
                 <div><dt>Base revision</dt><dd><code>{{ run.baseCommit }}</code></dd></div>
                 <div><dt>Candidate patch digest</dt><dd><code>{{ run.patchDigest || 'not available' }}</code></dd></div>
                 <div><dt>Result artifact</dt><dd><code>{{ run.resultCommit || 'patch artifact stored' }}</code></dd></div>
@@ -839,19 +896,6 @@ onBeforeUnmount(() => {
               </dl>
             </aside>
           </div>
-
-          <section v-if="run.status === 'needs_input'" class="card action-panel-wide" aria-labelledby="answer-heading">
-            <h2 id="answer-heading">Answer the agent’s question</h2>
-            <OutcomeMarkdown v-if="run.question" :text="run.question" class="question-markdown" />
-            <p v-else>The agent requested more information.</p>
-            <div class="field-row">
-              <label for="human-response">Your answer</label>
-              <textarea id="human-response" v-model="humanResponse" rows="3"></textarea>
-              <p v-if="answerError" class="field-error" role="alert">{{ answerError }}</p>
-            </div>
-            <p class="subtle">This records a new follow-up attempt for a needs-input run with the question context.</p>
-            <button type="button" class="button primary" :disabled="Boolean(busyAction)" @click="answerQuestion">{{ busyAction === 'follow-up' ? 'Sending…' : 'Send answer' }}</button>
-          </section>
 
           <section v-if="run.status === 'interrupted'" class="card action-panel-wide" aria-labelledby="reconcile-heading">
             <h2 id="reconcile-heading">Reconcile interrupted run</h2>

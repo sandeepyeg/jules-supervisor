@@ -90,9 +90,22 @@ const settingsTarget = computed(() => repositoryId.value
   ? { name: 'settings', params: { repositoryId: repositoryId.value } }
   : { name: 'project' });
 
+const latestRuns = computed(() => {
+  const byTask = new Map<string, RunSummary>();
+  for (const run of runs.value) {
+    const key = `${run.repositoryId}::${run.taskRef}`;
+    const existing = byTask.get(key);
+    if (!existing || Number(run.attempt) > Number(existing.attempt)
+      || (Number(run.attempt) === Number(existing.attempt) && run.id > existing.id)) {
+      byTask.set(key, run);
+    }
+  }
+  return [...byTask.values()];
+});
+
 const filteredRuns = computed(() => {
   const query = search.value.trim().toLowerCase();
-  return runs.value
+  return latestRuns.value
     .filter(run => {
       if (filter.value === 'attention' && !attentionStatuses.has(run.status)) return false;
       if (filter.value === 'running' && !runningStatuses.has(run.status)) return false;
@@ -305,15 +318,17 @@ onBeforeUnmount(() => {
           <span class="page-indicator" aria-live="polite">Page {{ pageIndex + 1 }} of {{ pageCount }}</span>
           <button type="button" class="button" :disabled="pageIndex >= pageCount - 1" @click="pageIndex += 1">Next →</button>
         </div>
+      </div>
+      <p v-if="runsTotal > runs.length" class="subtle work-load-note">
+        Loaded the {{ runs.length }} most recent of {{ runsTotal }} tasks. Search and filters cover only the loaded tasks.
+      </p>
+      <div class="work-footer-links">
         <span class="work-secondary">
           <RouterLink :to="planningTarget">Planning</RouterLink>
           <span aria-hidden="true">·</span>
           <RouterLink :to="settingsTarget">Project settings</RouterLink>
         </span>
       </div>
-      <p v-if="runsTotal > runs.length" class="subtle work-load-note">
-        Loaded the {{ runs.length }} most recent of {{ runsTotal }} tasks. Search and filters cover only the loaded tasks.
-      </p>
     </template>
   </div>
 </template>

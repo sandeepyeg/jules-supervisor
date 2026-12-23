@@ -250,9 +250,14 @@ onBeforeUnmount(() => {
         <button type="button" class="filter-button" :aria-pressed="filter === 'running'" @click="filter = 'running'">Running</button>
         <button type="button" class="filter-button" :aria-pressed="filter === 'review'" @click="filter = 'review'">Ready for review</button>
       </div>
-      <div class="search-field">
-        <label for="work-search">Search work</label>
-        <input id="work-search" v-model="search" type="search" placeholder="Search work…" />
+      <div class="work-search-actions">
+        <div class="search-field">
+          <label for="work-search">Search work</label>
+          <input id="work-search" v-model="search" type="search" placeholder="Search work…" />
+        </div>
+        <button type="button" class="button" :disabled="loading" title="Refresh work" @click="loadRuns">
+          {{ loading ? 'Refreshing…' : 'Refresh' }}
+        </button>
       </div>
     </div>
 

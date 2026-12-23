@@ -677,11 +677,15 @@ export function mockQuery(sql, params = []) {
     return [[{ oldestCreatedAt: timestamps.length ? new Date(Math.min(...timestamps)) : null }]];
   }
 
-  // SELECT * FROM tasks WHERE status = 'running' AND updated_at <= NOW() - INTERVAL ? MINUTE
-  if (sqlNormalized.includes("FROM tasks WHERE status = 'running' AND updated_at")) {
+  // SELECT * FROM tasks WHERE status = 'running' AND COALESCE(jules_launched_at, created_at) <= NOW() - INTERVAL ? MINUTE
+  if (sqlNormalized.includes("FROM tasks WHERE status = 'running' AND COALESCE(jules_launched_at, created_at)")) {
     const thresholdMins = params[0] || 30;
     const cutoff = Date.now() - thresholdMins * 60 * 1000;
-    const res = inMemoryDb.tasks.filter(t => t.status === 'running' && t.updated_at && new Date(t.updated_at).getTime() <= cutoff);
+    const res = inMemoryDb.tasks.filter(t => {
+      if (t.status !== 'running') return false;
+      const launchedAt = t.jules_launched_at || t.created_at;
+      return launchedAt && new Date(launchedAt).getTime() <= cutoff;
+    });
     return [[res]];
   }
 

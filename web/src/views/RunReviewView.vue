@@ -62,12 +62,16 @@ const eventPageIndex = ref(0);
 const eventTotal = ref(0);
 const eventLoading = ref(false);
 const eventError = ref('');
+const ACTIVE_RUN_STATUSES = new Set(['queued', 'running', 'verifying']);
+const RUN_POLL_INTERVAL_MS = 2500;
 
 let loadSeq = 0;
 let activeController: AbortController | null = null;
 let attemptLookupSeq = 0;
 let eventSeq = 0;
 let eventController: AbortController | null = null;
+let runPollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollInFlight = false;
 
 const statusLabelMap: Record<string, string> = {
   created: 'Created',
@@ -215,6 +219,61 @@ function resetState() {
   showFullPatch.value = false;
   fullPatchLoading.value = false;
   fullPatchError.value = '';
+  clearRunPoll();
+  pollInFlight = false;
+}
+
+function isActiveRunStatus(status: string | null | undefined) {
+  return Boolean(status && ACTIVE_RUN_STATUSES.has(status));
+}
+
+function clearRunPoll() {
+  if (runPollTimer !== null) {
+    clearTimeout(runPollTimer);
+    runPollTimer = null;
+  }
+}
+
+function scheduleRunPoll() {
+  clearRunPoll();
+  if (!run.value || !isActiveRunStatus(run.value.status)) return;
+  runPollTimer = setTimeout(() => {
+    runPollTimer = null;
+    void pollActiveRun().finally(() => {
+      scheduleRunPoll();
+    });
+  }, RUN_POLL_INTERVAL_MS);
+}
+
+async function pollActiveRun() {
+  if (pollInFlight) return;
+  const repoId = repositoryId.value;
+  const id = runId.value;
+  if (!repoId || !id || !isCurrent(repoId, id) || document.hidden || !run.value || !isActiveRunStatus(run.value.status)) return;
+  pollInFlight = true;
+  const seq = loadSeq;
+  try {
+    const response = await api.getRun(id, repoId);
+    if (seq !== loadSeq || !isCurrent(repoId, id) || !run.value) return;
+    const previousStatus = run.value.status;
+    run.value = response.run;
+    review.value = response.review || review.value;
+    if (previousStatus !== response.run.status) {
+      await loadAll({ silent: true });
+      return;
+    }
+    const eventsResponse = await api.getRunEvents(id, repoId, {
+      limit: eventPageSize.value,
+      offset: eventPageIndex.value * eventPageSize.value
+    });
+    if (seq !== loadSeq || !isCurrent(repoId, id)) return;
+    events.value = eventsResponse.events;
+    eventTotal.value = eventsResponse.pagination?.total ?? eventsResponse.events.length;
+  } catch {
+    // Background refresh failures leave the current view intact; the next tick retries.
+  } finally {
+    pollInFlight = false;
+  }
 }
 
 function isCurrent(repoId: string, id: number) {
@@ -228,7 +287,7 @@ function setupFormDefaults(runValue: RunSummary) {
   if (!correctedInstructions.value) correctedInstructions.value = runValue.taskContract.instructions || '';
 }
 
-async function loadAll() {
+async function loadAll({ silent = false } = {}) {
   if (!repositoryId.value || !runId.value) return;
   const repoId = repositoryId.value;
   const id = runId.value;
@@ -239,10 +298,12 @@ async function loadAll() {
   eventSeq += 1;
   eventController?.abort();
   eventController = null;
-  loading.value = true;
-  loadError.value = '';
-  diffError.value = '';
-  eventError.value = '';
+  if (!silent) {
+    loading.value = true;
+    loadError.value = '';
+    diffError.value = '';
+    eventError.value = '';
+  }
   try {
     const [runResponse, eventsResponse, settingsResponse, diffResult] = await Promise.all([
       api.getRun(id, repoId, { signal: controller.signal }),
@@ -280,10 +341,10 @@ async function loadAll() {
       newerAttemptLoading.value = false;
     }
   } catch (err) {
-    if (seq === loadSeq && isCurrent(repoId, id)) loadError.value = errorMessage(err);
+    if (seq === loadSeq && isCurrent(repoId, id) && !silent) loadError.value = errorMessage(err);
   } finally {
     if (controller === activeController) activeController = null;
-    if (seq === loadSeq) loading.value = false;
+    if (seq === loadSeq && !silent) loading.value = false;
   }
 }
 
@@ -656,6 +717,11 @@ watch([repositoryId, runId], () => {
   loadAll();
 }, { immediate: true });
 
+watch(() => run.value?.status, status => {
+  if (isActiveRunStatus(status)) scheduleRunPoll();
+  else clearRunPoll();
+});
+
 onBeforeUnmount(() => {
   loadSeq += 1;
   activeController?.abort();
@@ -664,6 +730,7 @@ onBeforeUnmount(() => {
   eventSeq += 1;
   eventController?.abort();
   eventController = null;
+  clearRunPoll();
 });
 </script>
 
@@ -678,7 +745,7 @@ onBeforeUnmount(() => {
       <strong>We couldn’t load this task.</strong>
       <span>Your work is unchanged. Check the connection and try again.</span>
       <span class="subtle">Details: {{ loadError }}</span>
-      <button type="button" class="button" @click="loadAll">Try again</button>
+      <button type="button" class="button" @click="loadAll()">Try again</button>
     </div>
 
     <template v-else-if="run">

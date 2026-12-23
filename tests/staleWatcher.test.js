@@ -23,7 +23,7 @@ test('StaleWatcher - detects running tasks older than threshold and alerts', asy
     title: 'Stale Running Task',
     status: 'running',
     jules_session_id: 'session_stale_101',
-    updated_at: staleTime
+    jules_launched_at: staleTime
   });
 
   // Task running for 5 minutes (not stale)
@@ -33,7 +33,7 @@ test('StaleWatcher - detects running tasks older than threshold and alerts', asy
     title: 'Fresh Running Task',
     status: 'running',
     jules_session_id: 'session_fresh_102',
-    updated_at: new Date()
+    jules_launched_at: new Date()
   });
 
   const alertedCount = await checkStaleRunningTasks(30);

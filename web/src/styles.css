@@ -344,6 +344,8 @@ textarea { resize: vertical; width: 100%; }
 .filter-button { border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 0.38rem 0.7rem; font-weight: 600; cursor: pointer; }
 .filter-button[aria-pressed='true'] { background: var(--accent-soft); border-color: #acc9bd; color: var(--accent-strong); }
 .search-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 12rem; flex: 0 1 18rem; }
+.work-search-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.work-search-actions .search-field { flex: 1 1 14rem; }
 .search-field label { font-size: 0.82rem; color: var(--ink-muted); font-weight: 600; }
 .work-list-labels, .work-run-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr) minmax(9rem, 1fr) auto; gap: 0.8rem; align-items: center; }
 .work-list-labels { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); font-weight: 700; padding: 0 0.75rem; }

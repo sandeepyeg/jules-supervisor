@@ -218,7 +218,7 @@ export async function getOldestDailyLaunchCreatedAt() {
  */
 export async function getStaleRunningTasks(thresholdMinutes = 30) {
   const [rows] = await pool.query(
-    "SELECT * FROM tasks WHERE status = 'running' AND updated_at <= NOW() - INTERVAL ? MINUTE",
+    "SELECT * FROM tasks WHERE status = 'running' AND COALESCE(jules_launched_at, created_at) <= NOW() - INTERVAL ? MINUTE",
     [thresholdMinutes]
   );
   return rows;

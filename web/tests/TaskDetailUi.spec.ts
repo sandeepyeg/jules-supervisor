@@ -265,4 +265,106 @@ describe('Task detail UI improvements', () => {
     const followUpLink = wrapper.findAll('a').find(link => link.text().includes('Open attempt 2 (run #204)'));
     expect(followUpLink).toBeTruthy();
   });
+
+  it('auto-refreshes an active run and stops polling once it reaches review_ready', async () => {
+    vi.useFakeTimers();
+    try {
+      let runFetches = 0;
+      const runningRun = {
+        ...permitDemo.attempts[0].run,
+        id: 301,
+        repositoryId: REPO,
+        status: 'running' as const,
+        checks: [],
+        question: null,
+        outcomeSummary: null
+      };
+      const readyRun = {
+        ...runningRun,
+        status: 'review_ready' as const,
+        patchDigest: permitDemo.attempts[1].run.patchDigest,
+        changedFiles: ['src/form.js']
+      };
+      const manifest = {
+        runId: 301,
+        attempt: 1,
+        taskRef: runningRun.taskRef,
+        candidateRevision: null,
+        candidatePatchDigest: readyRun.patchDigest,
+        changedFiles: ['src/form.js'],
+        files: [{
+          path: 'src/form.js',
+          binary: false,
+          previewText: 'diff --git a/src/form.js b/src/form.js\n--- a/src/form.js\n+++ b/src/form.js\n@@ -1 +1 @@\n-old\n+new',
+          previewTruncated: false,
+          totalChars: 100,
+          fullAvailable: true
+        }],
+        fullPatchChars: 100,
+        fullAvailable: true
+      };
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost');
+        if (url.pathname === '/api/runs/301') {
+          runFetches += 1;
+          const current = runFetches === 1 ? runningRun : readyRun;
+          const isReady = runFetches > 1;
+          return json(200, {
+            run: current,
+            review: {
+              gate: {
+                passed: isReady,
+                code: isReady ? 'ready' : 'pending',
+                reasons: [],
+                requiredChecks: ['tests', 'api-contract'],
+                missing: [],
+                stale: [],
+                failed: [],
+                candidate: { revision: null, patchDigest: current.patchDigest }
+              },
+              approval: null,
+              publication: null,
+              canApprove: isReady,
+              canPublish: false,
+              disabledReason: isReady ? null : { code: 'RUN_NOT_REVIEW_READY', message: 'Run is still active' }
+            }
+          });
+        }
+        if (url.pathname === '/api/runs/301/events') {
+          return json(200, { runId: 301, events: [], pagination: { limit: 20, offset: 0, total: 0, nextOffset: null } });
+        }
+        if (url.pathname === `/api/repositories/${encodeURIComponent(REPO)}/runner-settings`) {
+          return json(200, { settings });
+        }
+        if (url.pathname === '/api/runs/301/diff') {
+          return json(200, manifest);
+        }
+        return json(404, { error: `Unhandled ${url.pathname}`, code: 'TEST_NOT_FOUND' });
+      }));
+
+      const router = createRouter({ history: createMemoryHistory(), routes });
+      await router.push(`/projects/${encodeURIComponent(REPO)}/runs/301`);
+      await router.isReady();
+      const wrapper = mount(RunReviewView, { global: { plugins: [router] } });
+      await flushPromises();
+      expect(wrapper.text()).toContain('Agent working on the approved scope');
+      expect(runFetches).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(2600);
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(0);
+      await flushPromises();
+      expect(runFetches).toBeGreaterThanOrEqual(2);
+      expect(wrapper.text()).toContain('Ready for review');
+      expect(wrapper.text()).toContain('Approve candidate');
+
+      const fetchesAfterReady = runFetches;
+      await vi.advanceTimersByTimeAsync(8000);
+      await flushPromises();
+      expect(runFetches).toBe(fetchesAfterReady);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -23,6 +23,13 @@ const currentRepositoryId = computed(() => {
 const projectTarget = computed(() => currentRepositoryId.value
   ? { name: 'project', params: { repositoryId: currentRepositoryId.value } }
   : { name: 'project' });
+const planningTarget = computed(() => currentRepositoryId.value
+  ? { name: 'planning', params: { repositoryId: currentRepositoryId.value } }
+  : { name: 'planning' });
+const settingsTarget = computed(() => currentRepositoryId.value
+  ? { name: 'settings', params: { repositoryId: currentRepositoryId.value } }
+  : { name: 'project' });
+const isWorkSection = computed(() => ['project', 'run-review'].includes(String(route.name || '')));
 
 function switchRepository(repositoryId: string) {
   if (!repositoryId) return;
@@ -121,10 +128,11 @@ onBeforeUnmount(() => {
         <img class="brand-mark" :src="brandMark" alt="" width="40" height="40" />
         <span><strong>Agent Supervisor</strong></span>
       </RouterLink>
-      <RouterLink v-if="!taskShell" :to="projectTarget" class="nav-pill" active-class="active">
-        Work
-      </RouterLink>
-      <span v-if="taskShell" class="context-label">Task detail</span>
+      <nav class="workspace-nav" aria-label="Workspace navigation">
+        <RouterLink :to="projectTarget" class="nav-pill" :class="{ active: isWorkSection }">Work</RouterLink>
+        <RouterLink :to="planningTarget" class="nav-pill" active-class="active">Planning</RouterLink>
+        <RouterLink :to="settingsTarget" class="nav-pill" active-class="active">Project settings</RouterLink>
+      </nav>
       <div class="header-right">
         <div v-if="session.repositories.length || currentRepositoryId" class="project-select-wrap">
           <label for="header-repo-select" class="sr-only">Current project</label>

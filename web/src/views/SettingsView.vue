@@ -195,8 +195,15 @@ watch(repositoryId, (next, previous) => {
     <div v-if="message" class="success-note" role="status">{{ message }}</div>
 
     <template v-if="repository">
+      <div class="settings-summary-strip" aria-label="Project configuration summary">
+        <div class="settings-summary-item"><span>Repository</span><strong>{{ repository.repositoryId }}</strong></div>
+        <div class="settings-summary-item"><span>GitHub</span><strong>{{ repository.githubConfigured ? 'Configured' : 'Missing' }}</strong></div>
+        <div class="settings-summary-item"><span>Default runner</span><strong>{{ repository.defaultRunner || 'Not set' }}</strong></div>
+        <div class="settings-summary-item"><span>Publish target</span><strong>{{ repository.publicationPolicy.allowedBaseBranches.join(', ') || 'Not set' }}</strong></div>
+        <div class="settings-summary-item"><span>Model routing</span><strong>{{ routingMode }}</strong></div>
+      </div>
       <div class="settings-grid">
-        <section class="card" aria-labelledby="connection-heading">
+        <section class="card settings-card" aria-labelledby="connection-heading">
           <h2 id="connection-heading">Repository connection</h2>
           <p class="subtle">{{ repository.githubConfigured ? 'Configured on the server; verify identity and permissions.' : 'Server-side GitHub configuration is missing or does not match this project.' }}</p>
           <button type="button" class="button" :disabled="verifying" @click="verifyRepository">
@@ -210,7 +217,7 @@ watch(repositoryId, (next, previous) => {
 
         <RunnerSettings :settings="repository" :saving="savingRunner" @save="saveRunnerSettings" />
 
-        <section class="card" aria-labelledby="publication-settings-heading">
+        <section class="card settings-card" aria-labelledby="publication-settings-heading">
           <h2 id="publication-settings-heading">Publishing target</h2>
           <p class="subtle">Only allowed non-protected branches can receive draft PRs. main, master and develop are rejected. Merging remains manual.</p>
           <div class="field-row">
@@ -223,7 +230,7 @@ watch(repositoryId, (next, previous) => {
           </button>
         </section>
 
-        <section class="card" aria-labelledby="routing-settings-heading">
+        <section class="card settings-card settings-card-wide" aria-labelledby="routing-settings-heading">
           <h2 id="routing-settings-heading">Model routing and fallback</h2>
           <p class="subtle">Optional policy for choosing among ready runners. Manual selection stays authoritative; fallback never auto-approves or publishes.</p>
           <div class="field-row">
@@ -264,7 +271,7 @@ watch(repositoryId, (next, previous) => {
           </button>
         </section>
 
-        <section class="card" aria-labelledby="checks-info-heading">
+        <section class="card settings-card" aria-labelledby="checks-info-heading">
           <h2 id="checks-info-heading">Checks</h2>
           <p class="subtle">Checks run independently after the agent finishes: ordinary tests and the API contract.</p>
           <details>

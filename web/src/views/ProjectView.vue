@@ -327,13 +327,6 @@ onBeforeUnmount(() => {
       <p v-if="runsTotal > runs.length" class="subtle work-load-note">
         Loaded the {{ runs.length }} most recent of {{ runsTotal }} tasks. Search and filters cover only the loaded tasks.
       </p>
-      <div class="work-footer-links">
-        <span class="work-secondary">
-          <RouterLink :to="planningTarget">Planning</RouterLink>
-          <span aria-hidden="true">·</span>
-          <RouterLink :to="settingsTarget">Project settings</RouterLink>
-        </span>
-      </div>
     </template>
   </div>
 </template>

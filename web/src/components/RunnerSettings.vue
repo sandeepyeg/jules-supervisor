@@ -56,19 +56,20 @@ function save() {
     <p class="subtle">Choose enabled runners and a required default for {{ settings.repositoryId }}. Secret fields are never accepted or returned.</p>
     <div class="settings-list">
       <div v-for="runner in settings.runners" :key="runner.id" class="settings-runner">
-        <label>
-          <input
-            type="checkbox"
-            :checked="form.enabledRunners.includes(runner.id)"
-            :disabled="saving"
-            @change="toggleRunner(runner.id, ($event.target as HTMLInputElement).checked)"
-          />
-          <strong>{{ runner.displayName }}</strong>
-          <code>{{ runner.id }}</code>
-        </label>
-        <span class="readiness" :class="runner.ready ? 'ready' : 'not-ready'">
-          {{ runner.ready ? `Ready · ${runner.version}` : (runner.reason || 'Not ready') }}
-        </span>
+        <div class="runner-main">
+          <label>
+            <input
+              type="checkbox"
+              :checked="form.enabledRunners.includes(runner.id)"
+              :disabled="saving"
+              @change="toggleRunner(runner.id, ($event.target as HTMLInputElement).checked)"
+            />
+            <span><strong>{{ runner.displayName }}</strong> <code>{{ runner.id }}</code></span>
+          </label>
+          <span class="readiness" :class="runner.ready ? 'ready' : 'not-ready'">
+            {{ runner.ready ? `Ready · ${runner.version}` : (runner.reason || 'Not ready') }}
+          </span>
+        </div>
         <label class="default-choice">
           <input
             type="radio"

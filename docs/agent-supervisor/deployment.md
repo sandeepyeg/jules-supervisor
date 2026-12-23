@@ -6,7 +6,7 @@
 - The supplied **Dockerfile** builds a multi-stage image:
   1. installs `web/` dependencies and runs the Vite production build;
   2. installs production backend dependencies;
-  3. serves the Express API, legacy dashboard at `/`, and built Vue app at `/app/`.
+  3. serves the Express API and built Vue app at `/app/` (with `/` redirecting to `/app/`).
 - The container listens on **`PORT=3000`** by default. Compose maps host **`8084`** to container **`3000`** (`8084:3000`). The MySQL Compose service maps host **`3307`** to container **`3306`**.
 - The image has a `HEALTHCHECK` against `/health`. `docker compose up` waits for the MySQL healthcheck before starting the app. Compose injects `DB_HOST=db`/`DB_PORT=3306`; real process environment variables take precedence over local `.env` values.
 
@@ -29,7 +29,7 @@ curl -fsS http://127.0.0.1:8084/health
 curl -fsS -H "x-portal-key: $PORTAL_SECRET" http://127.0.0.1:8084/api/phases
 ```
 
-Open `http://127.0.0.1:8084/app/` for the private operator workspace and `/` for the legacy dashboard. The public site/demo is now a separate static artifact (`web/dist-public`, built with `npm run web:public:build` and deployed separately; see [`docs/public-site-deployment.md`](../public-site-deployment.md)); old `/app/demo` and other former public paths redirect to the gated operator workspace.
+Open `http://127.0.0.1:8084/app/` for the private operator workspace; `/` redirects to `/app/`. The public site/demo is a separate static artifact (`web/dist-public`, built with `npm run web:public:build` and deployed separately; see [`docs/public-site-deployment.md`](../public-site-deployment.md)); old `/app/demo` and other former public paths redirect to the gated operator workspace.
 
 For non-Compose local runs (`npm start`), configure MySQL in `.env` and use `DB_HOST=127.0.0.1`, `DB_PORT=3307` with the Compose `db` service alone (`docker compose up -d db`).
 

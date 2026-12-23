@@ -46,15 +46,12 @@ if (fs.existsSync(path.join(webDistDir, 'assets'))) {
 // Strict Express-level request blocker to prevent sensitive/config file exposure and directory traversal
 app.use(securityBlocker);
 
-// Serve legacy web portal at / (kept until the new flow is verified/cut over)
+// Redirect the former legacy root portal to the current Vue app.
 app.get('/', (req, res) => {
-  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.sendFile(path.join(__dirname, 'src/portal/index.html'));
+  res.redirect(302, '/app/');
 });
 
-// Serve the new Vue app under /app, including client-side routes and public
-// homepage/demo. Account onboarding does not exist yet, so it stays separate
-// from the legacy root UI until cutover.
+// Serve the Vue app under /app, including client-side routes.
 app.get(['/app', '/app/*'], (req, res) => {
   const indexPath = path.join(webDistDir, 'index.html');
   if (!fs.existsSync(indexPath)) {

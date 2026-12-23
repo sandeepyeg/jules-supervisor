@@ -12,9 +12,8 @@ Build and serve these artifacts separately. Express serves the private operator 
 | Operator entry | Private host `/app/` | Redirects to `/app/projects`; sign-in when unauthenticated |
 | Operator workspace | `/app/projects/:repositoryId?` | Portal key (`x-portal-key` = `PORTAL_SECRET`), server API |
 | Run review | `/app/projects/:repositoryId/runs/:runId` | Portal key, server API |
-| Legacy dashboard | `/` | Existing legacy portal/auth; kept until cutover |
 
-The old private-app `/app/demo` and `/app/connect` routes redirect to the operator workspace; they no longer serve a public demo or setup page. Unauthenticated operator deep links show sign-in and preserve the destination. API access uses `x-portal-key`; the shared portal secret is not individual identity or RBAC. The legacy dashboard remains at `/`. Publish only `web/dist-public` on the public host, never the private build or repository root.
+The old private-app `/app/demo` and `/app/connect` routes redirect to the operator workspace; they no longer serve a public demo or setup page. Unauthenticated operator deep links show sign-in and preserve the destination. API access uses `x-portal-key`; the shared portal secret is not individual identity or RBAC. The former legacy root portal is removed; `/` redirects to `/app/`. Publish only `web/dist-public` on the public host, never the private build or repository root.
 
 ## Logs and evidence
 
@@ -48,7 +47,7 @@ The old private-app `/app/demo` and `/app/connect` routes redirect to the operat
    ```bash
    AGENT_LEGACY_JULES_ENABLED=false
    ```
-   Historical rows (`tasks`, `jules_session_id`, `phases`, `qa_log`) remain readable. The legacy dashboard remains at `/`.
+   Historical rows (`tasks`, `jules_session_id`, `phases`, `qa_log`) remain readable. The former legacy root dashboard is removed; `/` redirects to `/app/`.
 6. **Start the new worker** (only after settings are configured):
    ```bash
    AGENT_WORKER_ENABLED=true

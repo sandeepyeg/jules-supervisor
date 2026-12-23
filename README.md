@@ -1,6 +1,6 @@
 # Agent Supervisor (formerly Jules Supervisor)
 
-Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, the legacy browser dashboard, and the new self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
+Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, and the self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
 
 For current implementation status, validation limits, remaining work and archived plans, see the [project handoff](./docs/agent-supervisor/project-handoff.md).
 
@@ -20,7 +20,7 @@ npm run web:build
 npm run web:public:build
 ```
 
-After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for the private operator workspace (the legacy public homepage/demo routes there redirect to Work/sign-in); the original legacy dashboard remains at `/`. Preview the separate static public build with `npm run web:public:preview` (see [`docs/public-site-deployment.md`](./docs/public-site-deployment.md)).
+After configuring `.env` and starting MySQL, run `npm start`. Open `/app/` for the private operator workspace (`/` redirects there, and the former public homepage/demo routes redirect to Work/sign-in). Preview the separate static public build with `npm run web:public:preview` (see [`docs/public-site-deployment.md`](./docs/public-site-deployment.md)).
 
 > **Google Jules wind-down:** Google made Jules read-only after November 11, 2026 and listed December 31, 2026 as the service wind-down date. The original supervisor requires Jules to launch coding sessions, so its legacy release cannot launch new agent work after that cutoff. Existing code, branches, and pull requests remain in GitHub. Google provides an export for Jules session history and settings. [Google Jules wind-down and export instructions](https://jules.google/docs/changelog#jules-turndown)
 
@@ -139,14 +139,13 @@ jules-supervisor/
 │   ├── api/          # Express routers, auth, webhook and request blocking
 │   ├── core/         # orchestration, polling, task flow and PR review logic
 │   ├── db/           # MySQL connection, schema and queries
-│   ├── portal/       # browser dashboard
 │   └── services/     # Jules, GitHub, AI and Telegram service clients
 └── tests/            # safety, security, dependency and system tests
 ```
 
-## Run the legacy dashboard locally
+## Run locally
 
-Use this setup to inspect the original application. It depends on the legacy Jules API for session operations.
+Use this setup to run the local operator app. Historical Jules records remain readable in the database, while the former legacy browser dashboard has been removed.
 
 ### 1. Install dependencies
 
@@ -174,11 +173,13 @@ docker compose up -d db
 npm run dev
 ```
 
-Open the dashboard at:
+Open the operator app at:
 
 ```text
-http://localhost:3000
+http://localhost:3000/app/
 ```
+
+The root URL redirects to `/app/`.
 
 ## Environment Variables
 

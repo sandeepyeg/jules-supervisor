@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '../api';
 import type {
@@ -11,6 +11,8 @@ import type {
   RunSummary
 } from '../types';
 import StatusBadge from '../components/StatusBadge.vue';
+import OutcomeMarkdown from '../components/OutcomeMarkdown.vue';
+import { parseUnifiedDiff } from '../diff';
 
 const route = useRoute();
 const router = useRouter();
@@ -42,6 +44,10 @@ const prBody = ref('');
 const correctionOpen = ref(false);
 const correctedInstructions = ref('');
 const correctedRunId = ref<number | null>(null);
+const correctionError = ref('');
+const correctionInstructionsEl = ref<HTMLTextAreaElement | null>(null);
+const newerAttempt = ref<RunSummary | null>(null);
+const newerAttemptLoading = ref(false);
 const humanResponse = ref('');
 const answerError = ref('');
 const reconcileNote = ref('');
@@ -49,9 +55,18 @@ const fullPatchText = ref('');
 const showFullPatch = ref(false);
 const fullPatchLoading = ref(false);
 const fullPatchError = ref('');
+const EVENT_PAGE_SIZE_OPTIONS = [10, 20, 50];
+const eventPageSize = ref(20);
+const eventPageIndex = ref(0);
+const eventTotal = ref(0);
+const eventLoading = ref(false);
+const eventError = ref('');
 
 let loadSeq = 0;
 let activeController: AbortController | null = null;
+let attemptLookupSeq = 0;
+let eventSeq = 0;
+let eventController: AbortController | null = null;
 
 const statusLabelMap: Record<string, string> = {
   created: 'Created',
@@ -99,6 +114,34 @@ const previewNotice = computed(() => {
     : `Preview truncated for ${file.path}. Showing ${shown} of ${file.totalChars} characters. Inspect or download the full patch before approving.`;
 });
 
+const parsedDiff = computed(() => parseUnifiedDiff(displayedDiff.value));
+
+const diffFileStats = computed(() => {
+  const stats: Record<string, { additions: number; deletions: number }> = {};
+  for (const file of diffManifest.value?.files || []) {
+    if (file.binary) continue;
+    const parsed = parseUnifiedDiff(file.previewText || '');
+    stats[file.path] = { additions: parsed.additions, deletions: parsed.deletions };
+  }
+  return stats;
+});
+
+const currentFileStats = computed(() => ({
+  additions: parsedDiff.value.additions,
+  deletions: parsedDiff.value.deletions
+}));
+
+const eventPageCount = computed(() => Math.max(1, Math.ceil(eventTotal.value / eventPageSize.value)));
+const eventRangeLabel = computed(() => {
+  if (eventTotal.value === 0) return 'No events';
+  const start = eventPageIndex.value * eventPageSize.value + 1;
+  const end = Math.min(start + events.value.length - 1, eventTotal.value);
+  return `Showing ${start}–${end} of ${eventTotal.value}`;
+});
+const failedCheckKeys = computed(() => (run.value?.checks || [])
+  .filter(check => check.status === 'failed' || check.status === 'error')
+  .map(check => check.checkKey));
+
 function isAbortError(err: unknown) {
   return err instanceof Error && err.name === 'AbortError';
 }
@@ -117,8 +160,19 @@ function resetState() {
   loadSeq += 1;
   activeController?.abort();
   activeController = null;
+  attemptLookupSeq += 1;
+  newerAttempt.value = null;
+  newerAttemptLoading.value = false;
+  eventSeq += 1;
+  eventController?.abort();
+  eventController = null;
   run.value = null;
   events.value = [];
+  eventPageSize.value = 20;
+  eventPageIndex.value = 0;
+  eventTotal.value = 0;
+  eventLoading.value = false;
+  eventError.value = '';
   review.value = null;
   settings.value = null;
   diffManifest.value = null;
@@ -142,6 +196,7 @@ function resetState() {
   correctionOpen.value = false;
   correctedInstructions.value = '';
   correctedRunId.value = null;
+  correctionError.value = '';
   humanResponse.value = '';
   answerError.value = '';
   reconcileNote.value = '';
@@ -170,13 +225,17 @@ async function loadAll() {
   activeController?.abort();
   const controller = new AbortController();
   activeController = controller;
+  eventSeq += 1;
+  eventController?.abort();
+  eventController = null;
   loading.value = true;
   loadError.value = '';
   diffError.value = '';
+  eventError.value = '';
   try {
     const [runResponse, eventsResponse, settingsResponse, diffResult] = await Promise.all([
       api.getRun(id, repoId, { signal: controller.signal }),
-      api.getRunEvents(id, repoId, { limit: 200, signal: controller.signal }),
+      api.getRunEvents(id, repoId, { limit: eventPageSize.value, offset: 0, signal: controller.signal }),
       api.getRunnerSettings(repoId, { signal: controller.signal }),
       api.getRunDiff(id, repoId, { signal: controller.signal })
         .then(manifest => ({ manifest, error: null as unknown }))
@@ -186,6 +245,9 @@ async function loadAll() {
     run.value = runResponse.run;
     review.value = runResponse.review || null;
     events.value = eventsResponse.events;
+    eventTotal.value = eventsResponse.pagination?.total ?? eventsResponse.events.length;
+    eventPageIndex.value = 0;
+    eventLoading.value = false;
     settings.value = settingsResponse.settings;
     diffManifest.value = diffResult.manifest;
     selectedFileIndex.value = 0;
@@ -199,12 +261,91 @@ async function loadAll() {
       }
     }
     setupFormDefaults(run.value);
+    if (run.value.status === 'blocked') {
+      void lookupNewerAttempt(repoId, id);
+    } else {
+      attemptLookupSeq += 1;
+      newerAttempt.value = null;
+      newerAttemptLoading.value = false;
+    }
   } catch (err) {
     if (seq === loadSeq && isCurrent(repoId, id)) loadError.value = errorMessage(err);
   } finally {
     if (controller === activeController) activeController = null;
     if (seq === loadSeq) loading.value = false;
   }
+}
+
+async function lookupNewerAttempt(repoId: string, id: number, force = false) {
+  const blocked = run.value;
+  if (!blocked || blocked.status !== 'blocked') {
+    newerAttempt.value = null;
+    return;
+  }
+  if (newerAttemptLoading.value && !force) return;
+  const seq = ++attemptLookupSeq;
+  newerAttemptLoading.value = true;
+  try {
+    const result = await api.listRuns(repoId, { limit: 200 });
+    if (seq !== attemptLookupSeq || !isCurrent(repoId, id)) return;
+    const candidates = result.runs
+      .filter(item => item.taskRef === blocked.taskRef && Number(item.attempt) > Number(blocked.attempt))
+      .sort((a, b) => Number(b.attempt) - Number(a.attempt));
+    const next = candidates.find(item => item.parentRunId === blocked.id) || candidates[0] || null;
+    newerAttempt.value = next;
+    if (next) correctionOpen.value = false;
+  } catch {
+    if (seq === attemptLookupSeq) newerAttempt.value = null;
+  } finally {
+    if (seq === attemptLookupSeq) newerAttemptLoading.value = false;
+  }
+}
+
+async function toggleCorrection() {
+  correctionOpen.value = !correctionOpen.value;
+  correctionError.value = '';
+  if (correctionOpen.value) {
+    await nextTick();
+    correctionInstructionsEl.value?.focus();
+    correctionInstructionsEl.value?.scrollIntoView?.({ block: 'nearest' });
+  }
+}
+
+async function loadEventsPage(pageIndex: number) {
+  const repoId = repositoryId.value;
+  const id = runId.value;
+  if (!repoId || !id) return;
+  const safePage = Math.max(0, pageIndex);
+  const seq = ++eventSeq;
+  eventController?.abort();
+  const controller = new AbortController();
+  eventController = controller;
+  eventLoading.value = true;
+  eventError.value = '';
+  try {
+    const response = await api.getRunEvents(id, repoId, {
+      limit: eventPageSize.value,
+      offset: safePage * eventPageSize.value,
+      signal: controller.signal
+    });
+    if (seq !== eventSeq || !isCurrent(repoId, id)) return;
+    events.value = response.events;
+    eventTotal.value = response.pagination?.total ?? response.events.length;
+    eventPageIndex.value = Math.floor((response.pagination?.offset ?? safePage * eventPageSize.value) / eventPageSize.value);
+  } catch (err) {
+    if (seq === eventSeq && isCurrent(repoId, id) && !isAbortError(err)) eventError.value = errorMessage(err);
+  } finally {
+    if (controller === eventController) eventController = null;
+    if (seq === eventSeq && isCurrent(repoId, id)) eventLoading.value = false;
+  }
+}
+
+function changeEventPageSize(event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value);
+  if (!EVENT_PAGE_SIZE_OPTIONS.includes(value)) return;
+  eventPageSize.value = value;
+  eventPageIndex.value = 0;
+  loadEventsPage(0);
 }
 
 async function runAction(name: string, action: () => Promise<void>) {
@@ -378,16 +519,30 @@ function createCorrectedAttempt() {
   return runAction('corrected-attempt', async () => {
     const blocked = run.value!;
     const attempt = Number(blocked.attempt) + 1;
-    const result = await api.launchRun({
-      task: { ...blocked.taskContract, instructions: correctedInstructions.value.trim() || blocked.taskContract.instructions || '' },
-      attempt,
-      parentRunId: blocked.id,
-      launchKey: `corrected:${blocked.id}:${attempt}`,
-      runnerSelection: { runnerId: blocked.runner.id }
-    });
-    if (!isCurrent(repoId, id)) return;
-    correctedRunId.value = result.run.id;
-    message.value = `Started corrected attempt ${result.run.attempt} (run #${result.run.id}); blocked run #${blocked.id} remains in history.`;
+    correctionError.value = '';
+    try {
+      const result = await api.launchRun({
+        task: { ...blocked.taskContract, instructions: correctedInstructions.value.trim() || blocked.taskContract.instructions || '' },
+        attempt,
+        parentRunId: blocked.id,
+        launchKey: `corrected:${blocked.id}:${attempt}`,
+        runnerSelection: { runnerId: blocked.runner.id }
+      });
+      if (!isCurrent(repoId, id)) return;
+      correctedRunId.value = result.run.id;
+      newerAttempt.value = result.run;
+      correctionOpen.value = false;
+      message.value = `Started corrected attempt ${result.run.attempt} (run #${result.run.id}); blocked run #${blocked.id} remains in history.`;
+    } catch (err) {
+      if (err instanceof ApiError && ['DUPLICATE_RUN_LAUNCH', 'ACTIVE_ATTEMPT_EXISTS'].includes(err.code)) {
+        await lookupNewerAttempt(repoId, id, true);
+        if (newerAttempt.value) {
+          correctionError.value = `Attempt ${attempt} already exists (run #${newerAttempt.value.id}). Open that attempt to continue.`;
+          return;
+        }
+      }
+      throw err;
+    }
   });
 }
 
@@ -402,25 +557,63 @@ function refreshPublication() {
   });
 }
 
+function eventPayload(event: RunEvent) {
+  return (event.payload || {}) as Record<string, any>;
+}
+
 function eventLabel(event: RunEvent) {
   const type = event.type;
+  const p = eventPayload(event);
+  const selection = p.selectionSource
+    ? ` · ${p.runnerId}@${p.runnerVersion || 'unknown'} (${p.selectionSource === 'manual_override' ? 'manual selection' : 'project default'})`
+    : '';
   const labels: Record<string, string> = {
-    'run.created': 'Run created',
-    'run.queued': 'Task queued',
-    'run.running': 'Agent started working',
+    'run.created': `Run created${selection}`,
+    'run.queued': 'Task queued for a worker',
+    'run.running': p.workerId ? `Agent claimed by ${p.workerId}` : 'Agent started working',
     'run.verifying': 'Independent checks started',
     'run.review_ready': 'Checks completed — ready for human review',
-    'run.blocked': 'Attempt needs a correction',
+    'run.blocked': `Blocked · ${Array.isArray(p.reasons) && p.reasons.length ? p.reasons.join(', ') : p.gateCode || 'checks failed'}`,
     'run.interrupted': 'Worker stopped — reconciliation required',
     'run.cancelled': 'Run cancelled',
-    'run.reconciled': 'Interrupted run reconciled',
+    'run.reconciled': `Interrupted run reconciled (${p.action || 'retry'})`,
     'run.candidate_changed': 'Candidate changed; approval invalidated',
-    'runner.result': 'Agent finished',
-    'check.result': 'Check result recorded',
-    'review.approved': 'Human reviewer approved the candidate',
-    'publication.draft_created': 'Draft PR opened'
+    'runner.started': p.message || 'Agent runner started',
+    'runner.message': p.message || 'Agent message',
+    'runner.tool': p.message || (p.data?.tool ? `Used tool ${p.data.tool}` : 'Agent used a tool'),
+    'runner.file_change': p.message || (p.data?.tool && p.data?.path ? `${p.data.tool} ${p.data.path}` : 'Agent changed a file'),
+    'runner.result': `Agent finished · ${p.outcome || 'completed'}`,
+    'check.result': `Check ${p.checkKey || 'check'} ${p.status || 'recorded'}`,
+    'review.approved': `Human reviewer approved the candidate${p.actor ? ` (${p.actor})` : ''}`,
+    'publication.draft_created': `Draft PR${p.prNumber ? ` #${p.prNumber}` : ''} opened${p.baseBranch ? ` against ${p.baseBranch}` : ''}`
   };
   return labels[type] || type.replace(/[._]/g, ' ');
+}
+
+function eventTone(event: RunEvent): 'ok' | 'danger' | 'active' | 'tool' | 'message' | 'neutral' {
+  const type = event.type;
+  if (type === 'check.result') return eventPayload(event).status === 'passed' ? 'ok' : 'danger';
+  if (['run.review_ready', 'review.approved', 'publication.draft_created'].includes(type)) return 'ok';
+  if (['run.blocked', 'run.failed', 'run.cancelled', 'run.interrupted', 'run.candidate_changed'].includes(type) || type.startsWith('publication.fail')) return 'danger';
+  if (['run.queued', 'run.running', 'run.verifying'].includes(type)) return 'active';
+  if (['runner.tool', 'runner.file_change', 'runner.started'].includes(type)) return 'tool';
+  if (type === 'runner.message') return 'message';
+  return 'neutral';
+}
+
+function eventIcon(event: RunEvent) {
+  const tone = eventTone(event);
+  if (tone === 'ok') return '✓';
+  if (tone === 'danger') return '!';
+  if (tone === 'active') return '●';
+  if (tone === 'tool') return '▸';
+  if (tone === 'message') return '…';
+  return '•';
+}
+
+function formatEventTime(value: string | null | undefined) {
+  if (!value) return 'Time not recorded';
+  return value.replace('T', ' ').replace(/\.\d+Z$/, 'Z');
 }
 
 function checkDetail(check: NonNullable<RunSummary['checks']>[number]) {
@@ -436,15 +629,15 @@ onBeforeUnmount(() => {
   loadSeq += 1;
   activeController?.abort();
   activeController = null;
+  attemptLookupSeq += 1;
+  eventSeq += 1;
+  eventController?.abort();
+  eventController = null;
 });
 </script>
 
 <template>
   <div class="page task-detail-page">
-    <div class="back-row">
-      <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
-    </div>
-
     <div v-if="loading" class="card" role="status" aria-live="polite">
       <h1>Loading task…</h1>
       <p class="subtle">Fetching run summary, checks and candidate diff.</p>
@@ -464,19 +657,38 @@ onBeforeUnmount(() => {
           <h1>{{ title }}</h1>
           <p class="subtle">{{ run.repositoryId }} · {{ run.runner.id }}@{{ run.runner.version || 'unknown' }} · {{ run.runner.selectionSource === 'manual_override' ? 'manual selection' : 'project default' }}</p>
         </div>
-        <StatusBadge :status="statusKey" />
+        <div class="task-header-side">
+          <StatusBadge :status="statusKey" />
+          <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
+        </div>
       </header>
 
       <div v-if="message" class="success-note" role="status">{{ message }}</div>
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
 
       <section class="card task-action-strip" aria-label="Next action">
-        <div>
+        <div class="next-action-content">
           <p class="eyebrow">Next action</p>
-          <strong v-if="run.status === 'blocked'">Needs a correction · {{ run.outcomeSummary || 'Checks failed for the current candidate.' }}</strong>
-          <strong v-else-if="run.status === 'needs_input'">Needs your answer · {{ run.question || 'The agent asked a question.' }}</strong>
+          <template v-if="run.status === 'blocked'">
+            <strong>Needs a correction</strong>
+            <p class="next-action-text">
+              <template v-if="failedCheckKeys.length">Failed checks: <code v-for="key in failedCheckKeys" :key="key" class="failed-check-chip">{{ key }}</code>. </template>
+              <template v-else>Checks failed for the current candidate. </template>
+              <template v-if="newerAttempt">A newer attempt already exists (attempt {{ newerAttempt.attempt }}, run #{{ newerAttempt.id }}); continue from it instead of creating a duplicate.</template>
+              <template v-else>Review the failed check, adjust the instructions, and start a corrected attempt. The blocked attempt stays in history.</template>
+            </p>
+          </template>
+          <template v-else-if="run.status === 'needs_input'">
+            <strong>Needs your answer</strong>
+            <OutcomeMarkdown v-if="run.question" :text="run.question" class="next-action-markdown" />
+            <p v-else class="next-action-text">The agent asked a question.</p>
+          </template>
           <strong v-else-if="run.status === 'interrupted'">Worker stopped — confirm before retry.</strong>
-          <strong v-else-if="run.status === 'failed'">Attempt failed · {{ run.terminalReason || run.outcomeSummary || 'See details.' }}</strong>
+          <template v-else-if="run.status === 'failed'">
+            <strong>Attempt failed</strong>
+            <OutcomeMarkdown v-if="run.outcomeSummary" :text="run.outcomeSummary" class="next-action-markdown" />
+            <p v-else class="next-action-text">{{ run.terminalReason || 'See details.' }}</p>
+          </template>
           <strong v-else-if="run.status === 'cancelled'">Run cancelled.</strong>
           <strong v-else-if="isPublished">Draft PR #{{ publication?.prNumber }} opened against {{ publication?.baseBranch }}. Merging remains manual.</strong>
           <strong v-else-if="isApproved">Approved for draft publication · publishing creates one draft PR and does not merge.</strong>
@@ -486,7 +698,12 @@ onBeforeUnmount(() => {
         </div>
         <div class="button-row">
           <template v-if="run.status === 'blocked'">
-            <button type="button" class="button primary" @click="correctionOpen = !correctionOpen">{{ correctionOpen ? 'Hide correction form' : 'Create corrected attempt' }}</button>
+            <RouterLink v-if="newerAttempt" class="button primary" :to="{ name: 'run-review', params: { repositoryId, runId: newerAttempt.id } }">
+              Open attempt {{ newerAttempt.attempt }} (run #{{ newerAttempt.id }})
+            </RouterLink>
+            <button v-else type="button" class="button primary" :disabled="newerAttemptLoading || Boolean(busyAction)" @click="toggleCorrection">
+              {{ newerAttemptLoading ? 'Checking attempts…' : (correctionOpen ? 'Hide correction form' : 'Create corrected attempt') }}
+            </button>
             <button type="button" class="button" @click="openTab('checks')">View failed check</button>
           </template>
           <template v-else-if="run.status === 'needs_input'">
@@ -510,16 +727,23 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section v-if="correctionOpen && run.status === 'blocked'" class="card action-panel-wide" aria-labelledby="correction-heading">
-        <h2 id="correction-heading">Create corrected attempt (attempt {{ run.attempt + 1 }})</h2>
-        <p class="subtle">Uses the same task and base revision. This blocked attempt stays in history as the parent run.</p>
+      <section v-if="correctionOpen && run.status === 'blocked' && !newerAttempt" class="card action-panel-wide correction-panel" aria-labelledby="correction-heading">
+        <h2 id="correction-heading">Start corrected attempt {{ run.attempt + 1 }}</h2>
+        <p class="subtle">This queues a fresh attempt for the same task, approved scope, check profile and base revision. Blocked run #{{ run.id }} remains in history as the parent run.</p>
+        <ol class="correction-flow-list">
+          <li>Explain what failed and what the agent should change.</li>
+          <li>Start the attempt — it will appear in Work and here as the newer attempt.</li>
+          <li>When it finishes, review its new checks and candidate before approving.</li>
+        </ol>
         <div class="field-row">
           <label for="corrected-instructions">Corrected instructions</label>
-          <textarea id="corrected-instructions" v-model="correctedInstructions" rows="4"></textarea>
+          <textarea id="corrected-instructions" ref="correctionInstructionsEl" v-model="correctedInstructions" rows="4" aria-describedby="corrected-instructions-hint"></textarea>
+          <p id="corrected-instructions-hint" class="subtle">Be specific about the failed check and the expected correction.</p>
         </div>
+        <p v-if="correctionError" class="field-error" role="alert">{{ correctionError }}</p>
         <div class="button-row">
-          <button type="button" class="button primary" :disabled="Boolean(busyAction)" @click="createCorrectedAttempt">{{ busyAction === 'corrected-attempt' ? 'Starting…' : 'Start corrected attempt' }}</button>
-          <button type="button" class="button" @click="correctionOpen = false">Cancel</button>
+          <button type="button" class="button primary" :disabled="Boolean(busyAction)" @click="createCorrectedAttempt">{{ busyAction === 'corrected-attempt' ? 'Starting corrected attempt…' : `Start attempt ${run.attempt + 1}` }}</button>
+          <button type="button" class="button" @click="toggleCorrection">Cancel</button>
           <RouterLink v-if="correctedRunId" class="button" :to="{ name: 'run-review', params: { repositoryId, runId: correctedRunId } }">Open corrected attempt #{{ correctedRunId }}</RouterLink>
         </div>
       </section>
@@ -580,9 +804,13 @@ onBeforeUnmount(() => {
       <section id="task-panel" role="tabpanel" :aria-labelledby="`tab-${activeTab}`" tabindex="0" class="task-tab-panel">
         <template v-if="activeTab === 'overview'">
           <div class="task-overview-grid">
-            <div class="card">
+            <div class="card outcome-card">
               <h2>Outcome</h2>
-              <p>{{ run.outcomeSummary || (run.status === 'review_ready' ? 'Checks passed against the current candidate. A human reviewer must approve this exact change before publication.' : statusLabelMap[run.status] || run.status) }}</p>
+              <template v-if="run.outcomeSummary">
+                <p class="subtle outcome-lead">Summary reported by the agent. Independent verification evidence is shown in Checks.</p>
+                <OutcomeMarkdown :text="run.outcomeSummary" />
+              </template>
+              <p v-else>{{ run.status === 'review_ready' ? 'Checks passed against the current candidate. A human reviewer must approve this exact change before publication.' : statusLabelMap[run.status] || run.status }}</p>
               <p v-if="review?.gate" class="subtle">Review gate: {{ review.gate.passed ? 'ready' : review.gate.code }}<template v-if="review.gate.reasons.length"> — {{ review.gate.reasons.join(', ') }}</template></p>
               <p v-if="review?.approval" class="subtle">Human approval: {{ review.approval.actor }} · {{ review.approval.matchesCandidate ? 'matches current candidate' : 'stale for current candidate' }}</p>
               <p v-else-if="run.status === 'review_ready'" class="subtle">Human approval: not yet approved.</p>
@@ -614,7 +842,8 @@ onBeforeUnmount(() => {
 
           <section v-if="run.status === 'needs_input'" class="card action-panel-wide" aria-labelledby="answer-heading">
             <h2 id="answer-heading">Answer the agent’s question</h2>
-            <p><strong>{{ run.question || 'The agent requested more information.' }}</strong></p>
+            <OutcomeMarkdown v-if="run.question" :text="run.question" class="question-markdown" />
+            <p v-else>The agent requested more information.</p>
             <div class="field-row">
               <label for="human-response">Your answer</label>
               <textarea id="human-response" v-model="humanResponse" rows="3"></textarea>
@@ -655,7 +884,14 @@ onBeforeUnmount(() => {
                 <ul class="diff-file-list">
                   <li v-for="(file, index) in diffManifest.files" :key="file.path">
                     <button type="button" class="file-button" :aria-current="index === selectedFileIndex" @click="selectFile(index)">
-                      {{ file.path }} <span v-if="file.binary" class="tag">Binary</span>
+                      <span class="file-button-main">
+                        <span class="file-button-path">{{ file.path }}</span>
+                        <span v-if="file.binary" class="tag">Binary</span>
+                      </span>
+                      <span v-if="diffFileStats[file.path]" class="file-stats" aria-label="Line changes">
+                        <span class="diff-stat-add">+{{ diffFileStats[file.path].additions }}</span>
+                        <span class="diff-stat-del">−{{ diffFileStats[file.path].deletions }}</span>
+                      </span>
                     </button>
                   </li>
                 </ul>
@@ -663,9 +899,26 @@ onBeforeUnmount(() => {
               </aside>
               <section class="card diff-panel" aria-live="polite">
                 <div class="diff-toolbar">
-                  <h2>{{ selectedFile?.path }}</h2>
-                  <span class="subtle">Candidate <code>{{ run.patchDigest }}</code></span>
+                  <div class="diff-toolbar-main">
+                    <h2 :title="selectedFile?.path">{{ selectedFile?.path }}</h2>
+                    <span class="subtle diff-candidate">
+                      Candidate <code :title="run.patchDigest || undefined">{{ run.patchDigest }}</code>
+                    </span>
+                  </div>
+                  <div class="diff-toolbar-actions">
+                    <span class="file-stats diff-summary-badges" aria-label="Selected file line changes">
+                      <span class="diff-stat-add">+{{ currentFileStats.additions }}</span>
+                      <span class="diff-stat-del">−{{ currentFileStats.deletions }}</span>
+                    </span>
+                    <div class="button-row diff-toolbar-buttons">
+                      <button v-if="selectedFile && !selectedFile.binary && selectedFile.previewTruncated" type="button" class="button" :disabled="fullPatchLoading" @click="toggleFullPatch">
+                        {{ fullPatchLoading ? 'Loading full patch…' : (showFullPatch ? 'Show truncated preview' : 'Show full patch') }}
+                      </button>
+                      <button type="button" class="button" :disabled="fullPatchLoading" @click="downloadFullPatch">Download full patch</button>
+                    </div>
+                  </div>
                 </div>
+                <p v-if="fullPatchError" class="field-error" role="alert">{{ fullPatchError }}</p>
                 <template v-if="selectedFile?.binary">
                   <div class="empty-state">
                     <h3>Binary file — preview not available</h3>
@@ -673,15 +926,22 @@ onBeforeUnmount(() => {
                   </div>
                 </template>
                 <template v-else>
-                  <div class="button-row">
-                    <button v-if="selectedFile?.previewTruncated" type="button" class="button" :disabled="fullPatchLoading" @click="toggleFullPatch">
-                      {{ fullPatchLoading ? 'Loading full patch…' : (showFullPatch ? 'Show truncated preview' : 'Show full patch') }}
-                    </button>
-                    <button type="button" class="button" :disabled="fullPatchLoading" @click="downloadFullPatch">Download full patch</button>
-                  </div>
-                  <p v-if="fullPatchError" class="field-error" role="alert">{{ fullPatchError }}</p>
                   <p v-if="showFullPatch" class="subtle">{{ previewNotice }}</p>
-                  <pre class="diff-output" tabindex="0" :aria-label="`Diff for ${selectedFile?.path}`">{{ displayedDiff }}</pre>
+                  <div class="diff-output diff-viewer" tabindex="0" role="region" :aria-label="`Diff for ${selectedFile?.path}`">
+                    <div class="diff-viewer-scroll">
+                      <template v-for="(row, rowIndex) in parsedDiff.rows" :key="rowIndex">
+                        <div v-if="row.kind === 'meta'" class="diff-row diff-row-meta">
+                          <code>{{ row.text }}</code>
+                        </div>
+                        <div v-else class="diff-row" :class="`diff-row-${row.kind}`">
+                          <span class="diff-lineno diff-lineno-old" aria-hidden="true">{{ row.oldLine ?? '' }}</span>
+                          <span class="diff-lineno diff-lineno-new" aria-hidden="true">{{ row.newLine ?? '' }}</span>
+                          <span class="diff-marker" aria-hidden="true">{{ row.marker }}</span>
+                          <span class="diff-code">{{ row.text || ' ' }}</span>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
                 </template>
                 <details class="details-box">
                   <summary>Technical details</summary>
@@ -717,24 +977,53 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else>
-          <div v-if="events.length === 0" class="card empty-state">
-            <h2>No activity yet</h2>
-            <p class="subtle">Ordered run events will appear here.</p>
-          </div>
-          <ol v-else class="timeline">
-            <li v-for="event in events" :key="event.id" class="timeline-item">
-              <span class="timeline-seq">#{{ event.seq }}</span>
+          <div class="activity-panel">
+            <div class="activity-toolbar">
               <div>
-                <span class="timeline-description">{{ eventLabel(event) }}</span>
-                <time class="timeline-time" :datetime="event.createdAt || undefined">{{ event.createdAt || 'Time not recorded' }}</time>
-                <details>
-                  <summary>Technical details</summary>
-                  <code>{{ event.type }}</code>
-                  <pre v-if="event.payload" class="log-output" tabindex="0">{{ JSON.stringify(event.payload, null, 2) }}</pre>
-                </details>
+                <h2>Activity</h2>
+                <p class="subtle">Ordered history of worker, check, review and publication events.</p>
               </div>
-            </li>
-          </ol>
+              <label class="activity-page-size" for="activity-page-size">
+                Rows per page
+                <select id="activity-page-size" :value="eventPageSize" :disabled="eventLoading" @change="changeEventPageSize">
+                  <option v-for="size in EVENT_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }}</option>
+                </select>
+              </label>
+            </div>
+            <div v-if="eventError" class="notice error" role="alert">{{ eventError }}</div>
+            <div v-if="events.length === 0 && !eventLoading" class="card empty-state">
+              <h2>No activity yet</h2>
+              <p class="subtle">Ordered run events will appear here.</p>
+            </div>
+            <div v-else-if="eventLoading && events.length === 0" class="card" role="status">Loading activity…</div>
+            <template v-else>
+              <ol class="timeline activity-timeline" :aria-busy="eventLoading ? 'true' : 'false'">
+                <li v-for="event in events" :key="event.id" class="timeline-item activity-item" :class="`tone-${eventTone(event)}`">
+                  <span class="timeline-seq">#{{ event.seq }}</span>
+                  <div>
+                    <div class="activity-item-head">
+                      <span class="activity-icon" aria-hidden="true">{{ eventIcon(event) }}</span>
+                      <span class="timeline-description">{{ eventLabel(event) }}</span>
+                    </div>
+                    <time class="timeline-time" :datetime="event.createdAt || undefined">{{ formatEventTime(event.createdAt) }}</time>
+                    <details class="activity-details">
+                      <summary>Event details</summary>
+                      <code>{{ event.type }}</code>
+                      <pre v-if="event.payload" class="log-output" tabindex="0">{{ JSON.stringify(event.payload, null, 2) }}</pre>
+                    </details>
+                  </div>
+                </li>
+              </ol>
+              <div v-if="eventTotal > 0" class="pagination-bar">
+                <span class="subtle">{{ eventRangeLabel }}</span>
+                <div class="pagination-controls">
+                  <button type="button" class="button" :disabled="eventLoading || eventPageIndex === 0" @click="loadEventsPage(eventPageIndex - 1)">← Previous</button>
+                  <span class="page-indicator" aria-live="polite">Page {{ eventPageIndex + 1 }} of {{ eventPageCount }}</span>
+                  <button type="button" class="button" :disabled="eventLoading || eventPageIndex >= eventPageCount - 1" @click="loadEventsPage(eventPageIndex + 1)">Next →</button>
+                </div>
+              </div>
+            </template>
+          </div>
         </template>
       </section>
     </template>

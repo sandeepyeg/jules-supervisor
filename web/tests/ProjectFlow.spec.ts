@@ -159,10 +159,11 @@ describe('Contextual Work, compact composer and project settings', () => {
     const { wrapper, router } = await mountAt(ProjectView, '/projects/acme%2Fpermits');
     expect(wrapper.find('h1').text()).toBe('Work');
     expect(wrapper.findAll('.work-run-row')[0].text()).toContain('Blocked task');
-    expect(wrapper.text()).toContain('Showing 4 most recent tasks');
+    expect(wrapper.text()).toContain('Showing 1–4 of 4 tasks');
 
     await wrapper.findAll('.filter-button').find(button => button.text() === 'Needs attention')!.trigger('click');
     expect(wrapper.findAll('.work-run-row').length).toBe(2);
+    expect(wrapper.text()).toContain('Showing 1–2 of 2 matching tasks');
     await wrapper.find('#work-search').setValue('no-such-task');
     expect(wrapper.text()).toContain('No tasks match these filters');
     await wrapper.findAll('button').find(button => button.text() === 'Clear filters')!.trigger('click');
@@ -172,6 +173,43 @@ describe('Contextual Work, compact composer and project settings', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('Other repository task');
     expect(wrapper.text()).not.toContain('Blocked task');
+  });
+
+  it('Work paginates the table and search covers tasks beyond the visible page', async () => {
+    const tasks = Array.from({ length: 12 }, (_, index) => {
+      const id = index + 1;
+      return makeRun(
+        id,
+        'acme/permits',
+        'review_ready',
+        id === 1 ? 'Older unique task' : `Task ${id}`
+      );
+    });
+    runsByRepo['acme/permits'] = tasks;
+    const { wrapper } = await mountAt(ProjectView, '/projects/acme%2Fpermits');
+    expect(wrapper.findAll('.work-run-row')).toHaveLength(10);
+    expect(wrapper.text()).toContain('Showing 1–10 of 12 tasks');
+    expect(wrapper.find('.page-indicator').text()).toBe('Page 1 of 2');
+    expect(wrapper.findAll('.pagination-controls button')[0].attributes('disabled')).toBeDefined();
+
+    await wrapper.findAll('.pagination-controls button')[1].trigger('click');
+    expect(wrapper.findAll('.work-run-row')).toHaveLength(2);
+    expect(wrapper.text()).toContain('Showing 11–12 of 12 tasks');
+    expect(wrapper.find('.page-indicator').text()).toBe('Page 2 of 2');
+    expect(wrapper.findAll('.pagination-controls button')[1].attributes('disabled')).toBeDefined();
+
+    // Search resets pagination and finds a task that was on page 2.
+    await wrapper.find('#work-search').setValue('Older unique');
+    expect(wrapper.findAll('.work-run-row')).toHaveLength(1);
+    expect(wrapper.findAll('.work-run-row')[0].text()).toContain('Older unique task');
+    expect(wrapper.find('.page-indicator').text()).toBe('Page 1 of 1');
+    expect(wrapper.text()).toContain('Showing 1–1 of 1 matching tasks');
+
+    await wrapper.find('#work-search').setValue('');
+    await wrapper.find('#work-page-size').setValue('20');
+    expect(wrapper.findAll('.work-run-row')).toHaveLength(12);
+    expect(wrapper.text()).toContain('Showing 1–12 of 12 tasks');
+    expect(wrapper.find('.page-indicator').text()).toBe('Page 1 of 1');
   });
 
   it('compact composer shows defaults once, rejects incomplete submission and sends title/trusted defaults', async () => {

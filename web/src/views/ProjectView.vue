@@ -14,6 +14,10 @@ const error = ref('');
 const filter = ref<'all' | 'attention' | 'running' | 'review'>('all');
 const search = ref('');
 const loadedRepositoryId = ref('');
+const WORK_PAGE_SIZE_OPTIONS = [10, 20, 50];
+const pageSize = ref(10);
+const pageIndex = ref(0);
+const runsTotal = ref(0);
 let activeController: AbortController | null = null;
 let runsSeq = 0;
 let reposSeq = 0;
@@ -102,6 +106,30 @@ const filteredRuns = computed(() => {
 });
 
 const hasFilters = computed(() => filter.value !== 'all' || search.value.trim() !== '');
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredRuns.value.length / pageSize.value)));
+const pagedRuns = computed(() => {
+  const start = pageIndex.value * pageSize.value;
+  return filteredRuns.value.slice(start, start + pageSize.value);
+});
+const workRangeLabel = computed(() => {
+  if (filteredRuns.value.length === 0) return hasFilters.value ? '0 matching tasks' : '0 tasks';
+  const start = pageIndex.value * pageSize.value + 1;
+  const end = Math.min(start + pagedRuns.value.length - 1, filteredRuns.value.length);
+  return hasFilters.value
+    ? `Showing ${start}–${end} of ${filteredRuns.value.length} matching tasks`
+    : `Showing ${start}–${end} of ${filteredRuns.value.length} tasks`;
+});
+
+watch([filter, search], () => {
+  pageIndex.value = 0;
+});
+watch(pageSize, () => {
+  pageIndex.value = 0;
+});
+watch(() => filteredRuns.value.length, length => {
+  const lastPage = Math.max(0, Math.ceil(length / pageSize.value) - 1);
+  if (pageIndex.value > lastPage) pageIndex.value = lastPage;
+});
 
 async function loadRuns() {
   if (!repositoryId.value) return;
@@ -113,9 +141,26 @@ async function loadRuns() {
   loading.value = true;
   error.value = '';
   try {
-    const result = await api.listRuns(requestedRepo, { limit: 50, signal: controller.signal });
+    const limit = 200;
+    const first = await api.listRuns(requestedRepo, { limit, offset: 0, signal: controller.signal });
+    const collected = [...first.runs];
+    const total = first.pagination?.total ?? collected.length;
+    let nextOffset = first.pagination?.nextOffset ?? null;
+    let pagesFetched = 1;
+    // The Work table filters/searches and paginates in the browser so search
+    // covers every task, not only the visible server page.
+    while (nextOffset !== null && collected.length < total && pagesFetched < 25) {
+      const next = await api.listRuns(requestedRepo, { limit, offset: nextOffset, signal: controller.signal });
+      if (next.runs.length === 0) break;
+      collected.push(...next.runs);
+      nextOffset = next.pagination?.nextOffset ?? null;
+      pagesFetched += 1;
+      if (!next.pagination || next.runs.length < limit) break;
+    }
     if (seq !== runsSeq || repositoryId.value !== requestedRepo) return;
-    runs.value = result.runs;
+    runs.value = collected;
+    runsTotal.value = Math.max(total, collected.length);
+    pageIndex.value = 0;
     loadedRepositoryId.value = requestedRepo;
   } catch (err) {
     if (seq === runsSeq && repositoryId.value === requestedRepo) error.value = errorMessage(err);
@@ -150,6 +195,7 @@ async function initialize() {
 function clearFilters() {
   filter.value = 'all';
   search.value = '';
+  pageIndex.value = 0;
 }
 
 onMounted(initialize);
@@ -159,6 +205,8 @@ watch(() => route.params.repositoryId, value => {
   if (!routeId || routeId === loadedRepositoryId.value) return;
   selectSessionRepository(routeId);
   runs.value = [];
+  runsTotal.value = 0;
+  pageIndex.value = 0;
   loadedRepositoryId.value = '';
   loadRuns();
 });
@@ -223,7 +271,7 @@ onBeforeUnmount(() => {
       <template v-else>
         <div class="work-list-labels" aria-hidden="true"><span>Task</span><span>State</span><span>Next action</span><span></span></div>
         <ul class="work-run-list">
-          <li v-for="run in filteredRuns" :key="run.id" class="work-run-row">
+          <li v-for="run in pagedRuns" :key="run.id" class="work-run-row">
             <div class="task-cell">
               <RouterLink class="task-title-link" :to="{ name: 'run-review', params: { repositoryId: run.repositoryId, runId: run.id } }">
                 {{ runTitle(run) }}
@@ -243,15 +291,29 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="work-footer">
-        <span class="subtle">
-          {{ hasFilters ? `Showing ${filteredRuns.length} of ${runs.length} tasks` : `Showing ${runs.length} most recent tasks` }}
-        </span>
+        <div class="work-footer-summary">
+          <span class="subtle">{{ workRangeLabel }}</span>
+          <label class="activity-page-size" for="work-page-size">
+            Rows per page
+            <select id="work-page-size" v-model.number="pageSize" :disabled="loading">
+              <option v-for="size in WORK_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }}</option>
+            </select>
+          </label>
+        </div>
+        <div v-if="filteredRuns.length > 0" class="pagination-controls">
+          <button type="button" class="button" :disabled="pageIndex === 0" @click="pageIndex -= 1">← Previous</button>
+          <span class="page-indicator" aria-live="polite">Page {{ pageIndex + 1 }} of {{ pageCount }}</span>
+          <button type="button" class="button" :disabled="pageIndex >= pageCount - 1" @click="pageIndex += 1">Next →</button>
+        </div>
         <span class="work-secondary">
           <RouterLink :to="planningTarget">Planning</RouterLink>
           <span aria-hidden="true">·</span>
           <RouterLink :to="settingsTarget">Project settings</RouterLink>
         </span>
       </div>
+      <p v-if="runsTotal > runs.length" class="subtle work-load-note">
+        Loaded the {{ runs.length }} most recent of {{ runsTotal }} tasks. Search and filters cover only the loaded tasks.
+      </p>
     </template>
   </div>
 </template>

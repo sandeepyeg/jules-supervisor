@@ -106,6 +106,12 @@ describe('Private operator shell separation and sign-in gate', () => {
     expect(session.repositories).toHaveLength(1);
 
     await wrapper.findAll('button').find(button => button.text().includes('Account'))!.trigger('click');
+    expect(wrapper.find('#account-menu').exists()).toBe(true);
+    expect(wrapper.find('#account-menu').text()).toContain('Operator session');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    expect(wrapper.find('#account-menu').exists()).toBe(false);
+    await wrapper.findAll('button').find(button => button.text().includes('Account'))!.trigger('click');
     await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click');
     await flushPromises();
     expect(session.portalKey).toBe('');

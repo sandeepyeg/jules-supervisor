@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { Publication, RunEvent, RunSummary } from '../types';
 import ChecksPanel from './ChecksPanel.vue';
+import OutcomeMarkdown from './OutcomeMarkdown.vue';
 import StatusBadge from './StatusBadge.vue';
 import TimelinePanel from './TimelinePanel.vue';
 
@@ -99,8 +100,8 @@ function selectionSourceLabel(source: string) {
           {{ run.status === 'needs_input' ? 'Input needed' : run.status === 'blocked' ? 'Publication blocked' : `Run ${run.status}` }}
         </strong>
         <span v-if="run.terminalReason">Reason: <code>{{ run.terminalReason }}</code></span>
-        <span v-if="run.question">{{ run.question }}</span>
-        <span v-if="run.outcomeSummary">{{ run.outcomeSummary }}</span>
+        <OutcomeMarkdown v-if="run.question" class="notice-markdown" :text="run.question" />
+        <OutcomeMarkdown v-if="run.outcomeSummary" class="notice-markdown" :text="run.outcomeSummary" />
         <span v-if="run.reconciliation">Reconciled by {{ run.reconciliation.by }} at {{ formatTimestamp(run.reconciliation.at) }}: {{ run.reconciliation.note || 'no note' }}</span>
       </div>
 
@@ -136,7 +137,7 @@ function selectionSourceLabel(source: string) {
             <ul v-else class="file-list">
               <li v-for="file in changedFiles" :key="file"><code>{{ file }}</code></li>
             </ul>
-            <p v-if="run.outcomeSummary" class="outcome-summary">{{ run.outcomeSummary }}</p>
+            <OutcomeMarkdown v-if="run.outcomeSummary" class="outcome-summary" :text="run.outcomeSummary" />
           </section>
 
           <ChecksPanel :checks="run.checks" :current-patch-digest="run.patchDigest" />

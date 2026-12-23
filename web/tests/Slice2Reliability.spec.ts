@@ -230,9 +230,9 @@ describe('Slice 2 reliability: preview invalidation, stale routes, and blocked c
     expect(wrapper.text()).toContain('Create corrected attempt');
     expect(wrapper.find('#human-response').exists()).toBe(false);
 
-    await wrapper.findAll('button').find(button => button.text() === 'Create corrected attempt')!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text().includes('Create corrected attempt'))!.trigger('click');
     await wrapper.find('#corrected-instructions').setValue('Updated blocked instructions');
-    await wrapper.findAll('button').find(button => button.text().includes('Start corrected attempt'))!.trigger('click');
+    await wrapper.findAll('button').find(button => button.text().includes('Start attempt 2'))!.trigger('click');
     await flushPromises();
     expect(followUpCalls).toEqual([]);
     expect(launchCalls).toHaveLength(1);
@@ -245,6 +245,7 @@ describe('Slice 2 reliability: preview invalidation, stale routes, and blocked c
     expect(launchCalls[0].task.taskReference).toBe('blocked-task');
     expect(launchCalls[0].task.instructions).toBe('Updated blocked instructions');
     expect(wrapper.text()).toContain('Started corrected attempt 2');
+    expect(wrapper.text()).toContain('Open attempt 2 (run #43)');
 
     // Same-component route change clears blocked-action/message state and loads run 42.
     await router.push('/projects/acme%2Fpermits/runs/42');

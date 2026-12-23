@@ -791,6 +791,7 @@ onBeforeUnmount(() => {
           <strong v-else-if="run.status === 'interrupted'">Worker stopped — confirm before retry.</strong>
           <template v-else-if="run.status === 'failed'">
             <strong>Attempt failed</strong>
+            <p v-if="run.failureCategory" class="next-action-text">Failure category: <code>{{ run.failureCategory }}</code></p>
             <OutcomeMarkdown v-if="run.outcomeSummary" :text="run.outcomeSummary" class="next-action-markdown" />
             <p v-else class="next-action-text">{{ run.terminalReason || 'See details.' }}</p>
           </template>
@@ -837,10 +838,10 @@ onBeforeUnmount(() => {
 
       <section v-if="correctionOpen && run.status === 'blocked' && !newerAttempt" class="card action-panel-wide correction-panel" aria-labelledby="correction-heading">
         <h2 id="correction-heading">Start corrected attempt {{ run.attempt + 1 }}</h2>
-        <p class="subtle">This queues a fresh attempt for the same task, approved scope, check profile and base revision. Blocked run #{{ run.id }} remains in history as the parent run.</p>
+        <p class="subtle">This queues a fresh attempt for the same task, approved scope, check profile and base revision. Blocked run #{{ run.id }} remains in history as the parent run. Failed check details from this attempt are included automatically in the new runner prompt.</p>
         <ol class="correction-flow-list">
           <li>Explain what failed and what the agent should change.</li>
-          <li>Start the attempt — it will appear in Work and here as the newer attempt.</li>
+          <li>Start the attempt — the new prompt includes the previous failed checks and logs.</li>
           <li>When it finishes, review its new checks and candidate before approving.</li>
         </ol>
         <div class="field-row">

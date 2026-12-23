@@ -43,6 +43,7 @@ export function presentRun(run) {
     },
     reviewReworkCount: run.review_rework_count ?? 0,
     terminalReason: run.terminal_reason ?? null,
+    failureCategory: run.failure_category ?? null,
     outcomeSummary: run.outcome_summary ?? null,
     question: run.question ?? null,
     createdAt: toIso(run.created_at),

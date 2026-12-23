@@ -1,7 +1,7 @@
 import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
-import { buildTaskPrompt, classifyFinalText } from '../taskInstructions.js';
-import { buildAdapterResult, parseJsonLine } from './common.js';
+import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
+import { buildAdapterResult, parseJsonLine, extractCostUsd } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
 function defaultProviderEnv(env) {
@@ -54,7 +54,8 @@ export function createOpenCodeAdapter({
 
       const prompt = buildTaskPrompt({
         task: context.task,
-        followUp: context.run?.follow_up_context || null
+        followUp: context.run?.follow_up_context || null,
+        checkDefinition: resolveCheckDefinition(context.task, env)
       });
       const args = [
         ...(baseOptions.argsPrefix || []),
@@ -86,6 +87,7 @@ export function createOpenCodeAdapter({
       let errorMessage = null;
       let finished = false;
       let malformedLines = 0;
+      let costUsd = null;
 
       const processPromise = runCliProcess({
         command: resolvedCommand,
@@ -103,6 +105,8 @@ export function createOpenCodeAdapter({
             return;
           }
           const part = event.part || event;
+          const eventCost = extractCostUsd(event);
+          if (eventCost !== null) costUsd = eventCost;
           const type = String(event.type || part.type || '').toLowerCase();
 
           if (type.includes('error')) {
@@ -152,6 +156,7 @@ export function createOpenCodeAdapter({
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'cancelled',
               reason: 'cancelled_by_operator',
               summary: 'OpenCode session cancelled'
@@ -160,6 +165,7 @@ export function createOpenCodeAdapter({
           if (processResult.error) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'process_error',
               summary: processResult.error.message || 'Failed to start OpenCode'
@@ -168,6 +174,7 @@ export function createOpenCodeAdapter({
           if (errorMessage) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'opencode_error',
               summary: errorMessage
@@ -176,6 +183,7 @@ export function createOpenCodeAdapter({
           if (processResult.code !== 0) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'process_exit',
               summary: finalText || `OpenCode exited with code ${processResult.code}`
@@ -184,6 +192,7 @@ export function createOpenCodeAdapter({
           if (!finalText && !finished) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
               summary: `OpenCode exited without a final result${malformedLines ? ` (${malformedLines} malformed line(s) ignored)` : ''}`
@@ -192,6 +201,7 @@ export function createOpenCodeAdapter({
           if (!finalText) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
               summary: 'OpenCode completed without text output'
@@ -201,6 +211,7 @@ export function createOpenCodeAdapter({
           const classification = classifyFinalText(finalText);
           return buildAdapterResult({
             context,
+            costUsd,
             outcome: classification.outcome,
             summary: classification.summary || 'OpenCode completed',
             question: classification.question || null,

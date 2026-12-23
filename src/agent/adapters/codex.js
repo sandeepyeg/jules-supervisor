@@ -3,8 +3,8 @@ import os from 'os';
 import path from 'path';
 import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
-import { buildTaskPrompt, classifyFinalText } from '../taskInstructions.js';
-import { buildAdapterResult, parseJsonLine, truncateSummary } from './common.js';
+import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
+import { buildAdapterResult, parseJsonLine, truncateSummary, extractCostUsd } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
 function defaultProviderEnv(env) {
@@ -46,7 +46,8 @@ export function createCodexAdapter({
 
       const prompt = buildTaskPrompt({
         task: context.task,
-        followUp: context.run?.follow_up_context || null
+        followUp: context.run?.follow_up_context || null,
+        checkDefinition: resolveCheckDefinition(context.task, env)
       });
       const resultDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-supervisor-codex-'));
       fs.chmodSync(resultDir, 0o700);
@@ -91,6 +92,7 @@ export function createCodexAdapter({
       let turnCompleted = false;
       let errorMessage = null;
       let malformedLines = 0;
+      let costUsd = null;
 
       const processPromise = runCliProcess({
         command: resolvedCommand,
@@ -109,6 +111,8 @@ export function createCodexAdapter({
             return;
           }
           const normalized = event.msg?.type ? event.msg : event;
+          const eventCost = extractCostUsd(normalized);
+          if (eventCost !== null) costUsd = eventCost;
           const type = normalized.type || '';
 
           if (type === 'thread.started' || type === 'turn.started') {
@@ -185,6 +189,7 @@ export function createCodexAdapter({
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'cancelled',
               reason: 'cancelled_by_operator',
               summary: 'Codex session cancelled'
@@ -193,6 +198,7 @@ export function createCodexAdapter({
           if (processResult.error) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'process_error',
               summary: processResult.error.message || 'Failed to start Codex'
@@ -201,6 +207,7 @@ export function createCodexAdapter({
           if (errorMessage) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'codex_error',
               summary: errorMessage
@@ -209,6 +216,7 @@ export function createCodexAdapter({
           if (!summary && !turnCompleted) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
               summary: `Codex exited without a final result${malformedLines ? ` (${malformedLines} malformed line(s) ignored)` : ''}`
@@ -217,6 +225,7 @@ export function createCodexAdapter({
           if (!summary) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
               summary: 'Codex completed without a final agent message'
@@ -225,6 +234,7 @@ export function createCodexAdapter({
           if (processResult.code !== 0) {
             return buildAdapterResult({
               context,
+              costUsd,
               outcome: 'failed',
               reason: 'process_exit',
               summary: truncateSummary(summary) || `Codex exited with code ${processResult.code}`
@@ -234,6 +244,7 @@ export function createCodexAdapter({
           const classification = classifyFinalText(summary);
           return buildAdapterResult({
             context,
+            costUsd,
             outcome: classification.outcome,
             summary: classification.summary || 'Codex completed',
             question: classification.question || null,

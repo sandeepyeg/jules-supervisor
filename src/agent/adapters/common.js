@@ -1,4 +1,5 @@
 import { collectWorkspaceChange } from '../workspace.js';
+import { classifyFailureCategory, normalizeFailureCategory } from '../failureCategories.js';
 
 export function truncateSummary(text, maxChars = 4000) {
   const value = String(text || '').trim();
@@ -12,7 +13,8 @@ export function buildAdapterResult({
   summary = '',
   question = null,
   reason = null,
-  costUsd = null
+  costUsd = null,
+  failureCategory = null
 }) {
   let change = { patchText: null, patchDigest: null, changedFiles: [], resultRevision: null };
   try {
@@ -25,6 +27,10 @@ export function buildAdapterResult({
     // Leave change fields null/empty if the workspace cannot be inspected.
   }
 
+  const normalizedFailureCategory = outcome === 'failed'
+    ? (normalizeFailureCategory(failureCategory) || classifyFailureCategory({ reason, summary }))
+    : null;
+
   return {
     outcome,
     summary: truncateSummary(summary),
@@ -34,8 +40,32 @@ export function buildAdapterResult({
     changedFiles: change.changedFiles,
     costUsd,
     question: question || null,
-    reason: reason || null
+    reason: reason || null,
+    failureCategory: normalizedFailureCategory
   };
+}
+
+export function extractCostUsd(event) {
+  if (!event || typeof event !== 'object') return null;
+  const candidates = [
+    event.total_cost_usd,
+    event.totalCostUsd,
+    event.cost_usd,
+    event.costUsd,
+    event.cost,
+    event.part?.cost,
+    event.part?.cost_usd,
+    event.part?.costUsd,
+    event.info?.cost,
+    event.info?.cost_usd,
+    event.msg?.cost
+  ];
+  for (const candidate of candidates) {
+    if (candidate !== null && candidate !== undefined && Number.isFinite(Number(candidate))) {
+      return Number(candidate);
+    }
+  }
+  return null;
 }
 
 export function parseJsonLine(line) {

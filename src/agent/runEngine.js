@@ -30,6 +30,7 @@ import {
   normalizeProgressEvent,
   normalizeRunnerResult
 } from './runnerContract.js';
+import { classifyFailureCategory } from './failureCategories.js';
 
 export class RunNotFoundError extends Error {
   constructor(runId) {
@@ -127,6 +128,42 @@ export async function launchRun({
   const effectiveSelectionSource = selectionSourceOverride || selection.selectionSource;
   const routing = routingMetadata || selection.routing || null;
 
+  let effectiveFollowUpContext = followUpContext;
+  if (!effectiveFollowUpContext && parentRunId !== null && parentRunId !== undefined) {
+    const parent = await getRunById(parentRunId);
+    if (!parent) throw new RunNotFoundError(parentRunId);
+    if (parent.repository_id !== repositoryId || parent.task_ref !== taskRef) {
+      throw new RunConflictError(
+        'parentRunId must reference an earlier attempt of the same repository and task',
+        'PARENT_RUN_MISMATCH',
+        400
+      );
+    }
+    if (['blocked', 'failed', 'needs_input'].includes(parent.status)) {
+      const checks = await getCheckResults(parent.id);
+      const failedChecks = checks
+        .filter(check => ['failed', 'error'].includes(check.status))
+        .map(check => ({
+          checkKey: check.check_key,
+          status: check.status,
+          exitCode: check.exit_code,
+          logExcerpt: truncateLog(check.log_excerpt, 2000)
+        }));
+      effectiveFollowUpContext = {
+        correctedFromRunId: parent.id,
+        parentRunId: parent.id,
+        previousAttempt: parent.attempt,
+        previousOutcome: truncateLog(parent.outcome_summary, 3000),
+        previousQuestion: parent.question || null,
+        previousFailureReason: parent.terminal_reason || parent.status,
+        previousFailureCategory: parent.failure_category || null,
+        changedFiles: Array.isArray(parent.changed_files) ? parent.changed_files : [],
+        failedChecks,
+        recordedAt: new Date().toISOString()
+      };
+    }
+  }
+
   const created = await createRunRecord({
     taskRef,
     repositoryId,
@@ -138,7 +175,7 @@ export async function launchRun({
     taskContract: contract,
     baseCommit: contract.baseCommit,
     launchKey,
-    followUpContext,
+    followUpContext: effectiveFollowUpContext,
     routingPolicyVersion: routing?.policyVersion ?? null,
     routingReason: routing?.reason ?? null,
     routingRecommendation: routing?.recommendation ?? null
@@ -610,8 +647,18 @@ export async function submitRunnerResult(runId, rawResult, {
     eventPayload.reason = fields.terminal_reason;
   } else if (result.outcome === 'failed') {
     toStatus = RUN_STATES.FAILED;
-    fields = { ...commonFields, ...clearClaim, terminal_reason: result.reason || 'runner_failed' };
+    const failureCategory = result.failureCategory || classifyFailureCategory({
+      reason: result.reason,
+      summary: result.summary
+    });
+    fields = {
+      ...commonFields,
+      ...clearClaim,
+      terminal_reason: result.reason || 'runner_failed',
+      failure_category: failureCategory
+    };
     eventPayload.reason = fields.terminal_reason;
+    eventPayload.failureCategory = failureCategory;
   } else {
     toStatus = RUN_STATES.CANCELLED;
     fields = { ...commonFields, ...clearClaim, terminal_reason: result.reason || 'cancelled' };

@@ -22,6 +22,7 @@ import {
   listReviewApprovals,
   updateRunConditional
 } from '../src/agent/runRepository.js';
+import { buildTaskPrompt } from '../src/agent/taskInstructions.js';
 import {
   setRunnerConfig
 } from '../src/agent/runnerConfig.js';
@@ -341,6 +342,62 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
       () => assertPublicationAllowed(run.id),
       error => error instanceof ReviewGateError && error.code === 'RUN_NOT_REVIEW_READY'
     );
+  });
+
+  await t.test('corrected attempt inherits failed check context for the runner prompt', async () => {
+    const workspace = prepareDisposableWorkspace({
+      sourceRepoPath: repo.dir,
+      baseCommit: baseSha,
+      workspaceRoot,
+      runId: `corrected-context-${Date.now()}`,
+      env: { PATH: process.env.PATH }
+    });
+    try {
+      fs.writeFileSync(path.join(workspace.path, 'src/form.js'), 'export const permitType = "";\n');
+      const change = collectWorkspaceChange(workspace.path, {
+        baseCommit: baseSha,
+        env: { PATH: process.env.PATH }
+      });
+      const taskRef = `corrected-context-${Date.now()}`;
+      const run = await launchRun({ task: makeTask(baseSha, { taskReference: taskRef }) });
+      const claimed = await claimSpecificRun(run.id, 'worker-verify');
+      await submitRunnerResult(run.id, {
+        outcome: 'completed',
+        summary: 'Candidate patch ready',
+        resultRevision: null,
+        patchDigest: change.patchDigest,
+        patchText: change.patchText,
+        changedFiles: change.changedFiles
+      }, { workerId: 'worker-verify', attempt: 1 });
+      const blocked = await verifyRunCandidate({
+        runId: run.id,
+        workerId: 'worker-verify',
+        claimToken: claimed.claim_token,
+        sourceRepoPath: repo.dir,
+        workspaceRoot,
+        env: process.env
+      });
+      assert.strictEqual(blocked.run.status, RUN_STATES.BLOCKED);
+
+      const corrected = await launchRun({
+        task: makeTask(baseSha, { taskReference: taskRef, instructions: 'Fix the failed contract check.' }),
+        attempt: 2,
+        parentRunId: run.id
+      });
+      assert.ok(corrected.follow_up_context);
+      assert.strictEqual(corrected.follow_up_context.correctedFromRunId, run.id);
+      assert.ok(Array.isArray(corrected.follow_up_context.failedChecks));
+      assert.ok(corrected.follow_up_context.failedChecks.some(check => check.checkKey === 'api-contract'));
+      assert.strictEqual(corrected.follow_up_context.previousFailureReason, 'checks_failed');
+      const prompt = buildTaskPrompt({
+        task: corrected.task_contract,
+        followUp: corrected.follow_up_context
+      });
+      assert.ok(prompt.includes('Previous attempt failure context'));
+      assert.ok(prompt.includes('api-contract (failed'));
+    } finally {
+      workspace.cleanup();
+    }
   });
 
   await t.test('corrected rerun passes, approval binds candidate, and candidate change invalidates evidence/approval', async () => {

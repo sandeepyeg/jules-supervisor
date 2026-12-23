@@ -28,6 +28,8 @@ export const PROGRESS_EVENT_TYPES = Object.freeze([
   'runner.completed'
 ]);
 
+import { normalizeFailureCategory } from './failureCategories.js';
+
 export const RUNNER_RESULT_OUTCOMES = Object.freeze([
   'completed',
   'needs_input',
@@ -113,7 +115,8 @@ export function normalizeRunnerResult(input) {
       : [],
     costUsd: Number.isFinite(input.costUsd) ? input.costUsd : null,
     question: typeof input.question === 'string' ? input.question : null,
-    reason: typeof input.reason === 'string' ? input.reason : null
+    reason: typeof input.reason === 'string' ? input.reason : null,
+    failureCategory: normalizeFailureCategory(input.failureCategory)
   };
   if (result.outcome === 'needs_input' && !result.question) {
     throw new RunnerContractError('needs_input runner result requires a question');

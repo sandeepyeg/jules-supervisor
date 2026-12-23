@@ -183,6 +183,7 @@ export function mockQuery(sql, params = []) {
       newRecord.result_commit = newRecord.result_commit ?? null;
       newRecord.patch_digest = newRecord.patch_digest ?? null;
       newRecord.terminal_reason = newRecord.terminal_reason ?? null;
+      newRecord.failure_category = newRecord.failure_category ?? null;
       newRecord.outcome_summary = newRecord.outcome_summary ?? null;
       newRecord.question = newRecord.question ?? null;
       newRecord.launch_key = newRecord.launch_key ?? null;

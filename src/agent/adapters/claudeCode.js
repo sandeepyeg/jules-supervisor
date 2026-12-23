@@ -1,6 +1,6 @@
 import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
-import { buildTaskPrompt, classifyFinalText } from '../taskInstructions.js';
+import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
 import { buildAdapterResult } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
@@ -55,7 +55,8 @@ export function createClaudeCodeAdapter({
 
       const prompt = buildTaskPrompt({
         task: context.task,
-        followUp: context.run?.follow_up_context || null
+        followUp: context.run?.follow_up_context || null,
+        checkDefinition: resolveCheckDefinition(context.task, env)
       });
       const args = [
         ...(baseOptions.argsPrefix || []),

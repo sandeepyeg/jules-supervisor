@@ -131,6 +131,7 @@ export interface RunSummary {
   };
   reviewReworkCount?: number;
   terminalReason: string | null;
+  failureCategory?: string | null;
   outcomeSummary: string | null;
   question: string | null;
   createdAt: string | null;

@@ -9,7 +9,7 @@ import { prepareDisposableWorkspace } from '../src/agent/workspace.js';
 import { createClaudeCodeAdapter } from '../src/agent/adapters/claudeCode.js';
 import { createCodexAdapter } from '../src/agent/adapters/codex.js';
 import { createOpenCodeAdapter } from '../src/agent/adapters/opencode.js';
-import { buildTaskPrompt, classifyFinalText } from '../src/agent/taskInstructions.js';
+import { buildTaskPrompt, classifyFinalText, formatCheckDefinition } from '../src/agent/taskInstructions.js';
 
 const BASE_FILE = 'export const permitType = "residential";\n';
 
@@ -320,7 +320,7 @@ test('AS-33 Codex adapter wraps codex exec JSONL with normalized results and fai
       out({ type: 'item.completed', item: { type: 'file_change', changes: [{ path: 'src/form.js' }] } });
       out({ type: 'item.completed', item: { type: 'agent_message', text: 'Updated permit form validation' } });
       if (outFile) fs.writeFileSync(outFile, 'Updated permit form validation');
-      out({ type: 'turn.completed', usage: {} });
+      out({ type: 'turn.completed', usage: {}, cost_usd: 0.0042 });
     `));
     try {
       const adapter = createCodexAdapter({
@@ -336,6 +336,7 @@ test('AS-33 Codex adapter wraps codex exec JSONL with normalized results and fai
       const result = await handle.result();
       assert.strictEqual(result.outcome, 'completed');
       assert.strictEqual(result.summary, 'Updated permit form validation');
+      assert.strictEqual(result.costUsd, 0.0042);
       assert.ok(result.patchDigest.startsWith('sha256:'));
       assert.deepStrictEqual(result.changedFiles, ['src/form.js']);
       const types = h.events.map(e => e.type);
@@ -436,7 +437,7 @@ test('AS-34 OpenCode adapter uses standalone isolated run JSON with explicit mod
       out({ type: 'step_start' });
       out({ type: 'tool_use', part: { type: 'tool', tool: 'edit', state: { input: { filePath: 'src/form.js' } } } });
       out({ type: 'text', part: { type: 'text', text: 'Updated permit form validation' } });
-      out({ type: 'step_finish' });
+      out({ type: 'step_finish', part: { cost: 0.0025 } });
     `));
     try {
       const adapter = createOpenCodeAdapter({
@@ -455,6 +456,7 @@ test('AS-34 OpenCode adapter uses standalone isolated run JSON with explicit mod
       const result = await handle.result();
       assert.strictEqual(result.outcome, 'completed');
       assert.strictEqual(result.summary, 'Updated permit form validation');
+      assert.strictEqual(result.costUsd, 0.0025);
       assert.ok(result.patchDigest.startsWith('sha256:'));
       assert.deepStrictEqual(result.changedFiles, ['src/form.js']);
       const types = h.events.map(e => e.type);
@@ -559,4 +561,60 @@ test('AS-11 task instructions include snapshot, criteria, scope, instructions an
   });
   assert.ok(followUpPrompt.includes('Follow-up context'));
   assert.ok(followUpPrompt.includes('Only contact preference is required.'));
+
+  const checksPrompt = buildTaskPrompt({
+    task,
+    checkDefinition: {
+      id: 'node-api',
+      version: 1,
+      checks: [
+        { checkKey: 'tests', type: 'command', required: true, command: 'npm', args: ['test'] },
+        { checkKey: 'api-contract', type: 'openapi', required: true, specPath: 'openapi.json', fixtures: ['fixtures/api-responses.json'] }
+      ]
+    }
+  });
+  assert.ok(checksPrompt.includes('tests (command, required): npm test'));
+  assert.ok(checksPrompt.includes('api-contract (openapi, required)'));
+  assert.ok(checksPrompt.includes('fixtures/api-responses.json'));
+  assert.ok(formatCheckDefinition({ id: 'node-api', version: 1 }).includes('node-api@1'));
+
+  const longTask = makeTask({
+    issueSnapshot: { url: 'https://github.com/acme/permits/issues/42', title: 'Long', body: 'x'.repeat(20000) }
+  });
+  const boundedPrompt = buildTaskPrompt({ task: longTask });
+  assert.ok(boundedPrompt.includes('truncated'));
+  assert.ok(boundedPrompt.length < 16000);
+
+  const correctedPrompt = buildTaskPrompt({
+    task,
+    followUp: {
+      correctedFromRunId: 12,
+      previousAttempt: 1,
+      previousOutcome: 'Blocked because fixture lacks required field',
+      previousFailureReason: 'checks_failed',
+      previousFailureCategory: 'tool_error',
+      changedFiles: ['src/form.js'],
+      failedChecks: [{
+        checkKey: 'api-contract',
+        status: 'failed',
+        exitCode: 1,
+        logExcerpt: 'fixtures/api-responses.json is missing required property contactPreference'
+      }]
+    }
+  });
+  assert.ok(correctedPrompt.includes('Previous attempt failure context'));
+  assert.ok(correctedPrompt.includes('api-contract (failed, exit 1)'));
+  assert.ok(correctedPrompt.includes('missing required property contactPreference'));
+  assert.ok(correctedPrompt.includes('run #12'));
+});
+
+test('AS-40 runner failure categories are stable and actionable', async () => {
+  const { classifyFailureCategory } = await import('../src/agent/failureCategories.js');
+  assert.strictEqual(classifyFailureCategory({ reason: 'timeout', summary: 'timed out after 5000ms' }), 'timeout');
+  assert.strictEqual(classifyFailureCategory({ reason: 'provider_error', summary: 'HTTP 429 Too Many Requests' }), 'rate_limit');
+  assert.strictEqual(classifyFailureCategory({ reason: 'auth_error', summary: '401 Unauthorized invalid API key' }), 'provider_auth');
+  assert.strictEqual(classifyFailureCategory({ reason: 'process_error', summary: 'spawn opencode ENOENT' }), 'runner_unavailable');
+  assert.strictEqual(classifyFailureCategory({ reason: 'missing_final_result', summary: 'invalid JSON line' }), 'malformed_output');
+  assert.strictEqual(classifyFailureCategory({ reason: 'sandbox_error', summary: 'sandbox-exec EPERM' }), 'sandbox_error');
+  assert.strictEqual(classifyFailureCategory({ reason: 'codex_error', summary: 'codex backend error' }), 'provider_error');
 });

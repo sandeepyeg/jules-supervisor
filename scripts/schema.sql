@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   routing_recommendation VARCHAR(64) NULL,
   review_rework_count INT DEFAULT 0,
   terminal_reason VARCHAR(255) NULL,
+  failure_category VARCHAR(64) NULL,
   outcome_summary TEXT NULL,
   question TEXT NULL,
   launch_key VARCHAR(255) NULL,
@@ -232,6 +233,7 @@ ALTER TABLE agent_runs ADD COLUMN claim_token VARCHAR(64) NULL;
 ALTER TABLE agent_runs ADD COLUMN verification_token VARCHAR(64) NULL;
 ALTER TABLE agent_runs ADD COLUMN review_rework_count INT DEFAULT 0;
 ALTER TABLE agent_runs MODIFY COLUMN runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL;
+ALTER TABLE agent_runs ADD COLUMN failure_category VARCHAR(64) NULL;
 
 CREATE TABLE IF NOT EXISTS agent_publications (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,

@@ -418,6 +418,7 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
     const failedRun = await getRunById(run1.id);
     assert.strictEqual(failedRun.status, RUN_STATES.FAILED);
     assert.strictEqual(failedRun.terminal_reason, 'missing_runner_result');
+    assert.strictEqual(failedRun.failure_category, 'malformed_output');
 
     const crashing = createFakeRunner({
       id: 'claude_code',

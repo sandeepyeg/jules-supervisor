@@ -16,6 +16,7 @@ const RUN_UPDATE_COLUMNS = new Set([
   'completed_at',
   'updated_at',
   'terminal_reason',
+  'failure_category',
   'outcome_summary',
   'question',
   'result_commit',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { SELF_HOST_URL } from '../links';
 import WorkflowExplorer from '../components/WorkflowExplorer.vue';
@@ -18,13 +18,120 @@ import activityShot from '../assets/screenshots/workspace-activity.jpg';
 
 const route = useRoute();
 
+const showcaseItems = [
+  {
+    src: workShot,
+    title: 'Prioritized work dashboard',
+    caption: 'Blocked and waiting tasks surface first with a clear next action, search, filters and consistent pagination.',
+    alt: 'Work dashboard showing blocked, needs-input and review-ready tasks with next actions and pagination'
+  },
+  {
+    src: planningShot,
+    title: 'Epic and dependency planning',
+    caption: 'Group work into epics with scoped tasks, acceptance criteria, check profiles and dependency ordering.',
+    alt: 'Planning board showing epics with scoped tasks, acceptance criteria, dependencies and status'
+  },
+  {
+    src: createTaskShot,
+    title: 'Focused task creation',
+    caption: 'A centered, scroll-locked modal groups task basics, optional GitHub issue linking and the task contract.',
+    alt: 'Focused add story or task modal with task basics, GitHub issue option and task contract sections'
+  },
+  {
+    src: settingsShot,
+    title: 'Tabbed project settings',
+    caption: 'Connection, publishing target, runners, routing and repository memory are organized into focused tabs.',
+    alt: 'Project settings with tabs for General, Runners, Model routing and Memory plus connection and publishing controls'
+  },
+  {
+    src: outcomeShot,
+    title: 'Outcome and next action',
+    caption: 'Readable agent summaries, review status and the next safe action at a glance.',
+    alt: 'Task review overview showing the agent outcome, review status and draft PR action'
+  },
+  {
+    src: diffShot,
+    title: 'Clear, GitHub-style diffs',
+    caption: 'Green additions, red removals, line numbers, changed-file stats and full-patch download.',
+    alt: 'GitHub-style diff view with green additions, red removals, line numbers and patch downloads'
+  },
+  {
+    src: checksShot,
+    title: 'Independent check evidence',
+    caption: 'Required checks are bound to the candidate and shown with their status and logs.',
+    alt: 'Independent check results showing tests and API contract checks passed for the candidate'
+  },
+  {
+    src: activityShot,
+    title: 'Readable activity history',
+    caption: 'Paginated events explain what the worker did, with expandable technical details.',
+    alt: 'Paginated activity timeline showing worker progress, tool use and review events'
+  }
+];
+
+const selectedShowcaseIndex = ref<number | null>(null);
+const selectedShowcase = computed(() => (
+  selectedShowcaseIndex.value === null ? null : showcaseItems[selectedShowcaseIndex.value]
+));
+const lightboxPosition = computed(() => (
+  selectedShowcaseIndex.value === null ? '' : `${selectedShowcaseIndex.value + 1} / ${showcaseItems.length}`
+));
+let previousBodyOverflow = '';
+let previousFocus: HTMLElement | null = null;
+
+function openShowcase(index: number) {
+  if (selectedShowcaseIndex.value === null) {
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  selectedShowcaseIndex.value = index;
+  nextTick(() => document.querySelector<HTMLElement>('.public-lightbox-close')?.focus());
+}
+
+function closeShowcase() {
+  if (selectedShowcaseIndex.value === null) return;
+  selectedShowcaseIndex.value = null;
+  document.body.style.overflow = previousBodyOverflow;
+  const target = previousFocus;
+  previousFocus = null;
+  if (target && document.contains(target)) nextTick(() => target.focus());
+}
+
+function stepShowcase(direction: 1 | -1) {
+  if (selectedShowcaseIndex.value === null) return;
+  const next = (selectedShowcaseIndex.value + direction + showcaseItems.length) % showcaseItems.length;
+  selectedShowcaseIndex.value = next;
+}
+
+function handleShowcaseKeydown(event: KeyboardEvent) {
+  if (selectedShowcaseIndex.value === null) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeShowcase();
+  } else if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    stepShowcase(-1);
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    stepShowcase(1);
+  }
+}
+
 async function scrollToRequestedSection() {
   await nextTick();
   if (route.query.section !== 'how-it-works') return;
   requestAnimationFrame(() => document.getElementById('how-it-works')?.scrollIntoView?.({ block: 'start' }));
 }
 
-onMounted(scrollToRequestedSection);
+onMounted(() => {
+  window.addEventListener('keydown', handleShowcaseKeydown);
+  scrollToRequestedSection();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleShowcaseKeydown);
+  closeShowcase();
+});
 watch(() => route.query.section, scrollToRequestedSection);
 </script>
 
@@ -52,60 +159,14 @@ watch(() => route.query.section, scrollToRequestedSection);
       <h2 id="showcase-heading">Built for planning, reviewing and verifying exact changes.</h2>
       <p class="lead">Anonymized screenshots from a local synthetic permit workspace: organize epics and tasks, configure runners and checks, then inspect outcomes, line-by-line diffs, independent checks and activity history.</p>
       <div class="public-showcase-grid">
-        <figure class="public-showcase-card">
-          <img :src="workShot" alt="Work dashboard showing blocked, needs-input and review-ready tasks with next actions and pagination" width="1440" height="900" loading="lazy" decoding="async" />
+        <figure v-for="(item, index) in showcaseItems" :key="item.title" class="public-showcase-card">
+          <button type="button" class="public-showcase-open" :aria-label="`Open screenshot: ${item.title}`" @click="openShowcase(index)">
+            <img :src="item.src" :alt="item.alt" width="1440" height="900" loading="lazy" decoding="async" />
+            <span class="public-showcase-zoom" aria-hidden="true">View</span>
+          </button>
           <figcaption>
-            <strong>Prioritized work dashboard</strong>
-            <span>Blocked and waiting tasks surface first with a clear next action, search, filters and consistent pagination.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="planningShot" alt="Planning board showing epics with scoped tasks, acceptance criteria, dependencies and status" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Epic and dependency planning</strong>
-            <span>Group work into epics with scoped tasks, acceptance criteria, check profiles and dependency ordering.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="createTaskShot" alt="Focused add story or task modal with task basics, GitHub issue option and task contract sections" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Focused task creation</strong>
-            <span>A centered, scroll-locked modal groups task basics, optional GitHub issue linking and the task contract.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="settingsShot" alt="Project settings with tabs for General, Runners, Model routing and Memory plus connection and publishing controls" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Tabbed project settings</strong>
-            <span>Connection, publishing target, runners, routing and repository memory are organized into focused tabs.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="outcomeShot" alt="Task review overview showing the agent outcome, review status and draft PR action" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Outcome and next action</strong>
-            <span>Readable agent summaries, review status and the next safe action at a glance.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="diffShot" alt="GitHub-style diff view with green additions, red removals, line numbers and patch downloads" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Clear, GitHub-style diffs</strong>
-            <span>Green additions, red removals, line numbers, changed-file stats and full-patch download.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="checksShot" alt="Independent check results showing tests and API contract checks passed for the candidate" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Independent check evidence</strong>
-            <span>Required checks are bound to the candidate and shown with their status and logs.</span>
-          </figcaption>
-        </figure>
-        <figure class="public-showcase-card">
-          <img :src="activityShot" alt="Paginated activity timeline showing worker progress, tool use and review events" width="1440" height="900" loading="lazy" decoding="async" />
-          <figcaption>
-            <strong>Readable activity history</strong>
-            <span>Paginated events explain what the worker did, with expandable technical details.</span>
+            <strong>{{ item.title }}</strong>
+            <span>{{ item.caption }}</span>
           </figcaption>
         </figure>
       </div>
@@ -149,5 +210,25 @@ watch(() => route.query.section, scrollToRequestedSection);
         <RouterLink class="button" to="/docs/">Read docs and limits</RouterLink>
       </div>
     </section>
+
+    <div v-if="selectedShowcase" class="public-lightbox" role="dialog" aria-modal="true" :aria-label="`Screenshot: ${selectedShowcase.title}`" @click.self="closeShowcase">
+      <div class="public-lightbox-card">
+        <div class="public-lightbox-head">
+          <div>
+            <strong>{{ selectedShowcase.title }}</strong>
+            <span>{{ selectedShowcase.caption }}</span>
+          </div>
+          <button type="button" class="public-lightbox-close" aria-label="Close screenshot" @click="closeShowcase">×</button>
+        </div>
+        <div class="public-lightbox-media">
+          <img :src="selectedShowcase.src" :alt="selectedShowcase.alt" width="1440" height="900" />
+        </div>
+        <div class="public-lightbox-foot">
+          <button type="button" class="button small" @click="stepShowcase(-1)">← Previous</button>
+          <span class="subtle">{{ lightboxPosition }}</span>
+          <button type="button" class="button small" @click="stepShowcase(1)">Next →</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

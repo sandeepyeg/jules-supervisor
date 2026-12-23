@@ -198,15 +198,41 @@
 }
 
 .public-showcase { gap: 0.85rem; }
-.public-showcase-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 0.35rem; }
+.public-showcase-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 0.35rem; }
 .public-showcase-card { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; box-shadow: 0 1px 2px rgba(29, 36, 32, 0.05); }
-.public-showcase-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; border-bottom: 1px solid var(--line); background: var(--surface-muted); }
+.public-showcase-open { position: relative; display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; text-align: left; }
+.public-showcase-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; border-bottom: 1px solid var(--line); background: var(--surface-muted); transition: filter 0.18s ease; }
+.public-showcase-open:hover img { filter: brightness(0.9); }
+.public-showcase-zoom { position: absolute; right: 0.55rem; bottom: 0.55rem; border-radius: 999px; background: rgba(29, 36, 32, 0.82); color: #fff; padding: 0.22rem 0.55rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.01em; pointer-events: none; }
 .public-showcase-card figcaption { padding: 0.8rem 0.9rem 0.9rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .public-showcase-card figcaption strong { font-size: 0.95rem; }
 .public-showcase-card figcaption span { color: var(--ink-muted); font-size: 0.84rem; line-height: 1.5; }
 
-@media (max-width: 760px) {
+.public-lightbox { position: fixed; inset: 0; z-index: 200; background: rgba(16, 22, 19, 0.82); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 1.1rem; }
+.public-lightbox-card { width: min(1380px, 96vw); max-height: 94vh; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; overflow: hidden; }
+.public-lightbox-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.8rem 1rem; border-bottom: 1px solid var(--line); background: #fcfbf8; flex-shrink: 0; }
+.public-lightbox-head > div { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.public-lightbox-head strong { font-size: 0.98rem; }
+.public-lightbox-head span { color: var(--ink-muted); font-size: 0.82rem; line-height: 1.4; }
+.public-lightbox-close { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; width: 2rem; height: 2rem; line-height: 1; font-size: 1.25rem; cursor: pointer; flex-shrink: 0; }
+.public-lightbox-close:hover { background: var(--accent-soft); border-color: #acc9bd; color: var(--accent-strong); }
+.public-lightbox-media { min-height: 0; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 0.75rem; background: #1f2421; }
+.public-lightbox-media img { display: block; max-width: 100%; max-height: calc(94vh - 9.5rem); width: auto; height: auto; border-radius: 4px; }
+.public-lightbox-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; border-top: 1px solid var(--line); background: #fcfbf8; flex-shrink: 0; }
+.public-lightbox-foot .subtle { font-weight: 600; }
+
+@media (max-width: 1020px) {
+  .public-showcase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 680px) {
   .public-showcase-grid { grid-template-columns: 1fr; }
+  .public-lightbox { padding: 0.5rem; }
+  .public-lightbox-card { width: 100%; max-height: 96vh; }
+  .public-lightbox-head { padding: 0.65rem 0.75rem; }
+  .public-lightbox-media { padding: 0.45rem; }
+  .public-lightbox-media img { max-height: calc(96vh - 10.5rem); }
+  .public-lightbox-foot { padding: 0.55rem 0.75rem; }
 }
 
 .public-docs .page-header {

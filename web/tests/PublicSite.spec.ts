@@ -98,6 +98,36 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(document.activeElement?.id).toBe('public-main');
   });
 
+  it('showcase images open in a lightbox with next/previous, keyboard and close controls', async () => {
+    const { wrapper } = await mountPublic('/');
+    const openButtons = wrapper.findAll('.public-showcase-open');
+    expect(openButtons).toHaveLength(8);
+    await openButtons[0].trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.public-lightbox').exists()).toBe(true);
+    expect(wrapper.find('.public-lightbox-head strong').text()).toBe('Prioritized work dashboard');
+    expect(wrapper.find('.public-lightbox-media img').attributes('src')).toBeTruthy();
+    expect(wrapper.find('.public-lightbox-media img').attributes('alt')).toContain('Work dashboard');
+    expect(wrapper.find('.public-lightbox-foot').text()).toContain('1 / 8');
+
+    await wrapper.findAll('.public-lightbox-foot button')[1].trigger('click');
+    expect(wrapper.find('.public-lightbox-head strong').text()).toBe('Epic and dependency planning');
+    expect(wrapper.find('.public-lightbox-foot').text()).toContain('2 / 8');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    await flushPromises();
+    expect(wrapper.find('.public-lightbox-head strong').text()).toBe('Focused task creation');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    expect(wrapper.find('.public-lightbox').exists()).toBe(false);
+
+    await wrapper.findAll('.public-showcase-open')[0].trigger('click');
+    await flushPromises();
+    await wrapper.find('.public-lightbox-close').trigger('click');
+    expect(wrapper.find('.public-lightbox').exists()).toBe(false);
+  });
+
   it('compact home example uses stage inspection and links to the full demo at the current stage', async () => {
     const { wrapper } = await mountPublic('/');
     const explorer = wrapper.find('.demo-explorer');

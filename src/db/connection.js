@@ -20,6 +20,7 @@ export const inMemoryDb = {
   agent_check_results: [],
   agent_review_approvals: [],
   agent_publications: [],
+  agent_repository_memory: [],
   repository_policies: [],
   repository_routing_policies: [],
   repository_runner_configs: [],
@@ -41,6 +42,7 @@ export function resetInMemoryDb() {
   inMemoryDb.agent_check_results = [];
   inMemoryDb.agent_review_approvals = [];
   inMemoryDb.agent_publications = [];
+  inMemoryDb.agent_repository_memory = [];
   inMemoryDb.repository_policies = [];
   inMemoryDb.repository_routing_policies = [];
   inMemoryDb.repository_runner_configs = [];
@@ -251,6 +253,23 @@ export function mockQuery(sql, params = []) {
       newRecord.created_at = newRecord.created_at || new Date();
       newRecord.updated_at = newRecord.updated_at || new Date();
       inMemoryDb.agent_publications.push(newRecord);
+    } else if (table === 'agent_repository_memory') {
+      const duplicate = inMemoryDb.agent_repository_memory.some(item =>
+        item.repository_id === newRecord.repository_id
+        && item.content_hash === newRecord.content_hash
+      );
+      if (duplicate) {
+        const error = new Error('Duplicate repository memory');
+        error.code = 'ER_DUP_ENTRY';
+        error.errno = 1062;
+        throw error;
+      }
+      newRecord.kind = newRecord.kind || 'convention';
+      newRecord.source_run_id = newRecord.source_run_id ?? null;
+      newRecord.source_task_ref = newRecord.source_task_ref ?? null;
+      newRecord.created_at = newRecord.created_at || new Date();
+      newRecord.updated_at = newRecord.updated_at || new Date();
+      inMemoryDb.agent_repository_memory.push(newRecord);
     } else if (table === 'repository_policies') {
       newRecord.updated_at = newRecord.updated_at || new Date();
       inMemoryDb.repository_policies.push(newRecord);
@@ -574,6 +593,33 @@ export function mockQuery(sql, params = []) {
       affectedRows += 1;
     }
     return [{ affectedRows }];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_repository_memory WHERE repository_id = ? AND content_hash = ? LIMIT 1')) {
+    const row = inMemoryDb.agent_repository_memory.find(item =>
+      item.repository_id === params[0] && item.content_hash === params[1]
+    );
+    return [row ? [row] : []];
+  }
+
+  if (sqlNormalized.startsWith('SELECT * FROM agent_repository_memory WHERE repository_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?')) {
+    const limit = Number(params[1]) || 25;
+    const rows = inMemoryDb.agent_repository_memory
+      .filter(item => item.repository_id === params[0])
+      .sort((a, b) => {
+        const timeDiff = new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
+        return timeDiff || Number(b.id) - Number(a.id);
+      })
+      .slice(0, limit);
+    return [rows];
+  }
+
+  if (sqlNormalized.startsWith('DELETE FROM agent_repository_memory WHERE id = ? AND repository_id = ?')) {
+    const before = inMemoryDb.agent_repository_memory.length;
+    inMemoryDb.agent_repository_memory = inMemoryDb.agent_repository_memory.filter(item =>
+      !(Number(item.id) === Number(params[0]) && item.repository_id === params[1])
+    );
+    return [{ affectedRows: before - inMemoryDb.agent_repository_memory.length }];
   }
 
   if (sqlNormalized.startsWith('SELECT * FROM repository_routing_policies WHERE repository_id = ?')) {

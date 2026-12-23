@@ -41,6 +41,12 @@ import {
   validateTaskContract
 } from '../agent/taskContract.js';
 import {
+  listRepositoryMemory,
+  recordRepositoryMemory,
+  deleteRepositoryMemory
+} from '../agent/repositoryMemory.js';
+import { buildRepositorySourceOptions } from '../agent/sourceOptions.js';
+import {
   buildRepositoryDefaults
 } from '../agent/repositoryDefaults.js';
 
@@ -101,6 +107,76 @@ router.get('/:repositoryId/defaults', async (req, res) => {
     assertRepositoryAuthorized(repositoryId);
     const defaults = await buildRepositoryDefaults({ repositoryId, env: process.env });
     res.json({ defaults });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET /api/repositories/:repositoryId/source-options
+ * Trusted local mirror suggestions for planning form dropdowns.
+ */
+router.get('/:repositoryId/source-options', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const options = await buildRepositorySourceOptions({ repositoryId, env: process.env });
+    res.json({ options });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * GET/POST /api/repositories/:repositoryId/memory
+ * DELETE /api/repositories/:repositoryId/memory/:id
+ * Inspectable/editable advisory repository memory used in future prompts.
+ */
+router.get('/:repositoryId/memory', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const entries = await listRepositoryMemory(repositoryId);
+    res.json({ entries });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+router.post('/:repositoryId/memory', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const kind = req.body?.kind === 'pitfall' ? 'pitfall' : 'convention';
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+    if (!content) {
+      return res.status(400).json({ error: 'Memory content is required', code: 'INVALID_MEMORY_CONTENT' });
+    }
+    if (content.length > 1000) {
+      return res.status(400).json({ error: 'Memory content must be 1000 characters or fewer', code: 'INVALID_MEMORY_CONTENT' });
+    }
+    const entry = await recordRepositoryMemory({
+      repositoryId,
+      kind,
+      content,
+      sourceRunId: null,
+      sourceTaskRef: null
+    });
+    res.status(201).json({ entry });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+router.delete('/:repositoryId/memory/:id', async (req, res) => {
+  try {
+    const repositoryId = repositoryIdFromParam(req);
+    assertRepositoryAuthorized(repositoryId);
+    const deleted = await deleteRepositoryMemory(repositoryId, req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Memory entry not found', code: 'MEMORY_NOT_FOUND' });
+    }
+    res.json({ ok: true });
   } catch (error) {
     sendError(res, error);
   }

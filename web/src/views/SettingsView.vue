@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, ApiError } from '../api';
 import { setSessionRepositories, selectSessionRepository } from '../session';
-import type { RepositorySettings, RoutingSettings } from '../types';
+import type { RepositoryMemoryEntry, RepositorySettings, RoutingSettings } from '../types';
 import RunnerSettings from '../components/RunnerSettings.vue';
 
 const route = useRoute();
@@ -29,6 +29,10 @@ const routingPreferredOrder = ref<string[]>([]);
 const routingRules = ref<Array<{ runnerId: string; when: Record<string, unknown> }>>([]);
 const routingDeniedRunners = ref<string[]>([]);
 const routingShareContext = ref<string[]>([]);
+const memoryEntries = ref<RepositoryMemoryEntry[]>([]);
+const memoryKind = ref<'convention' | 'pitfall'>('convention');
+const memoryContent = ref('');
+const savingMemory = ref(false);
 let loadSeq = 0;
 
 function applyRoutingSettings(settings: RoutingSettings | null | undefined) {
@@ -60,9 +64,10 @@ async function loadSettings() {
   loading.value = true;
   error.value = '';
   try {
-    const [result, routing] = await Promise.all([
+    const [result, routing, memory] = await Promise.all([
       api.listRepositories(),
-      api.getRoutingSettings(repositoryId.value).catch(() => null)
+      api.getRoutingSettings(repositoryId.value).catch(() => null),
+      api.getRepositoryMemory(repositoryId.value).catch(() => null)
     ]);
     if (seq !== loadSeq) return;
     setSessionRepositories(result.repositories);
@@ -71,6 +76,7 @@ async function loadSettings() {
     selectSessionRepository(repositoryId.value);
     allowedBaseText.value = found?.publicationPolicy.allowedBaseBranches.join(', ') || '';
     applyRoutingSettings(routing?.settings || null);
+    memoryEntries.value = memory?.entries || [];
     if (!found) error.value = `Project ${repositoryId.value} is not configured on this server.`;
   } catch (err) {
     if (seq === loadSeq) error.value = errorMessage(err);
@@ -146,6 +152,47 @@ async function saveRoutingSettings() {
     error.value = errorMessage(err);
   } finally {
     savingRouting.value = false;
+  }
+}
+
+async function addMemoryEntry() {
+  if (!repository.value) return;
+  const content = memoryContent.value.trim();
+  if (!content) {
+    error.value = 'Enter a repository convention or pitfall note first.';
+    return;
+  }
+  savingMemory.value = true;
+  error.value = '';
+  message.value = '';
+  try {
+    const result = await api.addRepositoryMemory(repository.value.repositoryId, {
+      kind: memoryKind.value,
+      content
+    });
+    memoryEntries.value = [result.entry, ...memoryEntries.value.filter(item => item.id !== result.entry.id)];
+    memoryContent.value = '';
+    message.value = 'Repository memory note added.';
+  } catch (err) {
+    error.value = errorMessage(err);
+  } finally {
+    savingMemory.value = false;
+  }
+}
+
+async function removeMemoryEntry(entry: RepositoryMemoryEntry) {
+  if (!repository.value) return;
+  savingMemory.value = true;
+  error.value = '';
+  message.value = '';
+  try {
+    await api.deleteRepositoryMemory(repository.value.repositoryId, entry.id);
+    memoryEntries.value = memoryEntries.value.filter(item => item.id !== entry.id);
+    message.value = 'Repository memory note removed.';
+  } catch (err) {
+    error.value = errorMessage(err);
+  } finally {
+    savingMemory.value = false;
   }
 }
 
@@ -269,6 +316,36 @@ watch(repositoryId, (next, previous) => {
           <button type="button" class="button primary" :disabled="savingRouting" @click="saveRoutingSettings">
             {{ savingRouting ? 'Saving…' : 'Save routing settings' }}
           </button>
+        </section>
+
+        <section class="card settings-card settings-card-wide" aria-labelledby="memory-heading">
+          <h2 id="memory-heading">Repository memory</h2>
+          <p class="subtle">Bounded advisory notes from failed checks and verified changes are added to future prompts as untrusted context. Add or remove notes here.</p>
+          <div v-if="memoryEntries.length" class="memory-list">
+            <article v-for="entry in memoryEntries" :key="entry.id" class="memory-entry">
+              <div class="memory-entry-head">
+                <span class="tag">{{ entry.kind }}</span>
+                <span v-if="entry.sourceRunId" class="subtle">run #{{ entry.sourceRunId }}</span>
+                <button type="button" class="link-button memory-remove" :disabled="savingMemory" @click="removeMemoryEntry(entry)">remove</button>
+              </div>
+              <p>{{ entry.content }}</p>
+            </article>
+          </div>
+          <p v-else class="empty-note">No repository memory recorded yet.</p>
+          <div class="memory-add-row">
+            <div class="field-row">
+              <label for="memory-kind">Note type</label>
+              <select id="memory-kind" v-model="memoryKind">
+                <option value="convention">Convention</option>
+                <option value="pitfall">Pitfall</option>
+              </select>
+            </div>
+            <div class="field-row memory-content-field">
+              <label for="memory-content">Add note</label>
+              <input id="memory-content" v-model="memoryContent" placeholder="Example: API fixtures must match the actual form output." />
+            </div>
+            <button type="button" class="button" :disabled="savingMemory || !memoryContent.trim()" @click="addMemoryEntry">{{ savingMemory ? 'Saving…' : 'Add note' }}</button>
+          </div>
         </section>
 
         <section class="card settings-card" aria-labelledby="checks-info-heading">

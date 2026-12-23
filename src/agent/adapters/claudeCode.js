@@ -2,7 +2,8 @@ import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
 import { buildRepoContext } from '../repoContext.js';
-import { buildAdapterResult } from './common.js';
+import { getRepositoryMemoryPrompt } from '../repositoryMemory.js';
+import { buildAdapterResult, extractCostUsd, createCostBudgetGuard } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
 function defaultProviderEnv(env) {
@@ -54,11 +55,13 @@ export function createClaudeCodeAdapter({
         throw new Error('Claude bare mode requires ANTHROPIC_API_KEY or a reviewed AGENT_CLAUDE_API_KEY_HELPER');
       }
 
+      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId);
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,
         checkDefinition: resolveCheckDefinition(context.task, env),
-        repoContext: buildRepoContext(context.workspace, context.task)
+        repoContext: buildRepoContext(context.workspace, context.task),
+        memoryContext
       });
       const args = [
         ...(baseOptions.argsPrefix || []),
@@ -100,6 +103,7 @@ export function createClaudeCodeAdapter({
 
       let finalEvent = null;
       let malformedLines = 0;
+      const budgetGuard = createCostBudgetGuard(env);
 
       const processPromise = runCliProcess({
         command: resolvedCommand,
@@ -163,6 +167,14 @@ export function createClaudeCodeAdapter({
           }
           if (event.type === 'result') {
             finalEvent = event;
+            const eventCost = extractCostUsd(event);
+            if (eventCost !== null && budgetGuard.observe(eventCost)) {
+              localController.abort();
+              await context.emitProgress({
+                type: 'runner.message',
+                message: `Cost budget exceeded ($${eventCost} > $${budgetGuard.limit}); stopping runner.`
+              });
+            }
             return;
           }
           if (event.type === 'error' || event.is_error === true) {
@@ -177,6 +189,18 @@ export function createClaudeCodeAdapter({
       const handle = {
         async result() {
           const processResult = await processPromise;
+          const finalCostUsd = Number.isFinite(finalEvent?.total_cost_usd)
+            ? finalEvent.total_cost_usd
+            : budgetGuard.costUsd;
+          if (budgetGuard.exceeded) {
+            return buildAdapterResult({
+              context,
+              outcome: 'failed',
+              costUsd: finalCostUsd,
+              reason: 'cost_budget_exceeded',
+              summary: `Claude Code exceeded the per-run cost budget ($${budgetGuard.costUsd} > $${budgetGuard.limit})`
+            });
+          }
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,

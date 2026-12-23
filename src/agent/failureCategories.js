@@ -8,6 +8,7 @@ export const FAILURE_CATEGORIES = Object.freeze([
   'tool_error',
   'process_error',
   'provider_error',
+  'cost_limit',
   'unknown'
 ]);
 
@@ -29,6 +30,7 @@ export function classifyFailureCategory({
   const reasonText = String(reason || '').toLowerCase();
   const text = `${reasonText}\n${String(summary || '').toLowerCase()}\n${String(stderr || '').toLowerCase()}\n${String(error || '').toLowerCase()}`;
 
+  if (/cost.?budget|cost limit|cost_budget_exceeded|exceeded.*cost/.test(text)) return 'cost_limit';
   if (reasonText === 'timeout' || /timed? ?out|timeout exceeded|etimedout/.test(text)) return 'timeout';
   if (/rate.?limit|too many requests|\b429\b|quota|resource_exhausted/.test(text)) return 'rate_limit';
   if (/api.?key|unauthori[sz]ed|authentication|invalid.*token|\b401\b|\b403\b|forbidden/.test(text)) return 'provider_auth';

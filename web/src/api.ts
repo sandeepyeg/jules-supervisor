@@ -8,7 +8,9 @@ import type {
   Publication,
   PublicationPolicy,
   RepositoryDefaults,
+  RepositoryMemoryEntry,
   RepositorySettings,
+  RepositorySourceOptions,
   ReviewGate,
   ReviewState,
   RoutingSettings,
@@ -147,6 +149,30 @@ export const api = {
     return apiRequest<{ settings: RoutingSettings }>(
       `/repositories/${encodeURIComponent(repositoryId)}/routing-settings`,
       { method: 'PUT', body }
+    );
+  },
+  getRepositoryMemory(repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    return apiRequest<{ entries: RepositoryMemoryEntry[] }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/memory`,
+      { signal: options.signal }
+    );
+  },
+  getRepositorySourceOptions(repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    return apiRequest<{ options: RepositorySourceOptions }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/source-options`,
+      { signal: options.signal }
+    );
+  },
+  addRepositoryMemory(repositoryId: string, body: { kind: string; content: string }) {
+    return apiRequest<{ entry: RepositoryMemoryEntry }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/memory`,
+      { method: 'POST', body }
+    );
+  },
+  deleteRepositoryMemory(repositoryId: string, id: number) {
+    return apiRequest<{ ok: boolean }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/memory/${id}`,
+      { method: 'DELETE' }
     );
   },
   verifyRepository(repositoryId: string) {

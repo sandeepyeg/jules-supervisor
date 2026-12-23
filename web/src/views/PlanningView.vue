@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError, getPortalKey, setPortalKey } from '../api';
-import type { IssueSummary, PlanningEpic, PlanningItem, RepositorySettings } from '../types';
+import type { IssueSummary, PlanningEpic, PlanningItem, RepositorySettings, RepositorySourceOptions } from '../types';
 import StatusBadge from '../components/StatusBadge.vue';
 
 const route = useRoute();
@@ -11,6 +11,8 @@ const portalKey = ref(getPortalKey());
 const repositories = ref<RepositorySettings[]>([]);
 const selectedRepoId = ref(typeof route.params.repositoryId === 'string' ? route.params.repositoryId : '');
 const epics = ref<PlanningEpic[]>([]);
+const sourceOptions = ref<RepositorySourceOptions | null>(null);
+const loadingSourceOptions = ref(false);
 const loading = ref(false);
 const error = ref('');
 const message = ref('');
@@ -40,6 +42,7 @@ function errorMessage(err: unknown) {
 }
 
 function resetItemForm(epicId: number) {
+  const defaultProfile = sourceOptions.value?.checkProfiles?.[0];
   itemForms[epicId] = {
     type: 'task',
     title: '',
@@ -53,11 +56,11 @@ function resetItemForm(epicId: number) {
     issuePreview: null as { title: string; body: string; acceptanceCriteria: string[]; description: string; labels?: string[] } | null,
     acceptanceCriteriaText: '',
     taskReference: '',
-    baseCommit: '',
+    baseCommit: sourceOptions.value?.defaultBaseCommit || '',
     scopeSummary: 'Scoped change for this planning item',
     scopePaths: '',
-    checkProfileId: 'node-api',
-    checkProfileVersion: 1,
+    checkProfileId: defaultProfile?.id || 'node-api',
+    checkProfileVersion: defaultProfile?.version || 1,
     instructions: '',
     dependsOnItemId: '',
     createdItemId: null as number | null,
@@ -92,6 +95,37 @@ function resetRepositoryScopedState() {
   for (const key of Object.keys(dependencySelection)) delete dependencySelection[Number(key)];
 }
 
+async function loadSourceOptions() {
+  if (!selectedRepoId.value || !getPortalKey()) return;
+  const requestedRepo = selectedRepoId.value;
+  loadingSourceOptions.value = true;
+  try {
+    const result = await api.getRepositorySourceOptions(requestedRepo);
+    if (selectedRepoId.value !== requestedRepo) return;
+    sourceOptions.value = result.options;
+    for (const epic of epics.value) {
+      const form = ensureItemForm(epic.id);
+      if (!form.baseCommit && result.options.defaultBaseCommit) form.baseCommit = result.options.defaultBaseCommit;
+      if (result.options.checkProfiles?.length) {
+        const profile = result.options.checkProfiles[0];
+        if (!form.checkProfileId || form.checkProfileId === 'node-api') {
+          form.checkProfileId = profile.id;
+          form.checkProfileVersion = profile.version;
+        }
+      }
+    }
+  } catch {
+    if (selectedRepoId.value === requestedRepo) sourceOptions.value = null;
+  } finally {
+    if (selectedRepoId.value === requestedRepo) loadingSourceOptions.value = false;
+  }
+}
+
+function applyCheckProfileVersion(form: any) {
+  const profile = sourceOptions.value?.checkProfiles?.find(item => item.id === form.checkProfileId);
+  if (profile) form.checkProfileVersion = profile.version;
+}
+
 async function loadRepositories() {
   if (!getPortalKey()) return;
   const seq = ++repositoriesSeq;
@@ -112,7 +146,10 @@ async function loadRepositories() {
       selectedRepoId.value = repositories.value[0].repositoryId;
       await router.replace({ name: 'planning', params: { repositoryId: selectedRepoId.value } });
     }
-    if (seq === repositoriesSeq) await loadBoard();
+    if (seq === repositoriesSeq) {
+      await loadBoard();
+      await loadSourceOptions();
+    }
   } catch (err) {
     if (seq === repositoriesSeq) error.value = errorMessage(err);
   } finally {
@@ -160,8 +197,10 @@ async function chooseRepo(repositoryId: string) {
   if (!repositoryId || repositoryId === selectedRepoId.value) return;
   selectedRepoId.value = repositoryId;
   resetRepositoryScopedState();
+  sourceOptions.value = null;
   await router.replace({ name: 'planning', params: { repositoryId } });
   await loadBoard();
+  await loadSourceOptions();
 }
 
 watch(() => route.params.repositoryId, value => {
@@ -169,7 +208,9 @@ watch(() => route.params.repositoryId, value => {
   if (!routeId || routeId === selectedRepoId.value || !getPortalKey()) return;
   selectedRepoId.value = routeId;
   resetRepositoryScopedState();
+  sourceOptions.value = null;
   loadBoard();
+  loadSourceOptions();
 });
 
 onBeforeUnmount(() => {
@@ -436,6 +477,14 @@ onMounted(loadRepositories);
       <div v-if="message" class="notice success-note" role="status">{{ message }}</div>
 
       <template v-if="selectedRepo">
+        <datalist id="planning-base-commit-options">
+          <option v-if="sourceOptions?.defaultBaseCommit" :value="sourceOptions.defaultBaseCommit" :label="`Default base${sourceOptions.defaultBaseBranch ? ` (${sourceOptions.defaultBaseBranch})` : ''}`"></option>
+          <option v-for="commit in sourceOptions?.commits || []" :key="commit.sha" :value="commit.sha" :label="commit.subject"></option>
+        </datalist>
+        <datalist id="planning-file-options">
+          <option v-for="file in sourceOptions?.files || []" :key="file" :value="file"></option>
+        </datalist>
+
         <section class="card planning-create-card" aria-labelledby="new-epic-heading">
           <div class="section-head">
             <div>
@@ -450,7 +499,7 @@ onMounted(loadRepositories);
             </div>
             <div class="field-row">
               <label for="epic-description">Description <span class="optional-label">optional</span></label>
-              <textarea id="epic-description" v-model="epicForm.description" rows="2" placeholder="What is this epic trying to achieve?"></textarea>
+              <textarea id="epic-description" v-model="epicForm.description" rows="1" placeholder="What is this epic trying to achieve?"></textarea>
             </div>
             <div class="form-actions">
               <button type="submit" class="button primary" :disabled="busy === 'create-epic' || !epicForm.title.trim()">Create epic</button>
@@ -477,6 +526,7 @@ onMounted(loadRepositories);
             <div class="toolbar compact epic-actions">
               <StatusBadge :status="epic.status" />
               <button v-if="epic.status === 'open'" type="button" class="button" :disabled="Boolean(busy)" @click="saveEpicStatus(epic, 'active')">Mark active</button>
+              <button v-if="epic.status === 'done'" type="button" class="button" :disabled="Boolean(busy)" @click="saveEpicStatus(epic, 'active')">Reopen epic</button>
               <button v-if="epic.status !== 'done'" type="button" class="button" :disabled="Boolean(busy)" @click="saveEpicStatus(epic, 'done')">Mark done</button>
             </div>
           </div>
@@ -494,8 +544,8 @@ onMounted(loadRepositories);
                   <strong>{{ item.title }}</strong>
                 </div>
                 <div class="button-row planning-item-actions">
-                  <button v-if="item.status !== 'done'" type="button" class="button" :disabled="Boolean(busy)" @click="updateItem(item, { status: 'done' }, 'done')">Mark done</button>
-                  <button type="button" class="button primary" :disabled="Boolean(busy) || hasUnmetDependencies(item, epic)" :title="hasUnmetDependencies(item, epic) ? 'Finish dependencies before starting' : undefined" @click="startRun(item)">Start run</button>
+                  <button v-if="item.status !== 'done' && epic.status !== 'done'" type="button" class="button" :disabled="Boolean(busy)" @click="updateItem(item, { status: 'done' }, 'done')">Mark done</button>
+                  <button type="button" class="button primary" :disabled="Boolean(busy) || epic.status === 'done' || hasUnmetDependencies(item, epic)" :title="epic.status === 'done' ? 'Reopen the epic before starting new runs' : hasUnmetDependencies(item, epic) ? 'Finish dependencies before starting' : undefined" @click="startRun(item)">Start run</button>
                 </div>
               </div>
               <p v-if="hasUnmetDependencies(item, epic)" class="field-hint planning-warning" role="status">
@@ -534,7 +584,8 @@ onMounted(loadRepositories);
             </article>
           </div>
 
-          <details class="add-item-panel">
+          <p v-if="epic.status === 'done'" class="epic-done-note">This epic is marked done. Reopen it to add more items or start runs.</p>
+          <details v-if="epic.status !== 'done'" class="add-item-panel">
             <summary>
               <span>
                 <strong>Add story or task</strong>
@@ -601,16 +652,23 @@ onMounted(loadRepositories);
                 <div class="field-row two-col">
                   <div>
                     <label :for="`base-commit-${epic.id}`">Base commit</label>
-                    <input :id="`base-commit-${epic.id}`" v-model="ensureItemForm(epic.id).baseCommit" placeholder="45d04b4" />
+                    <input :id="`base-commit-${epic.id}`" v-model="ensureItemForm(epic.id).baseCommit" list="planning-base-commit-options" placeholder="Choose from Git history or enter a SHA" />
                   </div>
                   <div>
                     <label :for="`profile-${epic.id}`">Check profile</label>
-                    <input :id="`profile-${epic.id}`" v-model="ensureItemForm(epic.id).checkProfileId" />
+                    <select :id="`profile-${epic.id}`" v-model="ensureItemForm(epic.id).checkProfileId" @change="applyCheckProfileVersion(ensureItemForm(epic.id))">
+                      <option v-for="profile in sourceOptions?.checkProfiles || [{ id: 'node-api', version: 1, label: 'node-api@1' }]" :key="`${profile.id}@${profile.version}`" :value="profile.id">{{ profile.label }}</option>
+                    </select>
                   </div>
                 </div>
                 <div class="field-row">
                   <label :for="`scope-${epic.id}`">Approved paths (comma separated)</label>
-                  <input :id="`scope-${epic.id}`" v-model="ensureItemForm(epic.id).scopePaths" placeholder="src/form.js, fixtures/" />
+                  <input :id="`scope-${epic.id}`" v-model="ensureItemForm(epic.id).scopePaths" list="planning-file-options" placeholder="Choose files from the mirror or type paths" />
+                  <p class="subtle">Suggestions come from the configured local Git mirror{{ sourceOptions?.mirrorAvailable ? '' : ' (mirror unavailable)' }}. Separate multiple paths with commas.</p>
+                </div>
+                <div class="field-row">
+                  <label :for="`instructions-${epic.id}`">Additional instructions <span class="optional-label">optional</span></label>
+                  <textarea :id="`instructions-${epic.id}`" v-model="ensureItemForm(epic.id).instructions" rows="2" placeholder="Any extra guidance for the runner."></textarea>
                 </div>
                 <div class="field-row">
                   <label :for="`dep-new-${epic.id}`">Dependency <span class="optional-label">optional</span></label>

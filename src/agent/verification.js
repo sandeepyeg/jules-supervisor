@@ -28,6 +28,7 @@ import {
   RunConflictError
 } from './runStates.js';
 import { maybeAutoRepairBlockedRun } from './autoRepair.js';
+import { recordVerificationMemory } from './repositoryMemory.js';
 
 const MAX_LEASE_MS = 24 * 60 * 60 * 1000;
 
@@ -360,6 +361,7 @@ export async function verifyRunCandidate({
         env
       });
       if (result.run?.status === RUN_STATES.BLOCKED) {
+        await recordVerificationMemory({ run: result.run, checks: [...recordedChecks, check] });
         try {
           await maybeAutoRepairBlockedRun({ runId, env });
         } catch {
@@ -415,11 +417,14 @@ export async function verifyRunCandidate({
       env
     });
     if (updatedRun?.status === RUN_STATES.BLOCKED) {
+      await recordVerificationMemory({ run: updatedRun, checks: recordedChecks });
       try {
         await maybeAutoRepairBlockedRun({ runId, env });
       } catch {
         // Auto-repair must never alter or fail the primary verification result.
       }
+    } else if (updatedRun?.status === RUN_STATES.REVIEW_READY) {
+      await recordVerificationMemory({ run: updatedRun, checks: recordedChecks });
     }
     return {
       run: updatedRun,

@@ -521,8 +521,11 @@ textarea { resize: vertical; width: 100%; }
 .toolbar-field select { width: 100%; max-width: 28rem; }
 .toolbar-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .planning-create-card, .epic-card { display: flex; flex-direction: column; gap: 0.8rem; }
-.planning-create-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto; gap: 0.75rem; align-items: end; }
+.planning-create-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto; gap: 0.75rem; align-items: start; }
 .planning-create-form .field-row { margin-bottom: 0; }
+.planning-create-form input, .planning-create-form textarea { height: 44px; min-height: 44px; }
+.planning-create-form .form-actions { align-self: end; }
+.epic-done-note { margin: 0; padding: 0.55rem 0.7rem; border-radius: 8px; background: var(--surface-muted); color: var(--ink-muted); font-size: 0.86rem; }
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.2rem; }
 .optional-label { font-weight: 500; color: var(--ink-muted); font-size: 0.76rem; }
 .planning-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; }
@@ -574,6 +577,13 @@ textarea { resize: vertical; width: 100%; }
 .settings-runner .runner-main code { font-size: 0.72rem; }
 .readiness { white-space: nowrap; }
 .default-choice { margin-left: 0; }
+.memory-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.memory-entry { border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.65rem; background: #fcfbf8; }
+.memory-entry p { margin: 0.25rem 0 0; font-size: 0.86rem; overflow-wrap: anywhere; }
+.memory-entry-head { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.memory-remove { margin-left: auto; color: var(--danger); text-decoration: none; font-size: 0.8rem; }
+.memory-add-row { display: grid; grid-template-columns: minmax(9rem, 0.3fr) minmax(0, 1fr) auto; gap: 0.55rem; align-items: end; }
+.memory-add-row .field-row { margin-bottom: 0; }
 
 /* Consistent custom select arrow inside workspace forms */
 .toolbar select, .field-row select, .inline-form select, .settings-card select {
@@ -589,6 +599,7 @@ textarea { resize: vertical; width: 100%; }
 @media (max-width: 860px) {
   .planning-create-form { grid-template-columns: 1fr; }
   .planning-create-form .form-actions { justify-content: flex-start; }
+  .memory-add-row { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 860px) {

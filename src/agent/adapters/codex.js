@@ -5,7 +5,14 @@ import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
 import { buildRepoContext } from '../repoContext.js';
-import { buildAdapterResult, parseJsonLine, truncateSummary, extractCostUsd } from './common.js';
+import { getRepositoryMemoryPrompt } from '../repositoryMemory.js';
+import {
+  buildAdapterResult,
+  parseJsonLine,
+  truncateSummary,
+  extractCostUsd,
+  createCostBudgetGuard
+} from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
 function defaultProviderEnv(env) {
@@ -45,11 +52,13 @@ export function createCodexAdapter({
         throw new Error('Codex sandbox must be read-only or workspace-write');
       }
 
+      const memoryContext = await getRepositoryMemoryPrompt(context.task?.repositoryId);
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,
         checkDefinition: resolveCheckDefinition(context.task, env),
-        repoContext: buildRepoContext(context.workspace, context.task)
+        repoContext: buildRepoContext(context.workspace, context.task),
+        memoryContext
       });
       const resultDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-supervisor-codex-'));
       fs.chmodSync(resultDir, 0o700);
@@ -95,6 +104,8 @@ export function createCodexAdapter({
       let errorMessage = null;
       let malformedLines = 0;
       let costUsd = null;
+      let budgetAbortSent = false;
+      const budgetGuard = createCostBudgetGuard(env);
 
       const processPromise = runCliProcess({
         command: resolvedCommand,
@@ -114,7 +125,17 @@ export function createCodexAdapter({
           }
           const normalized = event.msg?.type ? event.msg : event;
           const eventCost = extractCostUsd(normalized);
-          if (eventCost !== null) costUsd = eventCost;
+          if (eventCost !== null) {
+            costUsd = eventCost;
+            if (budgetGuard.observe(eventCost) && !budgetAbortSent) {
+              budgetAbortSent = true;
+              localController.abort();
+              await context.emitProgress({
+                type: 'runner.message',
+                message: `Cost budget exceeded ($${eventCost} > $${budgetGuard.limit}); stopping runner.`
+              });
+            }
+          }
           const type = normalized.type || '';
 
           if (type === 'thread.started' || type === 'turn.started') {
@@ -188,6 +209,15 @@ export function createCodexAdapter({
             }
           }
 
+          if (budgetGuard.exceeded) {
+            return buildAdapterResult({
+              context,
+              outcome: 'failed',
+              costUsd: costUsd ?? budgetGuard.costUsd,
+              reason: 'cost_budget_exceeded',
+              summary: `Codex exceeded the per-run cost budget ($${budgetGuard.costUsd} > $${budgetGuard.limit})`
+            });
+          }
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,

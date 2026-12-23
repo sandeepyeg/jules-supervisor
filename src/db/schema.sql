@@ -274,3 +274,17 @@ CREATE TABLE IF NOT EXISTS agent_check_results (
   INDEX idx_agent_check_results_run (run_id),
   FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS agent_repository_memory (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  repository_id VARCHAR(191) NOT NULL,
+  kind ENUM('convention','pitfall') NOT NULL DEFAULT 'convention',
+  content TEXT NOT NULL,
+  content_hash VARCHAR(64) NOT NULL,
+  source_run_id BIGINT NULL,
+  source_task_ref VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_agent_repository_memory_hash (repository_id, content_hash),
+  INDEX idx_agent_repository_memory_repo (repository_id, updated_at)
+);

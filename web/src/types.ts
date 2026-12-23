@@ -232,6 +232,27 @@ export interface RoutingSettings {
   updatedAt: string | null;
 }
 
+export interface RepositoryMemoryEntry {
+  id: number;
+  repositoryId: string;
+  kind: 'convention' | 'pitfall';
+  content: string;
+  sourceRunId: number | null;
+  sourceTaskRef: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface RepositorySourceOptions {
+  mirrorAvailable: boolean;
+  defaultBaseBranch: string | null;
+  defaultBaseCommit: string | null;
+  branches: string[];
+  commits: Array<{ sha: string; subject: string }>;
+  files: string[];
+  checkProfiles: Array<{ id: string; version: number; label: string }>;
+}
+
 export interface RepositoryDefaults {
   repositoryId: string;
   ready: boolean;

@@ -11,6 +11,7 @@ import workShot from '../assets/screenshots/workspace-work.jpg';
 import planningShot from '../assets/screenshots/workspace-planning.jpg';
 import createTaskShot from '../assets/screenshots/workspace-create-task.jpg';
 import settingsShot from '../assets/screenshots/workspace-settings.jpg';
+import memoryShot from '../assets/screenshots/workspace-memory.jpg';
 import outcomeShot from '../assets/screenshots/workspace-outcome.jpg';
 import diffShot from '../assets/screenshots/workspace-diff.jpg';
 import checksShot from '../assets/screenshots/workspace-checks.jpg';
@@ -42,6 +43,12 @@ const showcaseItems = [
     title: 'Tabbed project settings',
     caption: 'Connection, publishing target, runners, routing and repository memory are organized into focused tabs.',
     alt: 'Project settings with tabs for General, Runners, Model routing and Memory plus connection and publishing controls'
+  },
+  {
+    src: memoryShot,
+    title: 'Repository memory',
+    caption: 'Bounded lessons from failed checks and verified changes can be inspected, added or removed before future prompts use them.',
+    alt: 'Project settings Memory tab showing repository convention and pitfall notes with controls to add or remove them'
   },
   {
     src: outcomeShot,

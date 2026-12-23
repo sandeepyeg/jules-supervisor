@@ -62,7 +62,7 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(explorer.find('.demo-stage-button[aria-current="step"]').text()).toBe('1 Task');
     expect(explorer.find('.demo-identity').text()).toContain('Candidate 1 · Attempt 1 · no current approval');
     const showcaseImages = wrapper.findAll('.public-showcase-grid img');
-    expect(showcaseImages).toHaveLength(8);
+    expect(showcaseImages).toHaveLength(9);
     for (const image of showcaseImages) {
       expect(image.attributes('alt')).toBeTruthy();
       expect(image.attributes('width')).toBe('1440');
@@ -101,18 +101,18 @@ describe('Standalone public website and fictional interactive demo', () => {
   it('showcase images open in a lightbox with next/previous, keyboard and close controls', async () => {
     const { wrapper } = await mountPublic('/');
     const openButtons = wrapper.findAll('.public-showcase-open');
-    expect(openButtons).toHaveLength(8);
+    expect(openButtons).toHaveLength(9);
     await openButtons[0].trigger('click');
     await flushPromises();
     expect(wrapper.find('.public-lightbox').exists()).toBe(true);
     expect(wrapper.find('.public-lightbox-head strong').text()).toBe('Prioritized work dashboard');
     expect(wrapper.find('.public-lightbox-media img').attributes('src')).toBeTruthy();
     expect(wrapper.find('.public-lightbox-media img').attributes('alt')).toContain('Work dashboard');
-    expect(wrapper.find('.public-lightbox-foot').text()).toContain('1 / 8');
+    expect(wrapper.find('.public-lightbox-foot').text()).toContain('1 / 9');
 
     await wrapper.findAll('.public-lightbox-foot button')[1].trigger('click');
     expect(wrapper.find('.public-lightbox-head strong').text()).toBe('Epic and dependency planning');
-    expect(wrapper.find('.public-lightbox-foot').text()).toContain('2 / 8');
+    expect(wrapper.find('.public-lightbox-foot').text()).toContain('2 / 9');
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     await flushPromises();

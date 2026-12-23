@@ -59,25 +59,13 @@ npm run test:all            # backend + web type-check + component tests + build
 `npm run test:mysql`:
 
 - starts a disposable `mysql:8.0` container on a random local port with a uniquely named `jules_supervisor_it_<suffix>` database and removes the container afterward;
-- sets `DB_INTEGRATION_TEST=true`, which disables the in-memory DB and refuses the automatic ECONNREFUSED mock fallback;
+- sets `DB_INTEGRATION_TEST=true`, which disables the in-memory DB and requires a real MySQL connection;
 - fails immediately if the real MySQL 8 connection/database/version assertions do not pass;
 - refuses database names that do not start with `jules_supervisor_it_`;
 - supports `npm run test:mysql -- --external` when `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and a disposable `DB_NAME` are provided (used by CI's MySQL service).
 
 GitHub Actions workflow: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 
-- **backend**: Node 24, `npm ci`, `npm ci --prefix web`, backend tests, frontend type-check/component tests/build, Playwright Chromium install, browser tests, failure-artifact upload with minimal permissions and no real provider keys.
+- **backend**: Node 24, `npm ci`, `npm ci --prefix web`, backend tests, frontend type-check/component tests, deterministic AI harness checks, private and public builds, Playwright Chromium install, private + public browser tests, failure-artifact upload with minimal permissions and no real provider keys.
 - **mysql-integration**: disposable MySQL 8 service; runs the real persistence integration suite with `--external`.
 - **packaging**: builds the Docker image, runs the container with `USE_MOCK_DB=true`, verifies `/health`, `/app/`, and `/app/demo`, then removes the container.
-
-## Validation performed for M4 in this pass
-
-Recorded on 2026-12-22 on Windows with Docker Desktop available:
-
-- `npm run test:mysql`: **5 tests, 5 pass, 0 fail** against a disposable `mysql:8.0` container; verified real MySQL 8 mode, schema initialization/reinitialization, legacy-row preservation, run/event/check/approval persistence, and conditional claim contention.
-- `docker build`: **passed** (Node 24 multi-stage image with built Vue assets).
-- Standalone container smoke (`USE_MOCK_DB=true`): `/health` returned `ok=true, mode=mock`; `/app/` and `/app/demo` returned HTTP 200.
-- `docker compose config --quiet`: **passed**.
-- Compose smoke with a temporary local `.env` (removed afterward) and `COMPOSE_PROJECT_NAME=jules-supervisor-smoke`: `docker compose up -d --build` started MySQL healthy + app; `/health` returned `ok=true, mode=mysql`; `/app/` returned 200; authenticated `GET /api/phases` with `x-portal-key` returned 200; `docker compose down -v` removed containers, network, and disposable volume.
-
-These checks validate local packaging and real MySQL persistence; they do not prove live worker execution or deployment readiness on another host.

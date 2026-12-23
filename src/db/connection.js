@@ -945,16 +945,7 @@ export const pool = {
     if (useMockDb) {
       return mockQuery(sql, params);
     }
-    try {
-      return await realPool.query(sql, params);
-    } catch (err) {
-      if (!forceRealDb && (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED'))) {
-        console.warn('MySQL connection refused. Falling back to in-memory database mock.');
-        useMockDb = true;
-        return mockQuery(sql, params);
-      }
-      throw err;
-    }
+    return await realPool.query(sql, params);
   },
   getConnection: async () => {
     if (useMockDb) {
@@ -966,23 +957,7 @@ export const pool = {
         release: () => {}
       };
     }
-    try {
-      const conn = await realPool.getConnection();
-      return conn;
-    } catch (err) {
-      if (!forceRealDb && (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED'))) {
-        console.warn('MySQL connection refused in getConnection. Falling back to in-memory database mock.');
-        useMockDb = true;
-        return {
-          query: async (sql, params) => mockQuery(sql, params),
-          beginTransaction: async () => {},
-          commit: async () => {},
-          rollback: async () => {},
-          release: () => {}
-        };
-      }
-      throw err;
-    }
+    return await realPool.getConnection();
   },
   end: async () => {
     if (useMockDb) return;
@@ -1009,17 +984,7 @@ export async function runSchema() {
       return true;
     });
 
-  let connection;
-  try {
-    connection = await pool.getConnection();
-  } catch (error) {
-    if (!forceRealDb && (error.code === 'ECONNREFUSED' || error.message?.includes('ECONNREFUSED'))) {
-      console.warn('MySQL connection refused in runSchema. Falling back to in-memory database mock.');
-      useMockDb = true;
-      return;
-    }
-    throw error;
-  }
+  const connection = await pool.getConnection();
 
   try {
     for (const statement of statements) {

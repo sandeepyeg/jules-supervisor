@@ -1,6 +1,6 @@
 import express from 'express';
 import * as questionHandler from '../core/questionHandler.js';
-import { getPortalSecret } from './auth.js';
+import { isPortalSecretValid } from './auth.js';
 
 const router = express.Router();
 
@@ -9,9 +9,7 @@ const router = express.Router();
  * Handles incoming webhooks from the Telegram Bot API with mandatory token validation.
  */
 router.post('/telegram/:secret', async (req, res) => {
-  const webhookSecret = getPortalSecret();
-  
-  if (req.params.secret !== webhookSecret) {
+  if (!isPortalSecretValid(req.params.secret)) {
     console.warn('Blocked Telegram webhook call: Invalid secret token in URL path.');
     return res.status(403).send('Forbidden');
   }

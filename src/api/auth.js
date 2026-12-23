@@ -17,11 +17,22 @@ export function getPortalSecret() {
 }
 
 /**
+ * Constant-time comparison for shared-secret checks.
+ */
+export function isPortalSecretValid(candidate) {
+  if (typeof candidate !== 'string' || candidate.length === 0) return false;
+  const provided = Buffer.from(candidate, 'utf8');
+  const expected = Buffer.from(activeSecret, 'utf8');
+  if (provided.length !== expected.length) return false;
+  return crypto.timingSafeEqual(provided, expected);
+}
+
+/**
  * Middleware to secure API endpoints with mandatory key verification.
  */
 export const portalAuth = (req, res, next) => {
   const key = req.headers['x-portal-key'];
-  if (key !== activeSecret) {
+  if (!isPortalSecretValid(key)) {
     return res.status(401).json({ error: 'Unauthorized: Invalid or missing x-portal-key header' });
   }
   next();

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feature/**', 'codex/**']
+    branches: [main, 'feature/**']
   pull_request:
   workflow_dispatch:
 
@@ -44,8 +44,14 @@ jobs:
       - name: Run frontend component tests
         run: npm run web:test
 
+      - name: Run deterministic AI harness checks
+        run: npm run agent:eval
+
       - name: Build frontend
         run: npm run web:build
+
+      - name: Build standalone public site
+        run: npm run web:public:build
 
       - name: Install Playwright-managed Chromium
         run: npx --prefix web playwright install --with-deps chromium

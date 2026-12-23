@@ -531,6 +531,103 @@ test('AS-34 OpenCode adapter uses standalone isolated run JSON with explicit mod
   });
 });
 
+test('AS-40b all runner adapters enforce the hard per-run cost ceiling while streaming', async () => {
+  const limitEnv = { AGENT_MAX_COST_USD_PER_RUN: '0.01' };
+
+  // Claude Code: result event with cost above the limit stops the process.
+  {
+    const h = setupAdapterContext();
+    const cli = writeMockCli('claude-cost-limit', `
+      const out = o => process.stdout.write(JSON.stringify(o) + '\\n');
+      out({ type: 'result', subtype: 'success', is_error: false, result: 'Expensive result', total_cost_usd: 0.25 });
+      setInterval(() => {}, 1000);
+    `);
+    try {
+      const adapter = createClaudeCodeAdapter({
+        version: '2.1.295',
+        command: cli.file,
+        model: 'm',
+        allowedTools: 'Read,Edit',
+        workerHome: h.workerHome,
+        providerEnv: { ANTHROPIC_API_KEY: 'k' },
+        env: limitEnv
+      });
+      const result = await (await adapter.start(h.context)).result();
+      assert.strictEqual(result.outcome, 'failed');
+      assert.strictEqual(result.reason, 'cost_budget_exceeded');
+      assert.strictEqual(result.failureCategory, 'cost_limit');
+      assert.strictEqual(result.costUsd, 0.25);
+    } finally {
+      cli.cleanup();
+      h.cleanup();
+    }
+  }
+
+  // Codex: streaming cost event above the limit aborts the CLI.
+  {
+    const h = setupAdapterContext();
+    const cli = writeMockCli('codex-cost-limit', `
+      let input = '';
+      process.stdin.on('data', chunk => { input += chunk; });
+      process.stdin.on('end', () => {
+        const out = o => process.stdout.write(JSON.stringify(o) + '\\n');
+        out({ type: 'thread.started', thread_id: 't' });
+        out({ type: 'turn.completed', usage: {}, cost_usd: 0.25 });
+        setInterval(() => {}, 1000);
+      });
+    `);
+    try {
+      const adapter = createCodexAdapter({
+        version: '0.150.1',
+        command: cli.file,
+        model: 'm',
+        workerHome: h.workerHome,
+        providerEnv: { OPENAI_API_KEY: 'k' },
+        env: limitEnv
+      });
+      const result = await (await adapter.start(h.context)).result();
+      assert.strictEqual(result.outcome, 'failed');
+      assert.strictEqual(result.reason, 'cost_budget_exceeded');
+      assert.strictEqual(result.failureCategory, 'cost_limit');
+      assert.strictEqual(result.costUsd, 0.25);
+    } finally {
+      cli.cleanup();
+      h.cleanup();
+    }
+  }
+
+  // OpenCode: step cost event above the limit aborts the CLI.
+  {
+    const h = setupAdapterContext();
+    const configDir = path.join(h.workspaceRoot, 'opencode-config');
+    fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+    const cli = writeMockCli('opencode-cost-limit', `
+      const out = o => process.stdout.write(JSON.stringify(o) + '\\n');
+      out({ type: 'step_start' });
+      out({ type: 'step_finish', part: { cost: 0.25 } });
+      setInterval(() => {}, 1000);
+    `);
+    try {
+      const adapter = createOpenCodeAdapter({
+        version: '2.5.1',
+        command: cli.file,
+        model: 'openai/gpt-test',
+        workerHome: h.workerHome,
+        providerEnv: { OPENAI_API_KEY: 'k' },
+        env: { ...limitEnv, OPENCODE_CONFIG_DIR: configDir }
+      });
+      const result = await (await adapter.start(h.context)).result();
+      assert.strictEqual(result.outcome, 'failed');
+      assert.strictEqual(result.reason, 'cost_budget_exceeded');
+      assert.strictEqual(result.failureCategory, 'cost_limit');
+      assert.strictEqual(result.costUsd, 0.25);
+    } finally {
+      cli.cleanup();
+      h.cleanup();
+    }
+  }
+});
+
 test('AS-11 task instructions include snapshot, criteria, scope, instructions and marker parsing', () => {
   const task = makeTask();
   const prompt = buildTaskPrompt({ task });

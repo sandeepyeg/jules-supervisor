@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import express from 'express';
+import { once } from 'node:events';
 import { resetInMemoryDb, inMemoryDb } from '../src/db/connection.js';
+import { getPortalSecret } from '../src/api/auth.js';
+import repositoriesRouter from '../src/api/repositories.js';
 import {
   listRepositoryMemory,
   recordRepositoryMemory,
@@ -86,4 +90,61 @@ test('AS-41 repository memory records bounded sanitized lessons and injects them
   const deleted = await deleteRepositoryMemory(repo, pitfall.id);
   assert.strictEqual(deleted, true);
   assert.strictEqual((await listRepositoryMemory(repo)).length, 2);
+});
+
+test('AS-41 repository memory API requires auth and supports inspect/add/remove without secrets', async () => {
+  resetInMemoryDb();
+  const previousRepos = process.env.AGENT_REPOSITORY_IDS;
+  process.env.AGENT_REPOSITORY_IDS = 'acme/permits';
+  const app = express();
+  app.use(express.json());
+  app.use('/api/repositories', repositoriesRouter);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const encoded = encodeURIComponent('acme/permits');
+  const request = async (path, { method = 'GET', body, key = getPortalSecret() } = {}) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        ...(key ? { 'x-portal-key': key } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {})
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    let json = null;
+    try { json = await response.json(); } catch { json = null; }
+    return { status: response.status, body: json };
+  };
+  try {
+    const unauth = await request(`/api/repositories/${encoded}/memory`, { key: null });
+    assert.strictEqual(unauth.status, 401);
+    const forbidden = await request(`/api/repositories/${encodeURIComponent('acme/secret')}/memory`);
+    assert.strictEqual(forbidden.status, 403);
+    const created = await request(`/api/repositories/${encoded}/memory`, {
+      method: 'POST',
+      body: { kind: 'convention', content: 'Keep fixtures aligned with the form output.' }
+    });
+    assert.strictEqual(created.status, 201);
+    assert.ok(created.body.entry.id);
+    const listed = await request(`/api/repositories/${encoded}/memory`);
+    assert.strictEqual(listed.status, 200);
+    assert.strictEqual(listed.body.entries.length, 1);
+    assert.ok(!JSON.stringify(listed.body).includes(getPortalSecret()));
+    const invalid = await request(`/api/repositories/${encoded}/memory`, {
+      method: 'POST',
+      body: { kind: 'convention', content: '' }
+    });
+    assert.strictEqual(invalid.status, 400);
+    const removed = await request(`/api/repositories/${encoded}/memory/${created.body.entry.id}`, { method: 'DELETE' });
+    assert.strictEqual(removed.status, 200);
+    const missing = await request(`/api/repositories/${encoded}/memory/${created.body.entry.id}`, { method: 'DELETE' });
+    assert.strictEqual(missing.status, 404);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(() => resolve()));
+    if (previousRepos === undefined) delete process.env.AGENT_REPOSITORY_IDS;
+    else process.env.AGENT_REPOSITORY_IDS = previousRepos;
+  }
 });

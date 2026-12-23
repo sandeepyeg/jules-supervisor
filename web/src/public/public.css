@@ -172,15 +172,6 @@
   gap: 0.5rem;
 }
 
-.public-demo-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
-  border-top: 1px solid var(--line);
-  padding-top: 0.85rem;
-}
-
 .public-demo .section-head h2 {
   margin: 0.15rem 0 0;
   font-size: 1.12rem;
@@ -280,10 +271,6 @@
     gap: 0.2rem;
   }
 
-  .public-demo-footer .button {
-    flex: 1 1 auto;
-  }
-
   .demo-label {
     font-size: 0.8rem;
   }
@@ -314,6 +301,7 @@
 .demo-stage-panel h3 { margin: 0; font-size: 1.2rem; line-height: 1.25; }
 .demo-blurb { margin: 0; max-width: 72ch; color: var(--ink-muted); font-size: 0.88rem; }
 .demo-stage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; align-items: start; }
+.demo-stage-grid--changes { grid-template-columns: 1fr; gap: 1rem; }
 .demo-panel { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: #fcfbf8; padding: 0.8rem 0.85rem; }
 .demo-panel h4 { margin: 0 0 0.55rem; font-size: 0.88rem; }
 .demo-panel .subtle { margin: 0.45rem 0 0; font-size: 0.78rem; }
@@ -327,7 +315,10 @@
 .demo-diff-files { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0; }
 .demo-diff-files .file-button { width: auto; max-width: 100%; padding: 0.35rem 0.45rem; font-size: 0.76rem; }
 .demo-diff-panel { padding: 0.5rem 0.55rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.demo-diff-panel .diff-toolbar h4 { margin: 0; font-size: 0.8rem; overflow-wrap: anywhere; }
+.demo-diff-panel .diff-toolbar { align-items: center; }
+.demo-diff-panel .diff-toolbar h4 { margin: 0; font-size: 0.8rem; overflow-wrap: anywhere; min-width: 0; }
+.demo-diff-panel .diff-toolbar-actions { gap: 0.4rem; }
+.demo-diff-panel .diff-viewer-scroll { font-size: 0.76rem; }
 .demo-diff-summary { margin: 0.25rem 0 0.35rem; font-size: 0.78rem; }
 .demo-diff-panel .diff-output { max-height: 250px; margin-top: 0.35rem; font-size: 0.78rem; line-height: 1.55; }
 .demo-diff-preview.is-compact .diff-output { max-height: 170px; }

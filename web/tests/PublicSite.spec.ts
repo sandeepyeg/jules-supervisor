@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PublicApp from '../src/public/PublicApp.vue';
-import { publicRoutes } from '../src/public/router';
+import { createPublicRouter, publicRoutes } from '../src/public/router';
 import { demoScenario } from '../src/public/scenario';
 
 const mounted: Array<{ unmount: () => void }> = [];
@@ -104,6 +104,13 @@ describe('Standalone public website and fictional interactive demo', () => {
     expect(explorer.findAll('.demo-diff-files .file-button')).toHaveLength(2);
     expect(explorer.find('.demo-identity').text()).toContain('Candidate 2 · Attempt 2 · no current approval');
     expect(explorer.find('.demo-identity').text()).not.toContain('approval matches');
+  });
+
+  it('does not scroll to top for query-only demo stage updates', () => {
+    const router = createPublicRouter();
+    const behavior = router.options.scrollBehavior as any;
+    expect(behavior({ path: '/demo/', query: { stage: 'changes' } }, { path: '/demo/', query: {} }, null)).toBe(false);
+    expect(behavior({ path: '/docs/', query: {} }, { path: '/', query: {} }, null)).toEqual({ top: 0 });
   });
 
   it('docs page indexes self-hosting milestones and tracked documentation without private navigation', async () => {

@@ -392,6 +392,8 @@ describe('WorkflowExplorer interactive public sample', () => {
     mounted.push(wrapper);
     expect(wrapper.findAll('.file-button')).toHaveLength(4);
     expect(wrapper.find('.diff-output').text()).toContain('this deliberately long line');
+    expect(wrapper.find('.diff-row-add').text()).toContain('contactPreference');
+    expect(wrapper.findAll('.diff-row-del').map(row => row.text()).join('\n')).toContain('return { permitType }');
     await wrapper.findAll('.file-button')[1].trigger('click');
     expect(wrapper.text()).toContain('Binary file — preview not available');
     await wrapper.findAll('.file-button')[2].trigger('click');

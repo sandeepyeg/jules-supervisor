@@ -15,8 +15,11 @@ export function createPublicRouter() {
   return createRouter({
     history: createWebHashHistory(),
     routes: publicRoutes,
-    scrollBehavior(to, _from, savedPosition) {
+    scrollBehavior(to, from, savedPosition) {
       if (savedPosition) return savedPosition;
+      // Demo stage and section updates use query changes on the same page;
+      // keep the reader's position instead of jumping back to the top.
+      if (to.path === from.path) return false;
       if (to.hash) return { el: to.hash, top: 16 };
       return { top: 0 };
     }

@@ -38,7 +38,6 @@ function focusMain(event: MouseEvent) {
       <a :href="PUBLIC_DOC_LINKS.quickstart" rel="noopener noreferrer">Quickstart</a>
       <a :href="iconLicense">Icon license</a>
       <a :href="fontLicenses">Font licenses</a>
-      <span>Public site · browser-only demo</span>
     </footer>
   </div>
 </template>

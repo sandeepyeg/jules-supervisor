@@ -5,6 +5,7 @@ import { isSandboxEnabled } from './sandbox.js';
 import { buildWorkerEnv } from './workspace.js';
 import { checkOpenApiResponseFixtures } from './openapiContractCheck.js';
 import { getCheckProfileDefinition } from './checkProfiles.js';
+import { buildBehaviorProbeCommand } from './behaviorCheck.js';
 
 const MAX_LOG_CHARS = 4000;
 
@@ -103,6 +104,36 @@ export async function runCheckDefinition(check, {
         ? `Validated ${result.checkedResponses} response fixture(s) against ${check.specPath}`
         : truncateLog(result.errors.join('\n'), ''),
       durationMs
+    };
+  }
+
+  if (check.type === 'behavior') {
+    if (signal?.aborted) {
+      return {
+        checkKey: check.checkKey,
+        required: check.required,
+        status: 'error',
+        exitCode: null,
+        logExcerpt: 'Verification cancelled before behavior check',
+        durationMs: 0
+      };
+    }
+    const probe = buildBehaviorProbeCommand(check);
+    const result = await runCommandCheck({
+      command: probe.command,
+      args: probe.args,
+      cwd: workspace,
+      env,
+      timeoutMs: probe.timeoutMs,
+      signal
+    });
+    return {
+      checkKey: check.checkKey,
+      required: check.required,
+      ...result,
+      logExcerpt: result.status === 'passed'
+        ? `Behavior check passed for ${check.modulePath} export ${check.exportName}`
+        : result.logExcerpt
     };
   }
 

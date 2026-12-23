@@ -1,6 +1,7 @@
 import {
   getRunById,
   getRunsForTask,
+  getCheckResults,
   appendRunEvent
 } from './runRepository.js';
 import { launchRun } from './runEngine.js';
@@ -28,6 +29,56 @@ export function getAutoRepairPolicy(env = process.env) {
       .map(item => item.trim())
       .filter(Boolean)
   };
+}
+
+export function classifyAutoRepairFailure(checks = []) {
+  const failedChecks = (Array.isArray(checks) ? checks : [])
+    .filter(check => ['failed', 'error'].includes(check.status));
+  const integrityCheck = failedChecks.find(check => check.check_key === 'candidate-integrity');
+  if (integrityCheck) {
+    return {
+      category: 'integrity_failure',
+      repairable: false,
+      diagnosticRequired: true,
+      integrityCheck,
+      failedCheckKeys: failedChecks.map(check => check.check_key)
+    };
+  }
+  if (failedChecks.length > 0) {
+    return {
+      category: 'code_failure',
+      repairable: true,
+      diagnosticRequired: false,
+      integrityCheck: null,
+      failedCheckKeys: failedChecks.map(check => check.check_key)
+    };
+  }
+  return {
+    category: 'unknown_failure',
+    repairable: false,
+    diagnosticRequired: false,
+    integrityCheck: null,
+    failedCheckKeys: []
+  };
+}
+
+async function recordIntegrityDiagnostics(runId, failure, policy) {
+  try {
+    await appendRunEvent(runId, {
+      eventType: 'supervisor.diagnostics_required',
+      payload: {
+        category: failure.category,
+        checkKey: failure.integrityCheck?.check_key || 'candidate-integrity',
+        logExcerpt: failure.integrityCheck?.log_excerpt || null,
+        failedCheckKeys: failure.failedCheckKeys,
+        note: 'Verifier commands modified the candidate checkout. Inspect verifier/sandbox diagnostics before retrying.',
+        maxAttempts: policy.maxAttempts
+      },
+      dedupeKey: `run:${runId}:supervisor:diagnostics:integrity`
+    });
+  } catch {
+    // best-effort audit event
+  }
 }
 
 async function recordSkipped(runId, reason, policy) {
@@ -58,6 +109,25 @@ export async function maybeAutoRepairBlockedRun({ runId, env = process.env } = {
   if (!policy.allowedReasons.includes(reason)) {
     await recordSkipped(runId, 'reason_not_allowed', policy);
     return { applied: false, reason: 'reason_not_allowed' };
+  }
+  const checks = await getCheckResults(run.id);
+  const failure = classifyAutoRepairFailure(checks);
+  if (failure.category === 'integrity_failure') {
+    await recordIntegrityDiagnostics(run.id, failure, policy);
+    await recordSkipped(runId, 'integrity_diagnostics_required', policy);
+    return {
+      applied: false,
+      reason: 'integrity_diagnostics_required',
+      diagnostics: {
+        category: failure.category,
+        failedCheckKeys: failure.failedCheckKeys,
+        logExcerpt: failure.integrityCheck?.log_excerpt || null
+      }
+    };
+  }
+  if (failure.category !== 'code_failure') {
+    await recordSkipped(runId, 'no_actionable_check_failure', policy);
+    return { applied: false, reason: 'no_actionable_check_failure' };
   }
   if (Number(run.attempt) >= policy.maxAttempts) {
     await recordSkipped(runId, 'attempt_limit', policy);

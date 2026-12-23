@@ -15,7 +15,7 @@ function normalizeCheckDefinition(check, index) {
     : null;
   if (!checkKey) throw new Error(`Check definition #${index + 1} requires checkKey`);
   const type = check.type || 'command';
-  if (!['command', 'openapi'].includes(type)) {
+  if (!['command', 'openapi', 'behavior'].includes(type)) {
     throw new Error(`Unsupported check type "${type}" for ${checkKey}`);
   }
   const normalized = {
@@ -30,11 +30,53 @@ function normalizeCheckDefinition(check, index) {
     normalized.command = check.command.trim();
     normalized.args = Array.isArray(check.args) ? check.args.map(String) : [];
     normalized.timeoutMs = Number.isFinite(check.timeoutMs) ? check.timeoutMs : 120000;
-  } else {
+  } else if (type === 'openapi') {
     normalized.specPath = check.specPath || 'openapi.json';
     normalized.fixtures = Array.isArray(check.fixtures)
       ? check.fixtures.map(String)
       : (check.fixtures ? [String(check.fixtures)] : ['fixtures/api-responses.json']);
+  } else if (type === 'behavior') {
+    if (typeof check.modulePath !== 'string' || !check.modulePath.trim()) {
+      throw new Error(`Behavior check ${checkKey} requires modulePath`);
+    }
+    if (typeof check.exportName !== 'string' || !check.exportName.trim()) {
+      throw new Error(`Behavior check ${checkKey} requires exportName`);
+    }
+    if (!Array.isArray(check.cases) || check.cases.length === 0) {
+      throw new Error(`Behavior check ${checkKey} requires a non-empty cases array`);
+    }
+    normalized.modulePath = check.modulePath.trim();
+    normalized.exportName = check.exportName.trim();
+    normalized.runtime = typeof check.runtime === 'string' && check.runtime.trim() ? check.runtime.trim() : 'node';
+    normalized.timeoutMs = Number.isFinite(check.timeoutMs) ? check.timeoutMs : 60000;
+    normalized.cases = check.cases.map((testCase, caseIndex) => {
+      if (!testCase || typeof testCase !== 'object' || Array.isArray(testCase)) {
+        throw new Error(`Behavior check ${checkKey} case #${caseIndex + 1} must be an object`);
+      }
+      const args = testCase.args === undefined ? [] : testCase.args;
+      if (!Array.isArray(args)) throw new Error(`Behavior check ${checkKey} case #${caseIndex + 1} args must be an array`);
+      if (!Object.hasOwn(testCase, 'expected')) {
+        throw new Error(`Behavior check ${checkKey} case #${caseIndex + 1} requires expected`);
+      }
+      const normalizedCase = {
+        ...(typeof testCase.name === 'string' && testCase.name.trim() ? { name: testCase.name.trim() } : {}),
+        args,
+        expected: testCase.expected
+      };
+      if (testCase.fixture !== undefined) {
+        const fixture = testCase.fixture;
+        if (!fixture || typeof fixture !== 'object' || Array.isArray(fixture) || typeof fixture.file !== 'string' || !fixture.file.trim()) {
+          throw new Error(`Behavior check ${checkKey} case #${caseIndex + 1} fixture must include a file path`);
+        }
+        normalizedCase.fixture = {
+          file: fixture.file.trim(),
+          method: typeof fixture.method === 'string' && fixture.method.trim() ? fixture.method.trim() : 'get',
+          path: typeof fixture.path === 'string' ? fixture.path : '',
+          status: Number.isInteger(fixture.status) ? fixture.status : 200
+        };
+      }
+      return normalizedCase;
+    });
   }
   return normalized;
 }
@@ -79,26 +121,44 @@ function builtInDefinition(profile, env) {
   const fixtures = env.AGENT_OPENAPI_FIXTURES
     ? env.AGENT_OPENAPI_FIXTURES.split(',').map(item => item.trim()).filter(Boolean)
     : ['fixtures/api-responses.json'];
+  const checks = [
+    {
+      checkKey: 'tests',
+      type: 'command',
+      required: true,
+      command: testCommand,
+      args: testArgs,
+      timeoutMs: 120000
+    },
+    {
+      checkKey: 'api-contract',
+      type: 'openapi',
+      required: true,
+      specPath: env.AGENT_OPENAPI_SPEC || 'openapi.json',
+      fixtures
+    }
+  ];
+  if (env.AGENT_BEHAVIOR_MODULE && env.AGENT_BEHAVIOR_CASES_JSON) {
+    let cases;
+    try {
+      cases = JSON.parse(env.AGENT_BEHAVIOR_CASES_JSON);
+    } catch (error) {
+      throw new Error(`AGENT_BEHAVIOR_CASES_JSON is invalid: ${error.message}`);
+    }
+    checks.push({
+      checkKey: env.AGENT_BEHAVIOR_CHECK_KEY || 'runtime-behavior',
+      type: 'behavior',
+      required: env.AGENT_BEHAVIOR_REQUIRED !== 'false',
+      modulePath: env.AGENT_BEHAVIOR_MODULE,
+      exportName: env.AGENT_BEHAVIOR_EXPORT || 'default',
+      cases,
+      timeoutMs: Number(env.AGENT_BEHAVIOR_TIMEOUT_MS) || 60000
+    });
+  }
   return {
     id: profile.id,
     version: profile.version,
-    checks: [
-      {
-        checkKey: 'tests',
-        type: 'command',
-        required: true,
-        command: testCommand,
-        args: testArgs,
-        timeoutMs: 120000
-      },
-      {
-        checkKey: 'api-contract',
-        type: 'openapi',
-        required: true,
-        specPath: env.AGENT_OPENAPI_SPEC || 'openapi.json',
-        fixtures
-      }
-    ]
+    checks
   };
 }
 

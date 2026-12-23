@@ -51,6 +51,10 @@ export function formatCheckDefinition(profile, definition = null) {
       const fixtures = Array.isArray(check.fixtures) ? check.fixtures.join(', ') : '';
       return `- ${check.checkKey} (openapi, ${required}): validate ${fixtures || 'fixtures'} against ${check.specPath || 'openapi.json'}`;
     }
+    if (check.type === 'behavior') {
+      const caseCount = Array.isArray(check.cases) ? check.cases.length : 0;
+      return `- ${check.checkKey} (behavior, ${required}): call ${check.modulePath} export ${check.exportName} for ${caseCount} case(s), assert expected output and compare actual output with referenced fixtures`;
+    }
     return `- ${check.checkKey} (${check.type}, ${required})`;
   });
   return `Independent verification checks (${label}):\n${lines.join('\n')}`;

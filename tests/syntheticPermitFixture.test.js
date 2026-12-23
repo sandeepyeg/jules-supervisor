@@ -7,10 +7,27 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { checkOpenApiResponseFixtures } from '../src/agent/openapiContractCheck.js';
+import { runCheckDefinition } from '../src/agent/checks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const generator = path.join(repoRoot, 'scripts', 'create-synthetic-permit-repo.js');
+
+const behaviorCheck = {
+  checkKey: 'runtime-behavior',
+  type: 'behavior',
+  required: true,
+  modulePath: 'src/form.js',
+  exportName: 'buildPermitResponse',
+  cases: [
+    {
+      name: 'residential default',
+      args: ['residential'],
+      expected: { permitType: 'residential', contactPreference: 'email' },
+      fixture: { file: 'fixtures/api-responses.json', method: 'post', path: '/permits', status: 201 }
+    }
+  ]
+};
 
 async function importFormModule(target, tag) {
   const moduleUrl = `${pathToFileURL(path.join(target, 'src/form.js')).href}?${tag}-${Date.now()}`;
@@ -84,6 +101,13 @@ test('synthetic permit fixture generator creates a deterministic contract-mismat
     assert.strictEqual(baseContract.ok, false);
     assert.ok(baseContract.errors.some(error => error.includes('contactPreference')));
 
+    // The verifier-owned behavior check calls the real function, not just the
+    // saved fixture, so the base form output is rejected as behavior mismatch.
+    const baseBehavior = await runCheckDefinition(behaviorCheck, { workspace: target, env: process.env });
+    assert.strictEqual(baseBehavior.status, 'failed');
+    assert.ok(baseBehavior.logExcerpt.includes('behavior mismatch'));
+    assert.ok(baseBehavior.logExcerpt.includes('contactPreference'));
+
     // Simulate the corrected human follow-up candidate: the application
     // function now returns both required fields and its real output is what
     // the response fixture records and the contract check validates.
@@ -123,6 +147,20 @@ test('synthetic permit fixture generator creates a deterministic contract-mismat
     });
     assert.strictEqual(correctedContract.ok, true);
     assert.strictEqual(correctedContract.checkedResponses, 1);
+
+    // Behavior check now calls the corrected function, asserts expected fields,
+    // and compares actual output with the recorded fixture.
+    const correctedBehavior = await runCheckDefinition(behaviorCheck, { workspace: target, env: process.env });
+    assert.strictEqual(correctedBehavior.status, 'passed');
+    assert.match(correctedBehavior.logExcerpt, /behavior check passed/i);
+
+    // A corrected function with a stale fixture must fail the behavior check
+    // even though its return value is behaviorally correct.
+    writeResponseFixture(target, baseResponse);
+    const staleFixtureBehavior = await runCheckDefinition(behaviorCheck, { workspace: target, env: process.env });
+    assert.strictEqual(staleFixtureBehavior.status, 'failed');
+    assert.ok(staleFixtureBehavior.logExcerpt.includes('does not match fixture'));
+    writeResponseFixture(target, correctedResponse);
 
     // A fixture-only change would not prove the application was corrected:
     // if the app still returns the base output, writing that output as the

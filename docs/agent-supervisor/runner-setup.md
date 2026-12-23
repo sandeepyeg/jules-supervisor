@@ -94,13 +94,17 @@ AGENT_LEGACY_JULES_ENABLED=false          # cutover: disable duplicate legacy po
 
 ## Check profiles
 
-The verification workspace runs the repository's configured `tests` command plus the `api-contract` response-vs-OpenAPI check. Defaults:
+The verification workspace runs the repository's configured `tests` command plus the `api-contract` response-vs-OpenAPI check. When configured, it also runs a verifier-owned `runtime-behavior` check that calls the real application export, asserts expected behavior, and compares actual output against the response fixture.
 
 ```bash
 AGENT_CHECK_TEST_COMMAND=npm
 AGENT_CHECK_TEST_ARGS=test
 AGENT_OPENAPI_SPEC=openapi.json
 AGENT_OPENAPI_FIXTURES=fixtures/api-responses.json
+# Optional verifier-owned behavior check:
+# AGENT_BEHAVIOR_MODULE=src/form.js
+# AGENT_BEHAVIOR_EXPORT=buildPermitResponse
+# AGENT_BEHAVIOR_CASES_JSON='[{"name":"residential default","args":["residential"],"expected":{"permitType":"residential","contactPreference":"email"},"fixture":{"file":"fixtures/api-responses.json","method":"post","path":"/permits","status":201}}]'
 ```
 
 Or configure profiles through `AGENT_CHECK_PROFILES_JSON` / registered definitions. Fixture format:
@@ -151,6 +155,10 @@ AGENT_SANDBOX_CONTAINER_IMAGE=<locally present pinned image> npm run test:linux-
 ```
 
 On Windows, backend test files execute serially to avoid a Node 24/libuv parallel-teardown assertion, and the macOS `sandbox-exec` boundary test is skipped. The Linux container integration test is a separate Linux+Docker command and is not silently skipped as a pass.
+
+## Live benchmark evaluation
+
+`AGENT_EVAL_LIVE=true npm run agent:eval:live` runs a small repeatable benchmark with `AGENT_EVAL_CASES=clear,ambiguous,incorrect,recovery` and `AGENT_EVAL_REPEATS` (default 1). It records first-pass success, unnecessary questions on the clear task, legitimate clarification on the ambiguous task, verifier blocks on the deliberately restricted task, recovery after a blocked first attempt, token usage totals, unknown USD cost counts, and timeout cancellation confirmation. Timed-out runs are cancelled through the API and confirmed stopped; `AGENT_EVAL_MAX_TOTAL_COST_USD` stops further launches when the budget is reached or prior cost is unknown.
 
 ## Implementing another runner
 

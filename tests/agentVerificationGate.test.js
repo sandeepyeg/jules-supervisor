@@ -20,6 +20,7 @@ import {
   getRunById,
   getCheckResults,
   getRunsForTask,
+  getRunEvents,
   listReviewApprovals,
   updateRunConditional
 } from '../src/agent/runRepository.js';
@@ -123,7 +124,7 @@ function registerProfile() {
   });
 }
 
-async function createVerifyingRun({ repo, baseSha, workspaceRoot, patchBuilder }) {
+async function createVerifyingRun({ repo, baseSha, workspaceRoot, patchBuilder, taskOverrides = {} }) {
   const workspace = prepareDisposableWorkspace({
     sourceRepoPath: repo.dir,
     baseCommit: baseSha,
@@ -137,7 +138,7 @@ async function createVerifyingRun({ repo, baseSha, workspaceRoot, patchBuilder }
       baseCommit: baseSha,
       env: { PATH: process.env.PATH }
     });
-    const run = await launchRun({ task: makeTask(baseSha, { taskReference: `task-${Date.now()}-${Math.random()}` }) });
+    const run = await launchRun({ task: makeTask(baseSha, { taskReference: `task-${Date.now()}-${Math.random()}`, ...taskOverrides }) });
     const claimed = await claimSpecificRun(run.id, 'worker-verify');
     await submitRunnerResult(run.id, {
       outcome: 'completed',
@@ -480,6 +481,60 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
       else process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = previous.maxAttempts;
       if (previous.maxCost === undefined) delete process.env.AGENT_AUTO_REPAIR_MAX_COST_USD;
       else process.env.AGENT_AUTO_REPAIR_MAX_COST_USD = previous.maxCost;
+    }
+  });
+
+  await t.test('candidate-integrity failure routes to Supervisor diagnostics instead of auto-repair', async () => {
+    const previous = {
+      enabled: process.env.AGENT_AUTO_REPAIR_ENABLED,
+      maxAttempts: process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS
+    };
+    process.env.AGENT_AUTO_REPAIR_ENABLED = 'true';
+    process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = '2';
+    registerCheckProfileDefinition({
+      id: 'integrity-profile',
+      version: 1,
+      checks: [
+        {
+          checkKey: 'tests',
+          type: 'command',
+          required: true,
+          command: process.execPath,
+          args: ['-e', "require('fs').writeFileSync('dirty-during-verification.txt', 'changed')"]
+        }
+      ]
+    });
+    try {
+      const { run, claimToken } = await createVerifyingRun({
+        repo,
+        baseSha,
+        workspaceRoot,
+        taskOverrides: { checkProfile: { id: 'integrity-profile', version: 1 } },
+        patchBuilder: workspace => {
+          fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "";\n');
+        }
+      });
+      const result = await verifyRunCandidate({
+        runId: run.id,
+        workerId: 'worker-verify',
+        claimToken,
+        sourceRepoPath: repo.dir,
+        workspaceRoot,
+        env: process.env
+      });
+      assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
+      assert.ok(result.checks.some(check => check.check_key === 'candidate-integrity'));
+      const runs = await getRunsForTask(REPO, run.task_ref);
+      assert.strictEqual(runs.length, 1, 'integrity failure must not trigger automatic retry');
+      const events = await getRunEvents(run.id, { limit: 100 });
+      assert.ok(events.some(event => event.event_type === 'supervisor.diagnostics_required'));
+      const skipped = events.find(event => event.event_type === 'auto_repair.skipped');
+      assert.strictEqual(skipped?.payload?.reason, 'integrity_diagnostics_required');
+    } finally {
+      if (previous.enabled === undefined) delete process.env.AGENT_AUTO_REPAIR_ENABLED;
+      else process.env.AGENT_AUTO_REPAIR_ENABLED = previous.enabled;
+      if (previous.maxAttempts === undefined) delete process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS;
+      else process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = previous.maxAttempts;
     }
   });
 

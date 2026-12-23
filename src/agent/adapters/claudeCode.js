@@ -1,6 +1,7 @@
 import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
+import { buildRepoContext } from '../repoContext.js';
 import { buildAdapterResult } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
@@ -37,7 +38,7 @@ export function createClaudeCodeAdapter({
   const resolvedModel = model || env.AGENT_CLAUDE_CODE_MODEL || null;
   const resolvedAllowedTools = allowedTools || env.AGENT_CLAUDE_ALLOWED_TOOLS || null;
   const resolvedPermissionMode = permissionMode || env.AGENT_CLAUDE_PERMISSION_MODE || 'dontAsk';
-  const resolvedMaxBudget = maxBudgetUsd ?? env.AGENT_CLAUDE_MAX_BUDGET_USD ?? null;
+  const resolvedMaxBudget = maxBudgetUsd ?? env.AGENT_CLAUDE_MAX_BUDGET_USD ?? env.AGENT_MAX_COST_USD_PER_RUN ?? null;
   const resolvedApiKeyHelper = apiKeyHelper || env.AGENT_CLAUDE_API_KEY_HELPER || null;
   const resolvedTimeoutMs = timeoutMs ?? (env.AGENT_CLAUDE_TIMEOUT_MS ? Number(env.AGENT_CLAUDE_TIMEOUT_MS) : 15 * 60 * 1000);
   const resolvedWorkerHome = workerHome || env.AGENT_WORKER_HOME || null;
@@ -56,7 +57,8 @@ export function createClaudeCodeAdapter({
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,
-        checkDefinition: resolveCheckDefinition(context.task, env)
+        checkDefinition: resolveCheckDefinition(context.task, env),
+        repoContext: buildRepoContext(context.workspace, context.task)
       });
       const args = [
         ...(baseOptions.argsPrefix || []),

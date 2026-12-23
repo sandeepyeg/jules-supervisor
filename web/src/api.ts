@@ -11,6 +11,7 @@ import type {
   RepositorySettings,
   ReviewGate,
   ReviewState,
+  RoutingSettings,
   RunEvent,
   RunSummary,
   TaskContract
@@ -133,6 +134,18 @@ export const api = {
   updatePublicationSettings(repositoryId: string, body: { allowedBaseBranches: string[] }) {
     return apiRequest<{ settings: PublicationPolicy }>(
       `/repositories/${encodeURIComponent(repositoryId)}/publication-settings`,
+      { method: 'PUT', body }
+    );
+  },
+  getRoutingSettings(repositoryId: string, options: { signal?: AbortSignal } = {}) {
+    return apiRequest<{ settings: RoutingSettings }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/routing-settings`,
+      { signal: options.signal }
+    );
+  },
+  updateRoutingSettings(repositoryId: string, body: { mode: string; policy: Record<string, unknown> }) {
+    return apiRequest<{ settings: RoutingSettings }>(
+      `/repositories/${encodeURIComponent(repositoryId)}/routing-settings`,
       { method: 'PUT', body }
     );
   },

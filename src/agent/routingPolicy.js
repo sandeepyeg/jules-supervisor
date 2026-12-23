@@ -25,7 +25,13 @@ export const DEFAULT_FALLBACK_FAILURE_REASONS = Object.freeze([
   'missing_final_result',
   'claude_error',
   'codex_error',
-  'opencode_error'
+  'opencode_error',
+  'provider_auth',
+  'rate_limit',
+  'provider_error',
+  'runner_unavailable',
+  'malformed_output',
+  'sandbox_error'
 ]);
 export const ALLOWED_SHARED_CONTEXT = Object.freeze([
   'previousSummary',

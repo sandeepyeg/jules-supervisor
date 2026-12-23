@@ -208,6 +208,30 @@ export interface PublicationPolicy {
   protectedBaseBranches: string[];
 }
 
+export interface RoutingFallbackPolicy {
+  enabled: boolean;
+  requireApproval: boolean;
+  maxAttemptsPerTask: number;
+  maxCostUsdPerTask: number | null;
+  allowedFailureReasons: string[];
+  deniedRunners: string[];
+  shareContext: string[];
+}
+
+export interface RoutingSettings {
+  repositoryId: string;
+  configured: boolean;
+  mode: 'off' | 'recommend' | 'automatic';
+  policy: {
+    version: number;
+    preferredOrder: string[];
+    rules: Array<{ runnerId: string; when: Record<string, unknown> }>;
+    fallback: RoutingFallbackPolicy;
+  } | null;
+  version: number | null;
+  updatedAt: string | null;
+}
+
 export interface RepositoryDefaults {
   repositoryId: string;
   ready: boolean;

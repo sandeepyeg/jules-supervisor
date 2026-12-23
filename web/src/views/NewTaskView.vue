@@ -146,13 +146,15 @@ watch(repositoryId, (next, previous) => {
 
 <template>
   <div class="page composer-page">
-    <div class="back-row">
-      <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
-    </div>
-    <header class="page-header">
-      <p class="eyebrow">Project work</p>
-      <h1>New task</h1>
-      <p class="lead">Describe one scoped change. Review the defaults and approved files before starting.</p>
+    <header class="page-header with-actions">
+      <div>
+        <p class="eyebrow">Project work</p>
+        <h1>New task</h1>
+        <p class="lead">Describe one scoped change. Review the defaults and approved files before starting.</p>
+      </div>
+      <div class="page-header-actions">
+        <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
+      </div>
     </header>
 
     <div v-if="loading" class="card" role="status">Loading project defaults…</div>

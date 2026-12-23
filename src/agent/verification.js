@@ -27,6 +27,7 @@ import {
   RUN_STATES,
   RunConflictError
 } from './runStates.js';
+import { maybeAutoRepairBlockedRun } from './autoRepair.js';
 
 const MAX_LEASE_MS = 24 * 60 * 60 * 1000;
 
@@ -358,6 +359,13 @@ export async function verifyRunCandidate({
         verification: guard,
         env
       });
+      if (result.run?.status === RUN_STATES.BLOCKED) {
+        try {
+          await maybeAutoRepairBlockedRun({ runId, env });
+        } catch {
+          // Auto-repair must never alter or fail the primary verification result.
+        }
+      }
       return { ...result, checks: [...recordedChecks, check], definition };
     };
     if (!candidate.patchDigest || candidate.patchDigest !== run.patch_digest) {
@@ -406,6 +414,13 @@ export async function verifyRunCandidate({
       verification: guard,
       env
     });
+    if (updatedRun?.status === RUN_STATES.BLOCKED) {
+      try {
+        await maybeAutoRepairBlockedRun({ runId, env });
+      } catch {
+        // Auto-repair must never alter or fail the primary verification result.
+      }
+    }
     return {
       run: updatedRun,
       gate,

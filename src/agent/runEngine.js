@@ -3,6 +3,7 @@ import {
   getRunById,
   getRunByTaskAttempt,
   getLatestRunForTask,
+  getRunsForTask,
   updateRunConditional,
   appendRunEvent,
   getRunEventByDedupe,
@@ -121,6 +122,32 @@ export async function launchRun({
         'RECONCILIATION_REQUIRED',
         409
       );
+    }
+  }
+
+  const maxTaskCostRaw = process.env.AGENT_MAX_TASK_COST_USD;
+  if (maxTaskCostRaw !== undefined && maxTaskCostRaw !== null && String(maxTaskCostRaw).trim() !== '') {
+    const maxTaskCost = Number(maxTaskCostRaw);
+    if (Number.isFinite(maxTaskCost) && maxTaskCost >= 0) {
+      const taskRuns = await getRunsForTask(repositoryId, taskRef);
+      if (taskRuns.length > 0) {
+        const unknownCost = taskRuns.some(run => run.cost_usd === null || run.cost_usd === undefined || !Number.isFinite(Number(run.cost_usd)));
+        if (unknownCost) {
+          throw new RunConflictError(
+            `Cannot enforce AGENT_MAX_TASK_COST_USD ($${maxTaskCost}) because a previous attempt has unknown cost`,
+            'TASK_COST_BUDGET_UNKNOWN',
+            409
+          );
+        }
+        const totalCost = taskRuns.reduce((sum, run) => sum + Number(run.cost_usd), 0);
+        if (totalCost >= maxTaskCost) {
+          throw new RunConflictError(
+            `Task cost budget ($${maxTaskCost}) reached for ${taskRef}`,
+            'TASK_COST_BUDGET_REACHED',
+            409
+          );
+        }
+      }
     }
   }
 

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, ApiError } from '../api';
 import { setSessionRepositories, selectSessionRepository } from '../session';
-import type { RepositorySettings } from '../types';
+import type { RepositorySettings, RoutingSettings } from '../types';
 import RunnerSettings from '../components/RunnerSettings.vue';
 
 const route = useRoute();
@@ -15,9 +15,40 @@ const error = ref('');
 const message = ref('');
 const savingRunner = ref(false);
 const savingPolicy = ref(false);
+const savingRouting = ref(false);
 const verifying = ref(false);
 const verifiedRepository = ref<Record<string, unknown> | null>(null);
+const routingMode = ref<'off' | 'recommend' | 'automatic'>('off');
+const routingFallbackEnabled = ref(false);
+const routingRequireApproval = ref(true);
+const routingMaxAttempts = ref(2);
+const routingMaxCost = ref('');
+const routingAllowedReasons = ref('timeout, process_error, provider_error, rate_limit, provider_auth, runner_unavailable');
+const routingVersion = ref(1);
+const routingPreferredOrder = ref<string[]>([]);
+const routingRules = ref<Array<{ runnerId: string; when: Record<string, unknown> }>>([]);
+const routingDeniedRunners = ref<string[]>([]);
+const routingShareContext = ref<string[]>([]);
 let loadSeq = 0;
+
+function applyRoutingSettings(settings: RoutingSettings | null | undefined) {
+  routingMode.value = settings?.mode || 'off';
+  routingVersion.value = settings?.version || settings?.policy?.version || 1;
+  const fallback = settings?.policy?.fallback;
+  routingPreferredOrder.value = [...(settings?.policy?.preferredOrder || [])];
+  routingRules.value = (settings?.policy?.rules || []).map(rule => ({ ...rule }));
+  routingFallbackEnabled.value = fallback?.enabled ?? false;
+  routingRequireApproval.value = fallback?.requireApproval ?? true;
+  routingMaxAttempts.value = fallback?.maxAttemptsPerTask ?? 2;
+  routingMaxCost.value = fallback?.maxCostUsdPerTask === null || fallback?.maxCostUsdPerTask === undefined
+    ? ''
+    : String(fallback.maxCostUsdPerTask);
+  routingAllowedReasons.value = (fallback?.allowedFailureReasons?.length
+    ? fallback.allowedFailureReasons
+    : ['timeout', 'process_error', 'provider_error', 'rate_limit', 'provider_auth', 'runner_unavailable']).join(', ');
+  routingDeniedRunners.value = [...(fallback?.deniedRunners || [])];
+  routingShareContext.value = [...(fallback?.shareContext || [])];
+}
 
 function errorMessage(err: unknown) {
   return err instanceof ApiError ? `${err.message} (${err.code})` : err instanceof Error ? err.message : 'Request failed';
@@ -29,13 +60,17 @@ async function loadSettings() {
   loading.value = true;
   error.value = '';
   try {
-    const result = await api.listRepositories();
+    const [result, routing] = await Promise.all([
+      api.listRepositories(),
+      api.getRoutingSettings(repositoryId.value).catch(() => null)
+    ]);
     if (seq !== loadSeq) return;
     setSessionRepositories(result.repositories);
     const found = result.repositories.find(repo => repo.repositoryId === repositoryId.value) || null;
     repository.value = found;
     selectSessionRepository(repositoryId.value);
     allowedBaseText.value = found?.publicationPolicy.allowedBaseBranches.join(', ') || '';
+    applyRoutingSettings(routing?.settings || null);
     if (!found) error.value = `Project ${repositoryId.value} is not configured on this server.`;
   } catch (err) {
     if (seq === loadSeq) error.value = errorMessage(err);
@@ -78,6 +113,42 @@ async function savePublicationPolicy() {
   }
 }
 
+async function saveRoutingSettings() {
+  if (!repository.value) return;
+  savingRouting.value = true;
+  error.value = '';
+  message.value = '';
+  try {
+    const maxCostText = routingMaxCost.value.trim();
+    const maxCost = maxCostText === '' ? null : Number(maxCostText);
+    const allowedFailureReasons = routingAllowedReasons.value.split(',').map(item => item.trim()).filter(Boolean);
+    const maxAttempts = Number(routingMaxAttempts.value);
+    const result = await api.updateRoutingSettings(repository.value.repositoryId, {
+      mode: routingMode.value,
+      policy: {
+        version: routingVersion.value || 1,
+        preferredOrder: routingPreferredOrder.value,
+        rules: routingRules.value,
+        fallback: {
+          enabled: routingFallbackEnabled.value,
+          requireApproval: routingRequireApproval.value,
+          maxAttemptsPerTask: Number.isInteger(maxAttempts) && maxAttempts >= 1 ? maxAttempts : 2,
+          maxCostUsdPerTask: maxCost === null || !Number.isFinite(maxCost) || maxCost < 0 ? null : maxCost,
+          allowedFailureReasons,
+          deniedRunners: routingDeniedRunners.value,
+          shareContext: routingShareContext.value
+        }
+      }
+    });
+    applyRoutingSettings(result.settings);
+    message.value = 'Model routing settings saved for future runs. Manual runner selection remains authoritative.';
+  } catch (err) {
+    error.value = errorMessage(err);
+  } finally {
+    savingRouting.value = false;
+  }
+}
+
 async function verifyRepository() {
   if (!repository.value) return;
   verifying.value = true;
@@ -105,13 +176,15 @@ watch(repositoryId, (next, previous) => {
 
 <template>
   <div class="page settings-page">
-    <div class="back-row">
-      <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
-    </div>
-    <header class="page-header">
-      <p class="eyebrow">Project configuration</p>
-      <h1>Project settings</h1>
-      <p class="lead">Connection, default agent, checks and draft-publication target for {{ repositoryId }}.</p>
+    <header class="page-header with-actions">
+      <div>
+        <p class="eyebrow">Project configuration</p>
+        <h1>Project settings</h1>
+        <p class="lead">Connection, default agent, checks and draft-publication target for {{ repositoryId }}.</p>
+      </div>
+      <div class="page-header-actions">
+        <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
+      </div>
     </header>
 
     <div v-if="loading" role="status" class="card">Loading project settings…</div>
@@ -147,6 +220,47 @@ watch(repositoryId, (next, previous) => {
           </div>
           <button type="button" class="button primary" :disabled="savingPolicy" @click="savePublicationPolicy">
             {{ savingPolicy ? 'Saving…' : 'Save target branch' }}
+          </button>
+        </section>
+
+        <section class="card" aria-labelledby="routing-settings-heading">
+          <h2 id="routing-settings-heading">Model routing and fallback</h2>
+          <p class="subtle">Optional policy for choosing among ready runners. Manual selection stays authoritative; fallback never auto-approves or publishes.</p>
+          <div class="field-row">
+            <label for="routing-mode">Routing mode</label>
+            <select id="routing-mode" v-model="routingMode">
+              <option value="off">Off — repository default</option>
+              <option value="recommend">Recommend only</option>
+              <option value="automatic">Automatic by policy</option>
+            </select>
+          </div>
+          <div class="settings-checks">
+            <label class="checkbox-row">
+              <input v-model="routingFallbackEnabled" type="checkbox" />
+              <span>Allow controlled fallback after approved failure categories</span>
+            </label>
+            <label class="checkbox-row">
+              <input v-model="routingRequireApproval" type="checkbox" :disabled="!routingFallbackEnabled" />
+              <span>Require explicit approval for each fallback</span>
+            </label>
+          </div>
+          <div class="field-row two-col">
+            <div>
+              <label for="routing-max-attempts">Max attempts per task</label>
+              <input id="routing-max-attempts" v-model.number="routingMaxAttempts" type="number" min="1" max="20" />
+            </div>
+            <div>
+              <label for="routing-max-cost">Max cost per task (USD, optional)</label>
+              <input id="routing-max-cost" v-model="routingMaxCost" type="number" min="0" step="0.01" placeholder="No limit" />
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="routing-allowed-reasons">Allowed fallback failure reasons/categories</label>
+            <input id="routing-allowed-reasons" v-model="routingAllowedReasons" placeholder="timeout, rate_limit, provider_error" />
+            <p class="subtle">Comma-separated. Code-quality failures such as <code>checks_failed</code> should be corrected, not silently sent to another model.</p>
+          </div>
+          <button type="button" class="button primary" :disabled="savingRouting" @click="saveRoutingSettings">
+            {{ savingRouting ? 'Saving…' : 'Save routing settings' }}
           </button>
         </section>
 

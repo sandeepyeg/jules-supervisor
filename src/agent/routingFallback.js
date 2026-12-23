@@ -83,12 +83,15 @@ export async function launchFallbackAttempt({
   }
 
   const failureReason = prior.terminal_reason || 'unknown';
-  if (!fallbackPolicy.allowedFailureReasons.includes(failureReason)) {
+  const failureCategory = prior.failure_category || null;
+  const reasonAllowed = fallbackPolicy.allowedFailureReasons.includes(failureReason)
+    || (failureCategory && fallbackPolicy.allowedFailureReasons.includes(failureCategory));
+  if (!reasonAllowed) {
     throw new FallbackError(
-      `Failure reason "${failureReason}" is not permitted for automatic/controlled fallback`,
+      `Failure reason "${failureReason}"${failureCategory ? ` / category "${failureCategory}"` : ''} is not permitted for automatic/controlled fallback`,
       'FALLBACK_REASON_NOT_ALLOWED',
       409,
-      { failureReason, allowedFailureReasons: fallbackPolicy.allowedFailureReasons }
+      { failureReason, failureCategory, allowedFailureReasons: fallbackPolicy.allowedFailureReasons }
     );
   }
 

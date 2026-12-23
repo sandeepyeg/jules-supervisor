@@ -249,6 +249,9 @@ textarea { resize: vertical; width: 100%; }
 .auth-card { max-width: 540px; }
 
 .settings-list { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.8rem; }
+.settings-checks { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.7rem; }
+.checkbox-row { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.88rem; }
+.checkbox-row input { margin-top: 0.22rem; }
 .settings-runner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.65rem; }
 .settings-runner label { display: inline-flex; align-items: center; gap: 0.4rem; }
 .default-choice { margin-left: auto; }
@@ -336,6 +339,12 @@ textarea { resize: vertical; width: 100%; }
 .back-button { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 38px; padding: 0.42rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent-strong); font-weight: 700; text-decoration: none; }
 .back-button:hover { background: var(--accent-soft); }
 .work-page, .composer-page, .settings-page, .task-detail-page { display: flex; flex-direction: column; gap: 1rem; }
+.page-header.with-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.8rem; }
+.page-header.with-actions > div:first-child { min-width: 0; flex: 1 1 22rem; }
+.page-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-left: auto; }
+@media (max-width: 640px) {
+  .page-header-actions { margin-left: 0; width: 100%; justify-content: flex-start; }
+}
 .work-heading, .task-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; }
 .task-header-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.6rem; }
 .work-heading h1, .task-header h1 { margin: 0.15rem 0 0.35rem; line-height: 1.15; overflow-wrap: anywhere; }
@@ -344,8 +353,10 @@ textarea { resize: vertical; width: 100%; }
 .filter-button { border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 0.38rem 0.7rem; font-weight: 600; cursor: pointer; }
 .filter-button[aria-pressed='true'] { background: var(--accent-soft); border-color: #acc9bd; color: var(--accent-strong); }
 .search-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 12rem; flex: 0 1 18rem; }
-.work-search-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
-.work-search-actions .search-field { flex: 1 1 14rem; }
+.work-search-actions { display: flex; flex-wrap: nowrap; gap: 0.5rem; align-items: flex-end; flex: 0 1 26rem; min-width: 0; max-width: 100%; }
+.work-search-actions .search-field { flex: 1 1 auto; min-width: 0; }
+.work-search-actions .search-field input { width: 100%; }
+.work-search-actions > .button { flex: 0 0 auto; white-space: nowrap; }
 .search-field label { font-size: 0.82rem; color: var(--ink-muted); font-weight: 600; }
 .work-list-labels, .work-run-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr) minmax(9rem, 1fr) auto; gap: 0.8rem; align-items: center; }
 .work-list-labels { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); font-weight: 700; padding: 0 0.75rem; }

@@ -1,6 +1,7 @@
 import { buildWorkerEnv } from '../workspace.js';
 import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
+import { buildRepoContext } from '../repoContext.js';
 import { buildAdapterResult, parseJsonLine, extractCostUsd } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
@@ -55,7 +56,8 @@ export function createOpenCodeAdapter({
       const prompt = buildTaskPrompt({
         task: context.task,
         followUp: context.run?.follow_up_context || null,
-        checkDefinition: resolveCheckDefinition(context.task, env)
+        checkDefinition: resolveCheckDefinition(context.task, env),
+        repoContext: buildRepoContext(context.workspace, context.task)
       });
       const args = [
         ...(baseOptions.argsPrefix || []),

@@ -19,6 +19,7 @@ import {
 import {
   getRunById,
   getCheckResults,
+  getRunsForTask,
   listReviewApprovals,
   updateRunConditional
 } from '../src/agent/runRepository.js';
@@ -397,6 +398,48 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
       assert.ok(prompt.includes('api-contract (failed'));
     } finally {
       workspace.cleanup();
+    }
+  });
+
+  await t.test('opt-in bounded auto-repair queues a corrected attempt with failure context', async () => {
+    const previous = {
+      enabled: process.env.AGENT_AUTO_REPAIR_ENABLED,
+      maxAttempts: process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS
+    };
+    process.env.AGENT_AUTO_REPAIR_ENABLED = 'true';
+    process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = '2';
+    try {
+      const { run, claimToken } = await createVerifyingRun({
+        repo,
+        baseSha,
+        workspaceRoot,
+        patchBuilder: workspace => {
+          fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "";\n');
+        }
+      });
+      const result = await verifyRunCandidate({
+        runId: run.id,
+        workerId: 'worker-verify',
+        claimToken,
+        sourceRepoPath: repo.dir,
+        workspaceRoot,
+        env: process.env
+      });
+      assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
+      const runs = await getRunsForTask(REPO, run.task_ref);
+      assert.strictEqual(runs.length, 2);
+      const repaired = runs.find(item => item.attempt === 2);
+      assert.ok(repaired);
+      assert.strictEqual(repaired.parent_run_id, run.id);
+      assert.strictEqual(repaired.status, RUN_STATES.QUEUED);
+      assert.ok(repaired.follow_up_context.failedChecks.some(check => check.checkKey === 'api-contract'));
+      const events = (await getRunById(run.id));
+      assert.strictEqual(events.status, RUN_STATES.BLOCKED);
+    } finally {
+      if (previous.enabled === undefined) delete process.env.AGENT_AUTO_REPAIR_ENABLED;
+      else process.env.AGENT_AUTO_REPAIR_ENABLED = previous.enabled;
+      if (previous.maxAttempts === undefined) delete process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS;
+      else process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = previous.maxAttempts;
     }
   });
 

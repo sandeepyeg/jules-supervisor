@@ -440,6 +440,56 @@ test('AS-36–39 routing evidence, recommendation, automatic selection and contr
     const priorEvents = await getRunEvents(failed.id, { limit: 20 });
     assert.ok(priorEvents.some(event => event.event_type === 'fallback.created'));
 
+    const categoryFallback = await launchRun({ task: makeTask('fallback-category-match') });
+    await claimSpecificRun(categoryFallback.id, 'worker-routing');
+    await submitRunnerResult(categoryFallback.id, {
+      outcome: 'failed',
+      reason: 'upstream_error',
+      summary: 'HTTP 429 Too Many Requests',
+      costUsd: 0.01
+    }, { workerId: 'worker-routing', attempt: 1 });
+    const categoryPrior = await getRunById(categoryFallback.id);
+    assert.strictEqual(categoryPrior.failure_category, 'rate_limit');
+    await setRoutingPolicy(REPO, {
+      mode: 'off',
+      policy: {
+        version: 8,
+        fallback: {
+          enabled: true,
+          requireApproval: false,
+          maxAttemptsPerTask: 2,
+          allowedFailureReasons: ['rate_limit'],
+          deniedRunners: [],
+          shareContext: []
+        }
+      }
+    });
+    const categoryFallbackRun = await launchFallbackAttempt({
+      runId: categoryFallback.id,
+      actor: 'operator-alice',
+      nextRunnerId: 'codex',
+      approved: true
+    });
+    assert.strictEqual(categoryFallbackRun.attempt, 2);
+    assert.strictEqual(categoryFallbackRun.runner_id, 'codex');
+
+    // Restore policy for the rest of this scenario.
+    await setRoutingPolicy(REPO, {
+      mode: 'off',
+      policy: {
+        version: 7,
+        fallback: {
+          enabled: true,
+          requireApproval: true,
+          maxAttemptsPerTask: 3,
+          maxCostUsdPerTask: 0.05,
+          allowedFailureReasons: ['timeout', 'runner_failed'],
+          deniedRunners: ['opencode'],
+          shareContext: ['previousSummary']
+        }
+      }
+    });
+
     // Concurrent duplicate work is prevented while fallback attempt is active.
     await assert.rejects(
       () => launchFallbackAttempt({

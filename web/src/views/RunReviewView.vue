@@ -961,6 +961,7 @@ onBeforeUnmount(() => {
                 <div><dt>Candidate patch digest</dt><dd><code>{{ run.patchDigest || 'not available' }}</code></dd></div>
                 <div><dt>Result artifact</dt><dd><code>{{ run.resultCommit || 'patch artifact stored' }}</code></dd></div>
                 <div><dt>Agent / version</dt><dd>{{ run.runner.id }}@{{ run.runner.version || 'unknown' }}</dd></div>
+                <div v-if="run.costUsd !== null && run.costUsd !== undefined"><dt>Cost</dt><dd>${{ Number(run.costUsd).toFixed(4) }}</dd></div>
               </dl>
             </aside>
           </div>

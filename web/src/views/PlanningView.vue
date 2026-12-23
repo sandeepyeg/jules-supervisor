@@ -393,10 +393,15 @@ onMounted(loadRepositories);
 
 <template>
   <div class="page planning-page">
-    <header class="page-header">
-      <p class="eyebrow">Epic and dependency planning</p>
-      <h1>Planning</h1>
-      <p class="lead">Plan an epic, organize stories and tasks, set dependencies, and choose an issue option per item. Internal is the default; creating a GitHub issue is always explicit. Runs wait for dependencies to be merged/done.</p>
+    <header class="page-header with-actions">
+      <div>
+        <p class="eyebrow">Epic and dependency planning</p>
+        <h1>Planning</h1>
+        <p class="lead">Plan an epic, organize stories and tasks, set dependencies, and choose an issue option per item. Internal is the default; creating a GitHub issue is always explicit. Runs wait for dependencies to be merged/done.</p>
+      </div>
+      <div v-if="selectedRepoId" class="page-header-actions">
+        <RouterLink class="back-button" :to="{ name: 'project', params: { repositoryId: selectedRepoId } }"><span aria-hidden="true">←</span> Back to Work</RouterLink>
+      </div>
     </header>
 
     <section v-if="!getPortalKey()" class="card auth-card">

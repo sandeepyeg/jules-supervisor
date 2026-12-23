@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   patch_text MEDIUMTEXT NULL,
   changed_files JSON NULL,
   cost_usd DECIMAL(12,6) NULL,
+  usage_json JSON NULL,
   follow_up_context JSON NULL,
   routing_policy_version INT NULL,
   routing_reason TEXT NULL,
@@ -234,6 +235,7 @@ ALTER TABLE agent_runs ADD COLUMN verification_token VARCHAR(64) NULL;
 ALTER TABLE agent_runs ADD COLUMN review_rework_count INT DEFAULT 0;
 ALTER TABLE agent_runs MODIFY COLUMN runner_selection_source ENUM('manual_override','repo_default','routing_policy','fallback') NOT NULL;
 ALTER TABLE agent_runs ADD COLUMN failure_category VARCHAR(64) NULL;
+ALTER TABLE agent_runs ADD COLUMN usage_json JSON NULL;
 
 CREATE TABLE IF NOT EXISTS agent_publications (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,

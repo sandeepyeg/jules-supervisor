@@ -24,7 +24,15 @@ const TOP_LEVEL_KEYS = new Set([
 ]);
 
 const ISSUE_SNAPSHOT_KEYS = new Set(['url', 'title', 'body', 'fetchedAt']);
-const APPROVED_SCOPE_KEYS = new Set(['summary', 'paths', 'outOfScope']);
+const APPROVED_SCOPE_KEYS = new Set([
+  'summary',
+  'paths',
+  'outOfScope',
+  'mustChange',
+  'mayChange',
+  'mustLeaveAlone',
+  'changeCodeAndFixturesTogether'
+]);
 const CHECK_PROFILE_KEYS = new Set(['id', 'version']);
 
 export class TaskContractError extends Error {
@@ -136,6 +144,15 @@ export function validateTaskContract(input) {
     if (input.approvedScope.outOfScope !== undefined && !isStringArray(input.approvedScope.outOfScope)) {
       errors.push('approvedScope.outOfScope must be an array of strings');
     }
+    for (const field of ['mustChange', 'mayChange', 'mustLeaveAlone']) {
+      if (input.approvedScope[field] !== undefined && !isStringArray(input.approvedScope[field])) {
+        errors.push(`approvedScope.${field} must be an array of strings`);
+      }
+    }
+    if (input.approvedScope.changeCodeAndFixturesTogether !== undefined
+      && typeof input.approvedScope.changeCodeAndFixturesTogether !== 'boolean') {
+      errors.push('approvedScope.changeCodeAndFixturesTogether must be a boolean');
+    }
   }
 
   if (!isPlainObject(input.checkProfile)) {
@@ -209,6 +226,14 @@ export function validateTaskContract(input) {
   }
   if (input.approvedScope.outOfScope !== undefined) {
     contract.approvedScope.outOfScope = input.approvedScope.outOfScope.map(item => item.trim());
+  }
+  for (const field of ['mustChange', 'mayChange', 'mustLeaveAlone']) {
+    if (input.approvedScope[field] !== undefined) {
+      contract.approvedScope[field] = input.approvedScope[field].map(item => item.trim());
+    }
+  }
+  if (input.approvedScope.changeCodeAndFixturesTogether !== undefined) {
+    contract.approvedScope.changeCodeAndFixturesTogether = input.approvedScope.changeCodeAndFixturesTogether;
   }
   if (input.instructions !== undefined) {
     contract.instructions = input.instructions;

@@ -46,16 +46,17 @@ function getLatestByCheckKey(checks) {
  * Evaluates whether required check evidence exists, passes, and is bound to
  * the current candidate revision or patch digest.
  */
-export async function evaluateReviewGate({
-  runId,
+export function evaluateReviewGateFromEvidence({
+  run,
+  checks = [],
   expectedRequiredChecks = null,
   profileDefinition = null,
   env = process.env
 }) {
-  const run = await getRunById(runId);
-  if (!run) throw new ReviewGateError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
-  const checks = await getCheckResults(runId);
-  const latest = getLatestByCheckKey(checks);
+  if (!run) {
+    throw new ReviewGateError('Run is required for review gate evaluation', 'RUN_NOT_FOUND', 404);
+  }
+  const latest = getLatestByCheckKey(Array.isArray(checks) ? checks : []);
 
   const reasons = [];
   const requiredChecks = [];
@@ -146,6 +147,24 @@ export async function evaluateReviewGate({
       patchDigest: run.patch_digest || null
     }
   };
+}
+
+export async function evaluateReviewGate({
+  runId,
+  expectedRequiredChecks = null,
+  profileDefinition = null,
+  env = process.env
+}) {
+  const run = await getRunById(runId);
+  if (!run) throw new ReviewGateError(`Run #${runId} not found`, 'RUN_NOT_FOUND', 404);
+  const checks = await getCheckResults(runId);
+  return evaluateReviewGateFromEvidence({
+    run,
+    checks,
+    expectedRequiredChecks,
+    profileDefinition,
+    env
+  });
 }
 
 export async function finalizeVerification(runId, options = {}) {

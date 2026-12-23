@@ -100,6 +100,7 @@ async function startTask() {
   submitting.value = true;
   const taskReference = `ui-${Date.now().toString(36)}`;
   try {
+    const files = parsePaths(form.files);
     const task = {
       contractVersion: 1,
       repositoryId: repositoryId.value,
@@ -110,7 +111,9 @@ async function startTask() {
       acceptanceCriteria: parseLines(form.criteria),
       approvedScope: {
         summary: form.title.trim(),
-        paths: parsePaths(form.files)
+        paths: files,
+        mustChange: files,
+        changeCodeAndFixturesTogether: files.some(path => /fixture/i.test(path))
       },
       checkProfile: {
         id: defaults.value.checkProfile.id,

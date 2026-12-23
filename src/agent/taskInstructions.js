@@ -74,6 +74,23 @@ export function buildTaskPrompt({ task, followUp = null, checkDefinition = null,
   const outOfScope = task.approvedScope?.outOfScope?.length
     ? formatList(task.approvedScope.outOfScope)
     : '- (none listed)';
+  const mustChange = task.approvedScope?.mustChange?.length
+    ? formatList(task.approvedScope.mustChange)
+    : '- Implement the acceptance criteria within the approved paths above.';
+  const mayChange = task.approvedScope?.mayChange?.length
+    ? formatList(task.approvedScope.mayChange)
+    : '- (none listed; change only what is required for the acceptance criteria)';
+  const mustLeaveAlone = task.approvedScope?.mustLeaveAlone?.length
+    ? formatList(task.approvedScope.mustLeaveAlone)
+    : outOfScope;
+  let coordinationNote;
+  if (task.approvedScope?.changeCodeAndFixturesTogether === true) {
+    coordinationNote = 'Code and matching fixtures must move together in this change. If observable behavior changes, update the matching response fixtures in the same change instead of stopping to ask.';
+  } else if (task.approvedScope?.changeCodeAndFixturesTogether === false) {
+    coordinationNote = 'This task is intentionally restricted: keep fixtures and tests unchanged unless explicitly listed under must change or may change, even if they appear out of sync.';
+  } else {
+    coordinationNote = 'Keep changes minimal and inside the approved scope. Treat must change as required deliverables, may change as optional, and must leave alone as forbidden.';
+  }
   const issueBody = task.issueSnapshot?.body
     ? truncateContextText(task.issueSnapshot.body, CONTEXT_LIMITS.issueBody)
     : null;
@@ -97,7 +114,16 @@ export function buildTaskPrompt({ task, followUp = null, checkDefinition = null,
     issueSection,
     task.description ? `What should change:\n${truncateContextText(task.description, CONTEXT_LIMITS.description)}` : null,
     `Acceptance criteria:\n${formatList(task.acceptanceCriteria)}`,
-    `Approved scope: ${task.approvedScope.summary}\nAllowed paths:\n${scopePaths}\nOut of scope:\n${outOfScope}`,
+    [
+      `## Scope and deliverables`,
+      `Approved scope: ${task.approvedScope.summary}`,
+      `Allowed paths:\n${scopePaths}`,
+      `Must change (required deliverables):\n${mustChange}`,
+      `May change (optional, only if needed):\n${mayChange}`,
+      `Must leave alone (do not modify):\n${mustLeaveAlone}`,
+      `Out of scope:\n${outOfScope}`,
+      `Deliverable coordination: ${coordinationNote}`
+    ].join('\n'),
     formatCheckDefinition(task.checkProfile, checkDefinition),
     task.instructions ? `Additional instructions:\n${truncateContextText(task.instructions, CONTEXT_LIMITS.instructions)}` : null,
     repoContext

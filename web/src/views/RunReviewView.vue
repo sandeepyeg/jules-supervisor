@@ -708,6 +708,16 @@ function formatEventTime(value: string | null | undefined) {
   return value.replace('T', ' ').replace(/\.\d+Z$/, 'Z');
 }
 
+function formatTokenUsage(usage: NonNullable<RunSummary['usage']>) {
+  const parts: string[] = [];
+  if (usage.inputTokens !== null && usage.inputTokens !== undefined) parts.push(`${usage.inputTokens.toLocaleString()} input`);
+  if (usage.outputTokens !== null && usage.outputTokens !== undefined) parts.push(`${usage.outputTokens.toLocaleString()} output`);
+  if (usage.reasoningTokens) parts.push(`${usage.reasoningTokens.toLocaleString()} reasoning`);
+  if (usage.cacheReadTokens) parts.push(`${usage.cacheReadTokens.toLocaleString()} cache read`);
+  if (usage.cacheWriteTokens) parts.push(`${usage.cacheWriteTokens.toLocaleString()} cache write`);
+  return parts.length ? parts.join(' · ') : `${usage.totalTokens ?? 0} total tokens`;
+}
+
 function checkDetail(check: NonNullable<RunSummary['checks']>[number]) {
   return `${check.checkKey} · ${check.status}`;
 }
@@ -945,6 +955,21 @@ onBeforeUnmount(() => {
                 <ul v-if="run.taskContract.approvedScope.paths.length" class="path-list">
                   <li v-for="path in run.taskContract.approvedScope.paths" :key="path"><code>{{ path }}</code></li>
                 </ul>
+                <template v-if="run.taskContract.approvedScope.mustChange?.length">
+                  <p class="meta-label">Must change</p>
+                  <ul class="path-list"><li v-for="path in run.taskContract.approvedScope.mustChange" :key="path"><code>{{ path }}</code></li></ul>
+                </template>
+                <template v-if="run.taskContract.approvedScope.mayChange?.length">
+                  <p class="meta-label">May change</p>
+                  <ul class="path-list"><li v-for="path in run.taskContract.approvedScope.mayChange" :key="path"><code>{{ path }}</code></li></ul>
+                </template>
+                <template v-if="run.taskContract.approvedScope.mustLeaveAlone?.length">
+                  <p class="meta-label">Must leave alone</p>
+                  <ul class="path-list"><li v-for="path in run.taskContract.approvedScope.mustLeaveAlone" :key="path"><code>{{ path }}</code></li></ul>
+                </template>
+                <p v-if="run.taskContract.approvedScope.changeCodeAndFixturesTogether !== undefined" class="subtle">
+                  Code and fixtures: {{ run.taskContract.approvedScope.changeCodeAndFixturesTogether ? 'change together' : 'fixtures must stay unchanged unless listed' }}
+                </p>
               </div>
               <div class="scope-box">
                 <h3>Acceptance criteria</h3>
@@ -962,6 +987,8 @@ onBeforeUnmount(() => {
                 <div><dt>Result artifact</dt><dd><code>{{ run.resultCommit || 'patch artifact stored' }}</code></dd></div>
                 <div><dt>Agent / version</dt><dd>{{ run.runner.id }}@{{ run.runner.version || 'unknown' }}</dd></div>
                 <div v-if="run.costUsd !== null && run.costUsd !== undefined"><dt>Cost</dt><dd>${{ Number(run.costUsd).toFixed(4) }}</dd></div>
+                <div v-else><dt>Cost</dt><dd>Unknown</dd></div>
+                <div v-if="run.usage"><dt>Token usage</dt><dd>{{ formatTokenUsage(run.usage) }}</dd></div>
               </dl>
             </aside>
           </div>

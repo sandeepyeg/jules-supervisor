@@ -443,6 +443,46 @@ test('AS-12–13 verification, review gate, corrected rerun and candidate invali
     }
   });
 
+  await t.test('auto-repair stays gated when a configured cost budget cannot be enforced', async () => {
+    const previous = {
+      enabled: process.env.AGENT_AUTO_REPAIR_ENABLED,
+      maxAttempts: process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS,
+      maxCost: process.env.AGENT_AUTO_REPAIR_MAX_COST_USD
+    };
+    process.env.AGENT_AUTO_REPAIR_ENABLED = 'true';
+    process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = '2';
+    process.env.AGENT_AUTO_REPAIR_MAX_COST_USD = '0.01';
+    try {
+      const { run, claimToken } = await createVerifyingRun({
+        repo,
+        baseSha,
+        workspaceRoot,
+        patchBuilder: workspace => {
+          fs.writeFileSync(path.join(workspace, 'src/form.js'), 'export const permitType = "";\n');
+        }
+      });
+      const result = await verifyRunCandidate({
+        runId: run.id,
+        workerId: 'worker-verify',
+        claimToken,
+        sourceRepoPath: repo.dir,
+        workspaceRoot,
+        env: process.env
+      });
+      assert.strictEqual(result.run.status, RUN_STATES.BLOCKED);
+      assert.strictEqual(result.run.cost_usd, null);
+      const runs = await getRunsForTask(REPO, run.task_ref);
+      assert.strictEqual(runs.length, 1, 'no corrected attempt should launch when cost budget is unknown');
+    } finally {
+      if (previous.enabled === undefined) delete process.env.AGENT_AUTO_REPAIR_ENABLED;
+      else process.env.AGENT_AUTO_REPAIR_ENABLED = previous.enabled;
+      if (previous.maxAttempts === undefined) delete process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS;
+      else process.env.AGENT_AUTO_REPAIR_MAX_ATTEMPTS = previous.maxAttempts;
+      if (previous.maxCost === undefined) delete process.env.AGENT_AUTO_REPAIR_MAX_COST_USD;
+      else process.env.AGENT_AUTO_REPAIR_MAX_COST_USD = previous.maxCost;
+    }
+  });
+
   await t.test('corrected rerun passes, approval binds candidate, and candidate change invalidates evidence/approval', async () => {
     const { run, change: firstChange, claimToken } = await createVerifyingRun({
       repo,

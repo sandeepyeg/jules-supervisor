@@ -6,6 +6,7 @@ import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
 import { buildRepoContext } from '../repoContext.js';
 import { getRepositoryMemoryPrompt } from '../repositoryMemory.js';
+import { extractTokenUsage, mergeTokenUsage } from '../tokenUsage.js';
 import {
   buildAdapterResult,
   parseJsonLine,
@@ -104,6 +105,7 @@ export function createCodexAdapter({
       let errorMessage = null;
       let malformedLines = 0;
       let costUsd = null;
+      let usage = null;
       let budgetAbortSent = false;
       const budgetGuard = createCostBudgetGuard(env);
 
@@ -124,6 +126,8 @@ export function createCodexAdapter({
             return;
           }
           const normalized = event.msg?.type ? event.msg : event;
+          const eventUsage = extractTokenUsage(normalized);
+          if (eventUsage) usage = mergeTokenUsage(usage, eventUsage);
           const eventCost = extractCostUsd(normalized);
           if (eventCost !== null) {
             costUsd = eventCost;
@@ -212,6 +216,7 @@ export function createCodexAdapter({
           if (budgetGuard.exceeded) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               costUsd: costUsd ?? budgetGuard.costUsd,
               reason: 'cost_budget_exceeded',
@@ -221,6 +226,7 @@ export function createCodexAdapter({
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'cancelled',
               reason: 'cancelled_by_operator',
@@ -230,6 +236,7 @@ export function createCodexAdapter({
           if (processResult.error) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'process_error',
@@ -239,6 +246,7 @@ export function createCodexAdapter({
           if (errorMessage) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'codex_error',
@@ -248,6 +256,7 @@ export function createCodexAdapter({
           if (!summary && !turnCompleted) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
@@ -257,6 +266,7 @@ export function createCodexAdapter({
           if (!summary) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
@@ -266,6 +276,7 @@ export function createCodexAdapter({
           if (processResult.code !== 0) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'process_exit',
@@ -276,6 +287,7 @@ export function createCodexAdapter({
           const classification = classifyFinalText(summary);
           return buildAdapterResult({
             context,
+            usage,
             costUsd,
             outcome: classification.outcome,
             summary: classification.summary || 'Codex completed',

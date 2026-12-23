@@ -458,6 +458,32 @@ test('AS-05–08 durable run lifecycle with a fake runner', async (t) => {
     }
   });
 
+  await t.test('runner token usage is persisted separately when USD cost is unknown', async () => {
+    const run = await launchRun({ task: makeTask('acme/permits#55') });
+    await claimSpecificRun(run.id, 'worker-usage');
+    await submitRunnerResult(run.id, {
+      outcome: 'completed',
+      summary: 'done with unknown cost',
+      resultRevision: 'rev-usage',
+      patchDigest: 'sha256:usage-patch',
+      costUsd: null,
+      usage: {
+        inputTokens: 4522,
+        outputTokens: 3,
+        reasoningTokens: 0,
+        cacheReadTokens: 512,
+        cacheWriteTokens: 0,
+        totalTokens: 5037
+      }
+    }, { workerId: 'worker-usage', attempt: 1 });
+    const finalRun = await getRunById(run.id);
+    assert.strictEqual(finalRun.cost_usd, null);
+    assert.strictEqual(finalRun.usage_json.inputTokens, 4522);
+    assert.strictEqual(finalRun.usage_json.outputTokens, 3);
+    assert.strictEqual(finalRun.usage_json.cacheReadTokens, 512);
+    assert.strictEqual(finalRun.usage_json.totalTokens, 5037);
+  });
+
   await t.test('check evidence must be bound to candidate revision or patch digest and truncates logs', async () => {
     const run = await launchRun({ task: makeTask('acme/permits#53') });
     await claimSpecificRun(run.id, 'worker-1');

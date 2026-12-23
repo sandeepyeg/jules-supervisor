@@ -30,6 +30,10 @@ export interface TaskContract {
     summary: string;
     paths: string[];
     outOfScope?: string[];
+    mustChange?: string[];
+    mayChange?: string[];
+    mustLeaveAlone?: string[];
+    changeCodeAndFixturesTogether?: boolean;
   };
   checkProfile: {
     id: string;
@@ -107,6 +111,15 @@ export interface CheckResult {
   createdAt: string | null;
 }
 
+export interface TokenUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  reasoningTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  totalTokens: number | null;
+}
+
 export interface RunSummary {
   id: number;
   taskRef: string;
@@ -123,6 +136,7 @@ export interface RunSummary {
   patchDigest: string | null;
   changedFiles: string[];
   costUsd: number | null;
+  usage?: TokenUsage | null;
   followUp: Record<string, unknown> | null;
   routing?: {
     policyVersion: number | null;
@@ -339,7 +353,15 @@ export interface PlanningItem {
   issueSnapshot: IssueSnapshot | null;
   taskReference: string | null;
   acceptanceCriteria: string[];
-  approvedScope: { summary: string; paths: string[] } | null;
+  approvedScope: {
+    summary: string;
+    paths: string[];
+    outOfScope?: string[];
+    mustChange?: string[];
+    mayChange?: string[];
+    mustLeaveAlone?: string[];
+    changeCodeAndFixturesTogether?: boolean;
+  } | null;
   checkProfile: { id: string; version: number } | null;
   baseCommit: string | null;
   instructions: string | null;

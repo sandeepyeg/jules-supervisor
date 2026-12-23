@@ -94,6 +94,10 @@ function resetItemForm(epicId: number) {
     baseCommit: sourceOptions.value?.defaultBaseCommit || '',
     scopeSummary: 'Scoped change for this planning item',
     scopePaths: '',
+    mustChangePaths: '',
+    mayChangePaths: '',
+    mustLeaveAlonePaths: '',
+    changeCodeAndFixturesTogether: true,
     checkProfileId: defaultProfile?.id || 'node-api',
     checkProfileVersion: defaultProfile?.version || 1,
     instructions: '',
@@ -419,7 +423,14 @@ function createItem(epicId: number) {
         issueSnapshot: form.issueMode === 'internal' ? null : form.issueSnapshot,
         taskReference: form.taskReference || null,
         acceptanceCriteria: parseLines(form.acceptanceCriteriaText),
-        approvedScope: { summary: form.scopeSummary, paths: parseCsv(form.scopePaths) },
+        approvedScope: {
+          summary: form.scopeSummary,
+          paths: parseCsv(form.scopePaths),
+          mustChange: parseCsv(form.mustChangePaths),
+          mayChange: parseCsv(form.mayChangePaths),
+          mustLeaveAlone: parseCsv(form.mustLeaveAlonePaths),
+          changeCodeAndFixturesTogether: Boolean(form.changeCodeAndFixturesTogether)
+        },
         checkProfile: { id: form.checkProfileId, version: Number(form.checkProfileVersion) || 1 },
         baseCommit: form.baseCommit || null,
         instructions: form.instructions || null
@@ -554,8 +565,8 @@ onMounted(() => {
         </div>
       </div>
       <div v-if="loading" class="state-panel" role="status">Loading planning board…</div>
-      <div v-if="error" class="notice blocked-notice" role="alert">{{ error }}</div>
-      <div v-if="message" class="notice success-note" role="status">{{ message }}</div>
+      <div v-if="error && openItemModalEpicId === null" class="notice blocked-notice" role="alert">{{ error }}</div>
+      <div v-if="message && openItemModalEpicId === null" class="notice success-note" role="status">{{ message }}</div>
 
       <template v-if="selectedRepo">
         <datalist id="planning-base-commit-options">
@@ -690,8 +701,8 @@ onMounted(() => {
                 <button type="button" class="icon-button modal-close" aria-label="Close add story or task" @click="closeItemModal">×</button>
               </header>
               <div class="modal-body">
-                <div v-if="error" class="notice blocked-notice modal-notice" role="alert">{{ error }}</div>
-                <div v-if="message" class="notice success-note modal-notice" role="status">{{ message }}</div>
+                <div v-if="openItemModalEpicId === epic.id && error" class="notice blocked-notice modal-notice" role="alert">{{ error }}</div>
+                <div v-if="openItemModalEpicId === epic.id && message" class="notice success-note modal-notice" role="status">{{ message }}</div>
                 <details class="add-item-panel modal-form-panel" open>
                   <summary class="sr-only">Add story or task</summary>
                   <form :id="`planning-form-${epic.id}`" class="planning-form" @submit.prevent="createItem(epic.id)">
@@ -768,6 +779,24 @@ onMounted(() => {
                         <input :id="`scope-${epic.id}`" v-model="ensureItemForm(epic.id).scopePaths" list="planning-file-options" placeholder="Choose files from the mirror or type paths" />
                         <p class="subtle">Suggestions come from the configured local Git mirror{{ sourceOptions?.mirrorAvailable ? '' : ' (mirror unavailable)' }}. Separate multiple paths with commas.</p>
                       </div>
+                      <div class="field-row two-col">
+                        <div>
+                          <label :for="`must-change-${epic.id}`">Must change <span class="optional-label">optional</span></label>
+                          <input :id="`must-change-${epic.id}`" v-model="ensureItemForm(epic.id).mustChangePaths" list="planning-file-options" placeholder="src/form.js" />
+                        </div>
+                        <div>
+                          <label :for="`may-change-${epic.id}`">May change <span class="optional-label">optional</span></label>
+                          <input :id="`may-change-${epic.id}`" v-model="ensureItemForm(epic.id).mayChangePaths" list="planning-file-options" placeholder="fixtures/api-responses.json" />
+                        </div>
+                      </div>
+                      <div class="field-row">
+                        <label :for="`leave-alone-${epic.id}`">Must leave alone <span class="optional-label">optional</span></label>
+                        <input :id="`leave-alone-${epic.id}`" v-model="ensureItemForm(epic.id).mustLeaveAlonePaths" list="planning-file-options" placeholder="test.js, package.json" />
+                      </div>
+                      <label class="checkbox-row">
+                        <input :id="`fixtures-together-${epic.id}`" v-model="ensureItemForm(epic.id).changeCodeAndFixturesTogether" type="checkbox" />
+                        <span>Code and matching fixtures must change together for this task</span>
+                      </label>
                       <div class="field-row">
                         <label :for="`instructions-${epic.id}`">Additional instructions <span class="optional-label">optional</span></label>
                         <textarea :id="`instructions-${epic.id}`" v-model="ensureItemForm(epic.id).instructions" rows="2" placeholder="Any extra guidance for the runner."></textarea>

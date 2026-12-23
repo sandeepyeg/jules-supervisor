@@ -3,6 +3,7 @@ import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
 import { buildRepoContext } from '../repoContext.js';
 import { getRepositoryMemoryPrompt } from '../repositoryMemory.js';
+import { extractTokenUsage, mergeTokenUsage } from '../tokenUsage.js';
 import { buildAdapterResult, extractCostUsd, createCostBudgetGuard } from './common.js';
 import { validateRunnerAdapter, assertRunnerHandle } from '../runnerContract.js';
 
@@ -102,6 +103,7 @@ export function createClaudeCodeAdapter({
       }
 
       let finalEvent = null;
+      let usage = null;
       let malformedLines = 0;
       const budgetGuard = createCostBudgetGuard(env);
 
@@ -167,6 +169,8 @@ export function createClaudeCodeAdapter({
           }
           if (event.type === 'result') {
             finalEvent = event;
+            const eventUsage = extractTokenUsage(event);
+            if (eventUsage) usage = mergeTokenUsage(usage, eventUsage);
             const eventCost = extractCostUsd(event);
             if (eventCost !== null && budgetGuard.observe(eventCost)) {
               localController.abort();
@@ -195,6 +199,7 @@ export function createClaudeCodeAdapter({
           if (budgetGuard.exceeded) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               costUsd: finalCostUsd,
               reason: 'cost_budget_exceeded',
@@ -204,6 +209,7 @@ export function createClaudeCodeAdapter({
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'cancelled',
               reason: 'cancelled_by_operator',
               summary: 'Claude Code session cancelled'
@@ -212,6 +218,7 @@ export function createClaudeCodeAdapter({
           if (processResult.timedOut) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               reason: 'timeout',
               summary: `Claude Code exceeded timeout of ${resolvedTimeoutMs}ms`
@@ -220,6 +227,7 @@ export function createClaudeCodeAdapter({
           if (processResult.error) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               reason: 'process_error',
               summary: processResult.error.message || 'Failed to start Claude Code'
@@ -232,6 +240,7 @@ export function createClaudeCodeAdapter({
           if (finalEvent?.is_error) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               reason: finalEvent.subtype || 'claude_error',
               summary: finalText || 'Claude Code reported an error',
@@ -242,6 +251,7 @@ export function createClaudeCodeAdapter({
             const suffix = malformedLines > 0 ? ` (${malformedLines} malformed stream line(s) ignored)` : '';
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               reason: 'missing_final_result',
               summary: `Claude Code exited without a final result${suffix}`,
@@ -251,6 +261,7 @@ export function createClaudeCodeAdapter({
           if (processResult.code !== 0) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               reason: 'process_exit',
               summary: finalText || `Claude Code exited with code ${processResult.code}`,
@@ -261,6 +272,7 @@ export function createClaudeCodeAdapter({
           const classification = classifyFinalText(finalText);
           return buildAdapterResult({
             context,
+            usage,
             outcome: classification.outcome,
             summary: classification.summary || 'Claude Code completed',
             question: classification.question || null,

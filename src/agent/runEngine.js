@@ -64,6 +64,30 @@ function publicEventDedupe(runId, attempt, suffix) {
   return `run:${runId}:attempt:${attempt}:${suffix}`;
 }
 
+export function buildCorrectedFollowUpContext(parent, checks = []) {
+  if (!parent || !['blocked', 'failed', 'needs_input'].includes(parent.status)) return null;
+  const failedChecks = (Array.isArray(checks) ? checks : [])
+    .filter(check => ['failed', 'error'].includes(check.status))
+    .map(check => ({
+      checkKey: check.check_key,
+      status: check.status,
+      exitCode: check.exit_code,
+      logExcerpt: truncateLog(check.log_excerpt, 2000)
+    }));
+  return {
+    correctedFromRunId: parent.id,
+    parentRunId: parent.id,
+    previousAttempt: parent.attempt,
+    previousOutcome: truncateLog(parent.outcome_summary, 3000),
+    previousQuestion: parent.question || null,
+    previousFailureReason: parent.terminal_reason || parent.status,
+    previousFailureCategory: parent.failure_category || null,
+    changedFiles: Array.isArray(parent.changed_files) ? parent.changed_files : [],
+    failedChecks,
+    recordedAt: new Date().toISOString()
+  };
+}
+
 /**
  * Resolve runner selection, persist it, then queue the run.
  * Duplicate launch requests for the same task attempt are rejected.
@@ -168,26 +192,7 @@ export async function launchRun({
     }
     if (['blocked', 'failed', 'needs_input'].includes(parent.status)) {
       const checks = await getCheckResults(parent.id);
-      const failedChecks = checks
-        .filter(check => ['failed', 'error'].includes(check.status))
-        .map(check => ({
-          checkKey: check.check_key,
-          status: check.status,
-          exitCode: check.exit_code,
-          logExcerpt: truncateLog(check.log_excerpt, 2000)
-        }));
-      effectiveFollowUpContext = {
-        correctedFromRunId: parent.id,
-        parentRunId: parent.id,
-        previousAttempt: parent.attempt,
-        previousOutcome: truncateLog(parent.outcome_summary, 3000),
-        previousQuestion: parent.question || null,
-        previousFailureReason: parent.terminal_reason || parent.status,
-        previousFailureCategory: parent.failure_category || null,
-        changedFiles: Array.isArray(parent.changed_files) ? parent.changed_files : [],
-        failedChecks,
-        recordedAt: new Date().toISOString()
-      };
+      effectiveFollowUpContext = buildCorrectedFollowUpContext(parent, checks);
     }
   }
 
@@ -670,7 +675,8 @@ export async function submitRunnerResult(runId, rawResult, {
     patch_digest: result.patchDigest,
     patch_text: result.patchText,
     changed_files: result.changedFiles.length > 0 ? JSON.stringify(result.changedFiles) : null,
-    cost_usd: result.costUsd
+    cost_usd: result.costUsd,
+    usage_json: result.usage ? JSON.stringify(result.usage) : null
   };
   const clearClaim = {
     claimed_by: null,

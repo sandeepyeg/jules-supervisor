@@ -276,6 +276,7 @@ describe('Expanded epic/dependency planning UI (PlanningView)', () => {
     await uiCardReady.findAll('button').find(button => button.text() === 'Start run')!.trigger('click');
     await flushPromises();
     expect(wrapper.find('[role="status"]').text()).toContain('Started run #77');
+    expect(wrapper.findAll('[role="status"]').filter(node => node.text().includes('Started run #77'))).toHaveLength(1);
     expect(wrapper.text()).toContain('Current run:');
     const runLink = wrapper.find('a[href="/projects/acme-permits/runs/77"]');
     expect(runLink.exists()).toBe(true);

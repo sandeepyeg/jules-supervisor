@@ -24,6 +24,7 @@ const RUN_UPDATE_COLUMNS = new Set([
   'patch_text',
   'changed_files',
   'cost_usd',
+  'usage_json',
   'follow_up_context',
   'routing_policy_version',
   'routing_reason',
@@ -53,6 +54,7 @@ function normalizeRunRow(row) {
     ...row,
     task_contract: parseMaybeJson(row.task_contract),
     changed_files: parseMaybeJson(row.changed_files),
+    usage_json: parseMaybeJson(row.usage_json),
     follow_up_context: parseMaybeJson(row.follow_up_context)
   };
 }

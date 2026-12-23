@@ -469,6 +469,43 @@ test('AS-34 OpenCode adapter uses standalone isolated run JSON with explicit mod
     }
   });
 
+  await t.test('records OpenCode Go token usage separately and treats zero dollar cost as unknown', async () => {
+    const h = setupOpenCodeContext();
+    const cli = writeMockCli('opencode-usage-zero-cost', scriptBase(`
+      fs.writeFileSync('src/form.js', 'export const permitType = "residential";\\n');
+      out({ type: 'step_start' });
+      out({ type: 'text', part: { type: 'text', text: 'Updated permit form validation' } });
+      out({ type: 'step_finish', part: { type: 'step-finish', cost: 0, tokens: { input: 4522, output: 3, reasoning: 0, cache: { read: 512, write: 0 } } } });
+    `));
+    try {
+      const adapter = createOpenCodeAdapter({
+        version: '2.5.1',
+        command: cli.file,
+        model: 'opencode-go/minimax-m3.1-flash',
+        workerHome: h.workerHome,
+        providerEnv: { OPENAI_API_KEY: 'test-provider-key' },
+        env: {
+          OPENCODE_CONFIG_DIR: h.configDir,
+          AGENT_OPENCODE_MODEL: 'opencode-go/minimax-m3.1-flash'
+        }
+      });
+      const result = await (await adapter.start(h.context)).result();
+      assert.strictEqual(result.outcome, 'completed');
+      assert.strictEqual(result.costUsd, null, 'zero reported cost must remain unknown USD cost');
+      assert.deepStrictEqual(result.usage, {
+        inputTokens: 4522,
+        outputTokens: 3,
+        reasoningTokens: 0,
+        cacheReadTokens: 512,
+        cacheWriteTokens: 0,
+        totalTokens: 5037
+      });
+    } finally {
+      cli.cleanup();
+      h.cleanup();
+    }
+  });
+
   await t.test('handles error event, missing result and cancellation', async () => {
     const h1 = setupOpenCodeContext();
     const errorCli = writeMockCli('opencode-error', scriptBase(`out({ type: 'error', message: 'provider failure' });`));

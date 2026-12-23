@@ -35,6 +35,7 @@ export function presentRun(run) {
     patchDigest: run.patch_digest ?? null,
     changedFiles: Array.isArray(run.changed_files) ? run.changed_files : [],
     costUsd: run.cost_usd ?? null,
+    usage: run.usage_json ?? null,
     followUp: run.follow_up_context ?? null,
     routing: {
       policyVersion: run.routing_policy_version ?? null,

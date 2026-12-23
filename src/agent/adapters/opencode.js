@@ -3,6 +3,7 @@ import { runCliProcess } from '../cliProcess.js';
 import { buildTaskPrompt, classifyFinalText, resolveCheckDefinition } from '../taskInstructions.js';
 import { buildRepoContext } from '../repoContext.js';
 import { getRepositoryMemoryPrompt } from '../repositoryMemory.js';
+import { extractTokenUsage, mergeTokenUsage } from '../tokenUsage.js';
 import {
   buildAdapterResult,
   parseJsonLine,
@@ -98,6 +99,7 @@ export function createOpenCodeAdapter({
       let finished = false;
       let malformedLines = 0;
       let costUsd = null;
+      let usage = null;
       let budgetAbortSent = false;
       const budgetGuard = createCostBudgetGuard(env);
 
@@ -117,8 +119,12 @@ export function createOpenCodeAdapter({
             return;
           }
           const part = event.part || event;
+          const eventUsage = extractTokenUsage(event);
+          if (eventUsage) usage = mergeTokenUsage(usage, eventUsage);
           const eventCost = extractCostUsd(event);
-          if (eventCost !== null) {
+          // OpenCode Go reports cost as 0 when no priced usage is available.
+          // Treat non-positive values as unknown so cost ceilings/retries stay gated.
+          if (eventCost !== null && eventCost > 0) {
             costUsd = eventCost;
             if (budgetGuard.observe(eventCost) && !budgetAbortSent) {
               budgetAbortSent = true;
@@ -178,6 +184,7 @@ export function createOpenCodeAdapter({
           if (budgetGuard.exceeded) {
             return buildAdapterResult({
               context,
+              usage,
               outcome: 'failed',
               costUsd: costUsd ?? budgetGuard.costUsd,
               reason: 'cost_budget_exceeded',
@@ -187,6 +194,7 @@ export function createOpenCodeAdapter({
           if (processResult.aborted || context.signal?.aborted) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'cancelled',
               reason: 'cancelled_by_operator',
@@ -196,6 +204,7 @@ export function createOpenCodeAdapter({
           if (processResult.error) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'process_error',
@@ -205,6 +214,7 @@ export function createOpenCodeAdapter({
           if (errorMessage) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'opencode_error',
@@ -214,6 +224,7 @@ export function createOpenCodeAdapter({
           if (processResult.code !== 0) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'process_exit',
@@ -223,6 +234,7 @@ export function createOpenCodeAdapter({
           if (!finalText && !finished) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
@@ -232,6 +244,7 @@ export function createOpenCodeAdapter({
           if (!finalText) {
             return buildAdapterResult({
               context,
+              usage,
               costUsd,
               outcome: 'failed',
               reason: 'missing_final_result',
@@ -242,6 +255,7 @@ export function createOpenCodeAdapter({
           const classification = classifyFinalText(finalText);
           return buildAdapterResult({
             context,
+            usage,
             costUsd,
             outcome: classification.outcome,
             summary: classification.summary || 'OpenCode completed',

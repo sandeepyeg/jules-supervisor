@@ -138,7 +138,11 @@ for (const runnerId of runners) {
           ],
           approvedScope: {
             summary: 'Synthetic permit application form logic and fixtures',
-            paths: ['src/', 'fixtures/', 'test.js']
+            paths: ['src/', 'fixtures/', 'test.js'],
+            mustChange: ['src/form.js', 'fixtures/api-responses.json'],
+            mayChange: ['openapi.json'],
+            mustLeaveAlone: ['test.js'],
+            changeCodeAndFixturesTogether: true
           },
           checkProfile,
           baseCommit,

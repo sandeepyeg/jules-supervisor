@@ -85,6 +85,36 @@ test('AS-04 public task contract is versioned and provider-agnostic', async (t) 
     assert.strictEqual(result.contract.issueSnapshot.title, 'Add contact preference to permit form');
   });
 
+  await t.test('accepts explicit must-change, may-change, must-leave-alone and fixture coordination scope', () => {
+    const result = validateTaskContract(makeTask({
+      approvedScope: {
+        summary: 'Permit form and fixture',
+        paths: ['src/form.js', 'fixtures/api-responses.json'],
+        mustChange: ['src/form.js'],
+        mayChange: ['fixtures/api-responses.json'],
+        mustLeaveAlone: ['test.js'],
+        changeCodeAndFixturesTogether: true
+      }
+    }));
+    assert.strictEqual(result.ok, true);
+    assert.deepStrictEqual(result.contract.approvedScope.mustChange, ['src/form.js']);
+    assert.deepStrictEqual(result.contract.approvedScope.mayChange, ['fixtures/api-responses.json']);
+    assert.deepStrictEqual(result.contract.approvedScope.mustLeaveAlone, ['test.js']);
+    assert.strictEqual(result.contract.approvedScope.changeCodeAndFixturesTogether, true);
+
+    const invalid = validateTaskContract(makeTask({
+      approvedScope: {
+        summary: 'Bad scope',
+        paths: ['src/'],
+        mustChange: 'src/form.js',
+        changeCodeAndFixturesTogether: 'yes'
+      }
+    }));
+    assert.strictEqual(invalid.ok, false);
+    assert.ok(invalid.errors.some(error => error.includes('mustChange')));
+    assert.ok(invalid.errors.some(error => error.includes('changeCodeAndFixturesTogether')));
+  });
+
   await t.test('requires acceptance criteria', () => {
     const result = validateTaskContract(makeTask({ acceptanceCriteria: [] }));
     assert.strictEqual(result.ok, false);

@@ -113,6 +113,12 @@ Or configure profiles through `AGENT_CHECK_PROFILES_JSON` / registered definitio
 }
 ```
 
+## Cost and token usage
+
+- Runner results store USD cost in `cost_usd` and token usage separately in `usage_json` / API `usage` (`inputTokens`, `outputTokens`, `reasoningTokens`, `cacheReadTokens`, `cacheWriteTokens`, `totalTokens`).
+- OpenCode Go can emit `cost: 0` with token counts even when no priced USD cost is available. Non-positive cost values are treated as **unknown USD cost** while token usage is still recorded.
+- Budget guards (`AGENT_MAX_COST_USD_PER_RUN`, `AGENT_MAX_TASK_COST_USD`) and budget-gated automatic retries/fallback fail closed: if a configured budget cannot be enforced because prior cost is unknown, the retry/fallback is not launched.
+
 ## Per-repo defaults and choosing another runner
 
 - Runner settings are stored per repository through `GET/PUT /api/repositories/:repositoryId/runner-settings` or the operator UI. A default is required and must be in the enabled set. Secrets are rejected and never returned.

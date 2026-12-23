@@ -29,6 +29,7 @@ export const PROGRESS_EVENT_TYPES = Object.freeze([
 ]);
 
 import { normalizeFailureCategory } from './failureCategories.js';
+import { normalizeTokenUsage } from './tokenUsage.js';
 
 export const RUNNER_RESULT_OUTCOMES = Object.freeze([
   'completed',
@@ -114,6 +115,7 @@ export function normalizeRunnerResult(input) {
       ? input.changedFiles.filter(file => typeof file === 'string')
       : [],
     costUsd: Number.isFinite(input.costUsd) ? input.costUsd : null,
+    usage: normalizeTokenUsage(input.usage),
     question: typeof input.question === 'string' ? input.question : null,
     reason: typeof input.reason === 'string' ? input.reason : null,
     failureCategory: normalizeFailureCategory(input.failureCategory)

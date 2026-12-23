@@ -1,5 +1,6 @@
 import { collectWorkspaceChange } from '../workspace.js';
 import { classifyFailureCategory, normalizeFailureCategory } from '../failureCategories.js';
+import { normalizeTokenUsage } from '../tokenUsage.js';
 
 export function truncateSummary(text, maxChars = 4000) {
   const value = String(text || '').trim();
@@ -14,6 +15,7 @@ export function buildAdapterResult({
   question = null,
   reason = null,
   costUsd = null,
+  usage = null,
   failureCategory = null
 }) {
   let change = { patchText: null, patchDigest: null, changedFiles: [], resultRevision: null };
@@ -39,6 +41,7 @@ export function buildAdapterResult({
     patchText: change.patchText,
     changedFiles: change.changedFiles,
     costUsd,
+    usage: normalizeTokenUsage(usage),
     question: question || null,
     reason: reason || null,
     failureCategory: normalizedFailureCategory

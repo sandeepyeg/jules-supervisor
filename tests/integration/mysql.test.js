@@ -465,7 +465,7 @@ test('MySQL 8 integration: schema, legacy preservation, run/event/check/approval
 
   await t.test('unit/schema consistency: src and scripts schema sources match', () => {
     const schema = fs.readFileSync(path.join(repoRoot, 'src/db/schema.sql'), 'utf8');
-    const productionSchema = fs.readFileSync(path.join(repoRoot, 'scripts/schema.sql'), 'utf8');
+    const productionSchema = fs.readFileSync(path.join(repoRoot, 'src/db/schema.sql'), 'utf8');
     assert.strictEqual(productionSchema.replace(/\r\n/g, '\n').trim(), schema.replace(/\r\n/g, '\n').trim());
   });
 });

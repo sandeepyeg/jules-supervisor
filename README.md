@@ -2,7 +2,7 @@
 
 Agent Supervisor is a developer tool for coordinating coding-agent tasks and reviewing the changes they produce. The repository contains the original Jules integration, an Express and MySQL backend, and the self-hosted workflow that takes a planned work item through a Claude Code, Codex, or OpenCode run, independent verification, and human draft-PR review.
 
-For current implementation status, validation limits, remaining work and archived plans, see the [project handoff](./docs/agent-supervisor/project-handoff.md).
+For current architecture, validation and the documentation map, see [project status](./docs/agent-supervisor/project-handoff.md).
 
 ## Getting started
 
@@ -61,9 +61,9 @@ Supported adapters are Claude Code, Codex and OpenCode with pinned versions and 
 - Runs Claude Code, Codex, and OpenCode through one workflow, with per-repository defaults and manual selection.
 - Checks a candidate patch independently of the agent and displays the evidence with the diff.
 - Requires explicit approval to publish a draft pull request.
-- Retains the original Jules dashboard and historical records.
+- Keeps historical legacy Jules records in the database for migration continuity while removing the former legacy browser dashboard.
 
-The live synthetic issue-to-draft-PR workflow has been verified with Codex. Claude Code and OpenCode adapters are covered by automated tests. The public demo uses synthetic data.
+The live synthetic issue-to-draft-PR workflow has been exercised with Codex and OpenCode. Claude Code is covered by automated adapter tests; live provider verification depends on your configured host, credentials and runner readiness. The public demo uses synthetic data.
 
 ## Why This Project Exists
 
@@ -88,59 +88,55 @@ Jules Supervisor is built around those constraints.
 | Dashboard | Vue 3, TypeScript, and Vite, served by Express |
 | Coding agents | Claude Code, Codex, and OpenCode CLIs |
 | Repository automation | GitHub REST API |
-| AI routing | Google Gemini and OpenRouter-compatible models |
-| Human escalation | Telegram Bot API |
-| Tests | Node's built-in test runner |
+| Legacy compatibility | Jules API, Telegram escalation and Gemini/OpenRouter helpers (disabled by default) |
+| Tests | Node's built-in test runner and Vitest |
 
 ## Architecture
 
 ```text
-Developer
+Operator browser at /app/ (Vue private app)
     |
     v
-Web Dashboard
+Express API (auth, repositories, planning, runs, review/publication)
+    |
+    +--> Agent workflow (src/agent)
+    |      task contract -> queued run -> worker + pinned CLI adapter
+    |      -> disposable checkout -> independent checks -> review gate
+    |      -> human approval -> single draft PR
+    |
+    +--> Legacy compatibility routes (phases/tasks/status/webhook)
+    |
+    +--> GitHub REST API / configured model provider / MySQL 8
     |
     v
-Express API
-    |
-    +--> Phase and task management
-    +--> Status polling
-    +--> Telegram webhook handling
-    +--> Portal authentication
-    |
-    v
-Core Supervisor
-    |
-    +--> Task dependency manager
-    +--> Jules session handler
-    +--> Question handler
-    +--> PR reviewer
-    +--> Background poller
-    |
-    +--> Google Jules API
-    +--> GitHub API
-    +--> Gemini / OpenRouter
-    +--> Telegram Bot API
-    |
-    v
-MySQL
+MySQL 8 (agent_* runs, planning, memory; legacy records preserved)
+
+Separate static artifact: web/dist-public (public home/docs/demo, no backend)
 ```
 
 ## Project Structure
 
 ```text
 jules-supervisor/
-├── server.js
+├── server.js                 # Express server + optional worker loop
 ├── docker-compose.yml
 ├── package.json
-├── package-lock.json
 ├── .env.example
+├── assets/                   # Source brand icons and fonts
+├── docs/                     # Setup, safety, architecture and deployment guides
+├── scripts/                  # Test runners, preflight, evaluation and integration helpers
 ├── src/
-│   ├── api/          # Express routers, auth, webhook and request blocking
-│   ├── core/         # orchestration, polling, task flow and PR review logic
-│   ├── db/           # MySQL connection, schema and queries
-│   └── services/     # Jules, GitHub, AI and Telegram service clients
-└── tests/            # safety, security, dependency and system tests
+│   ├── api/                  # Express routers, auth and request security
+│   ├── agent/                # Task contracts, runs, adapters, verification, gates, memory
+│   ├── core/                 # Legacy Jules compatibility helpers
+│   ├── db/                   # MySQL pool, schema and in-memory test database
+│   └── services/             # Legacy Jules/GitHub/AI/Telegram clients
+├── tests/                    # Backend unit/integration tests
+└── web/
+    ├── src/                  # Private operator Vue app + public site under src/public
+    ├── tests/                # Vitest component tests
+    ├── e2e/                  # Private Playwright tests
+    └── e2e-public/           # Public Playwright tests
 ```
 
 ## Run locally
@@ -183,37 +179,39 @@ The root URL redirects to `/app/`.
 
 ## Environment Variables
 
-The app reads runtime secrets from `.env`. The real `.env` file is intentionally ignored by Git.
+The app reads runtime secrets from `.env`. The real `.env` file is intentionally ignored by Git and must never be committed or printed.
 
 Important variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `PORTAL_SECRET` | Shared secret for dashboard API access and Telegram webhook path protection |
+| `PORTAL_SECRET` | Shared secret for operator API access and legacy webhook path protection |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` | MySQL connection settings |
-| `JULES_API_KEY`, `JULES_BASE_URL`, `JULES_REPO_SOURCE` | Jules API integration |
-| `GITHUB_TOKEN`, `GITHUB_OWNER`, `GITHUB_REPO` | GitHub repository automation |
-| `GEMINI_API_KEY` | Google Gemini model access |
-| `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` | OpenRouter-compatible fallback model access |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Human escalation through Telegram |
+| `AGENT_REPOSITORY_IDS`, `GITHUB_OWNER`, `GITHUB_REPO` | Authorized repository scope |
+| `GITHUB_TOKEN` | Least-privilege GitHub token for the configured repository |
+| `AGENT_REPOSITORY_SOURCE_DIR` | Local mirror/clone used to prepare disposable runner checkouts |
+| `AGENT_WORKER_ENABLED`, `AGENT_WORKER_*`, `AGENT_WORKSPACE_ROOT` | Worker loop and workspace configuration |
+| `AGENT_*_VERSION`, `AGENT_*_MODEL`, provider keys | Pinned runner versions/model/provider configuration |
+| `AGENT_MAX_TASK_COST_USD`, `AGENT_MAX_COST_USD_PER_RUN` | Optional task/run cost ceilings |
+| `AGENT_EVAL_LIVE`, `AGENT_EVAL_*` | Opt-in live evaluation harness settings |
+| `JULES_API_KEY`, `JULES_BASE_URL`, `JULES_REPO_SOURCE` | Legacy Jules compatibility only |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Legacy Telegram escalation compatibility only |
 
-Use [`.env.example`](./.env.example) as the template.
+Use [`.env.example`](./.env.example) as the template. Runner setup and isolation requirements are documented in [`runner-setup.md`](./docs/agent-supervisor/runner-setup.md).
 
-## Dashboard
+## Operator workspace
 
-The dashboard provides:
+The private Vue app at `/app/` is intentionally a single-operator workspace protected by `PORTAL_SECRET`, not a multi-user SaaS product. It provides:
 
-- Phase draft creation
-- Task dependency selection
-- Active phase tracking
-- Task timeline and status board
-- Q&A review flow
-- Manual task actions
-- Poller health visibility
+- **Work:** prioritized task list, search, filters, pagination and next actions.
+- **Planning:** epics, stories/tasks, acceptance criteria, scope, check profiles and dependencies.
+- **New task:** compact composer with server-derived defaults and blockers.
+- **Task detail:** outcome, line-by-line diff, independent check evidence, activity history, correction follow-up, human approval and draft-PR publication.
+- **Project settings:** repository connection, publishing target, runners, model routing/fallback and repository memory.
 
-It is intentionally a private operator dashboard, not a public multi-user SaaS application.
+The legacy browser dashboard has been removed; legacy Jules records remain readable through the preserved compatibility APIs.
 
-## Original Jules workflow
+## Legacy Jules workflow (compatibility)
 
 ```mermaid
 graph TD

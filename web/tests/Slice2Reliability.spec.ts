@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import IssueImportPanel from '../src/components/IssueImportPanel.vue';
 import ProjectView from '../src/views/ProjectView.vue';
 import RunReviewView from '../src/views/RunReviewView.vue';
 import { routes } from '../src/router';
@@ -37,89 +36,11 @@ function repo(repositoryId: string): RepositorySettings {
   };
 }
 
-describe('Slice 2 reliability: preview invalidation, stale routes, and blocked correction', () => {
+describe('Slice 2 reliability: stale routes and blocked correction', () => {
   beforeEach(() => setPortalKey('test_portal_secret'));
   afterEach(() => {
     vi.restoreAllMocks();
     setPortalKey('');
-  });
-
-  it('invalidates prepared task/issue previews after edits and publishes the reviewed issue snapshot', async () => {
-    const createdIssues: any[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      if (url.includes('/issues/preview')) {
-        return jsonResponse(200, {
-          preview: {
-            title: body.title,
-            body: `${body.description}\n\n## Acceptance criteria\n${body.acceptanceCriteria.map((c: string) => `- [ ] ${c}`).join('\n')}`,
-            labels: [],
-            acceptanceCriteria: body.acceptanceCriteria,
-            explicitPublishRequired: true
-          }
-        });
-      }
-      if (url.endsWith('/issues') && init?.method === 'POST') {
-        createdIssues.push(body);
-        return jsonResponse(201, {
-          issue: { number: 88, title: body.title, body: body.description, state: 'open', url: 'https://github.com/acme/permits/issues/88', labels: [] },
-          issueReference: 'acme/permits#88',
-          snapshot: {}
-        });
-      }
-      return jsonResponse(404, { error: `Unhandled ${url}`, code: 'TEST_NOT_FOUND' });
-    }));
-
-    const wrapper = mount(IssueImportPanel, { props: { repositoryId: 'acme/permits' } });
-    await wrapper.find('#criteria').setValue('Criterion one');
-    await wrapper.find('#base-commit').setValue('45d04b4');
-    await wrapper.find('#scope-paths').setValue('src/form.js');
-    await wrapper.findAll('button').find(button => button.text() === 'Prepare internal task')!.trigger('click');
-    expect(wrapper.emitted('task-ready')).toHaveLength(1);
-    await wrapper.find('#criteria').setValue('Criterion changed');
-    expect(wrapper.emitted('task-invalidated')).toHaveLength(1);
-
-    await wrapper.find('input[type="radio"][value="create"]').setValue(true);
-    await wrapper.find('#issue-title').setValue('Reviewed title');
-    await wrapper.find('#issue-description').setValue('Reviewed description');
-    await wrapper.find('#criteria').setValue('Reviewed criterion');
-    await wrapper.findAll('button').find(button => button.text() === 'Preview issue')!.trigger('click');
-    await flushPromises();
-    expect(wrapper.text()).toContain('Issue preview (not published)');
-    expect(wrapper.text()).toContain('Reviewed description');
-
-    // Editing after preview invalidates it and removes the publish action.
-    await wrapper.find('#issue-description').setValue('Unreviewed edit');
-    expect(wrapper.find('.preview-box').exists()).toBe(false);
-    expect(wrapper.findAll('button').some(button => button.text() === 'Publish issue to GitHub')).toBe(false);
-
-    await wrapper.find('#issue-description').setValue('Second reviewed description');
-    await wrapper.findAll('button').find(button => button.text() === 'Preview issue')!.trigger('click');
-    await flushPromises();
-    await wrapper.find('#issue-description').setValue('Changed after preview again');
-    // Publish is unavailable after the edit; restore review then publish.
-    expect(wrapper.find('.preview-box').exists()).toBe(false);
-    await wrapper.find('#issue-description').setValue('Second reviewed description');
-    await wrapper.findAll('button').find(button => button.text() === 'Preview issue')!.trigger('click');
-    await flushPromises();
-    await wrapper.findAll('button').find(button => button.text() === 'Publish issue to GitHub')!.trigger('click');
-    await flushPromises();
-    expect(createdIssues).toHaveLength(1);
-    expect(createdIssues[0]).toMatchObject({
-      title: 'Reviewed title',
-      description: 'Second reviewed description',
-      acceptanceCriteria: ['Reviewed criterion'],
-      confirm: true
-    });
-
-    await wrapper.find('input[type="radio"][value="internal"]').setValue(true);
-    await wrapper.find('#criteria').setValue('Fresh criterion');
-    await wrapper.findAll('button').find(button => button.text() === 'Prepare internal task')!.trigger('click');
-    const invalidBefore = wrapper.emitted('task-invalidated')?.length || 0;
-    await wrapper.setProps({ repositoryId: 'acme/other' });
-    expect((wrapper.emitted('task-invalidated')?.length || 0)).toBe(invalidBefore + 1);
-    expect((wrapper.find('#criteria').element as HTMLTextAreaElement).value).toBe('');
   });
 
   it('a delayed ProjectView run response for a previous repository cannot overwrite the newly selected repository', async () => {

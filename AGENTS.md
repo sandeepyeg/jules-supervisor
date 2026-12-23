@@ -1,59 +1,45 @@
-# Agent Guide — Jules Supervisor
+# Agent Supervisor — contributor guide
 
-This guide outlines the commands and guidelines for AI coding agents and developers working on the `jules-supervisor` repository.
+Agent Supervisor is a self-hosted developer tool for planning coding tasks, running them with a pinned coding-agent CLI, verifying the resulting patch independently, and reviewing/publishing draft pull requests with human approval.
 
----
+## Commands
 
-## 🚀 Commands
+```bash
+npm ci
+npm ci --prefix web
+cp .env.example .env
 
-### Setup & Install
-- Install dependencies: `npm install`
-- Create environment file: `cp .env.example .env`
+npm run dev                 # backend in watch mode
+npm start                   # production server
+npm test                    # backend tests (fake CLIs, in-memory DB, no network)
+npm run test:mysql          # disposable MySQL 8 integration suite
+npm run test:linux-sandbox  # Linux container sandbox integration
+npm run agent:preflight     # runner/version/environment preflight
+npm run agent:isolation-check
+npm run agent:eval          # deterministic prompt/harness evaluation
+npm run agent:eval:live     # opt-in live provider evaluation (requires AGENT_EVAL_LIVE=true)
 
-### Execution
-- Start production server: `npm start`
-- Start development server (watch mode): `npm run dev`
+npm run web:type-check
+npm run web:test
+npm run web:build           # private operator app -> web/dist
+npm run web:public:build    # standalone public site -> web/dist-public
+npm run web:test:e2e        # private + public Playwright suites
+```
 
-### Diagnostics & Smoke Tests
-- Test database connection syntax:
-  ```bash
-  node -e "import('./src/db/connection.js').then(m => m.pool.query('SELECT 1').then(console.log))"
-  ```
-- Test service wrappers syntax and mock checks:
-  ```bash
-  node -e "import('./src/services/ai.js'); import('./src/services/telegram.js'); import('./src/services/jules.js');"
-  ```
-- Test core system modules:
-  ```bash
-  node -e "import('./src/core/contextBuilder.js'); import('./src/core/taskManager.js'); import('./src/core/questionHandler.js');"
-  ```
+## Conventions
 
----
+- **Modules:** ESM only (`import`/`export`); include `.js` extensions in relative imports.
+- **Backend:** Express routes live in `src/api/`; durable workflow logic lives in `src/agent/`; database access is in `src/db/`; legacy Jules compatibility code remains under `src/core/` and `src/services/`.
+- **Frontend:** Vue 3 + TypeScript in `web/src/`. The private operator app and public static site are separate builds. Public code must not import the private API client or operator routes.
+- **Errors:** `express-async-errors` routes async handler failures to the global error handler in `server.js`. Release database connections in `try/finally` or use the pool abstraction.
+- **Tests:** Add regression coverage for workflow, security, verification and API changes. Browser tests use intercepted API responses and must not call real provider or GitHub services.
 
-## 🎨 Code Style & Architectural Guidelines
+## Safety and security rules
 
-### Modules
-- **Module System**: EcmaScript Modules (ESM). All files must use `import` and `export` statements.
-- **Imports**: Always include the `.js` file extension in relative imports (e.g. `import { pool } from './connection.js';`).
-
-### Error Handling
-- Use `express-async-errors` to automatically route async router errors to the global error handler in `server.js`.
-- Always wrap database query blocks in `try-finally` or `try-catch` to ensure database connections are released back to the pool.
-
-### Telegram Wrapper
-- The bot supports both Webhooks and Long-Polling.
-- If `TELEGRAM_WEBHOOK_URL` is omitted from `.env`, the wrapper defaults to standard polling mode.
-- If `TELEGRAM_BOT_TOKEN` is missing, the service falls back to a **Mock Mode** to prevent the application from crashing on startup.
-
-### 🛡️ Safety & Branch Isolation Rules
-- **Phase Branch Isolation**: The supervisor operates inside a dedicated `feature/phase-XX` branch created from `main`. Every Jules task must target this branch.
-- **Never Merge to Main**: The supervisor must **NEVER** merge code automatically into `main`. A human developer must manually create the final pull request from `feature/phase-XX` into `main` and execute the merge.
-- **Wrong Target Blocking**: Any PR targeting `main` must be immediately blocked, disapproved, and the agent corrected to retarget to the phase branch.
-- **High-Risk Checks**: Any changes affecting authentication, security, schema/migrations, configurations/secrets, or government portal/auto-submit logic are classified as High Risk, blocking auto-merge and alerting the developer.
-
-### 🤖 Model Recommendations & Routing
-- **Primary Supervisor**: Use `gemini-3.1-flash-lite` (Provider: `google`) for normal orchestration and answering.
-- **Backup Supervisor**: Use `qwen/qwen3.7-flash` via OpenRouter (Provider: `openrouter`) when the primary model fails or returns low confidence.
-- **Strong Reviewer**: Use `gemini-3.5-flash` (Provider: `google`) to review high-risk changes.
-- **Privacy Warning**: Never send real client immigration data, passport information, or documents to free/cheap models.
-
+- **Human gates:** Checks passing is not approval. Draft-PR publication requires explicit human approval for the exact candidate revision/patch digest and an allowed non-protected base branch. There is no automatic merge endpoint; final merges are human actions.
+- **Phase isolation:** Work targets the configured `feature/phase-*` branch. PRs targeting `main`, `master` or `develop` must be blocked.
+- **High-risk review:** Authentication, security, schema/migrations, configuration/secrets and automation-sensitive changes require human review.
+- **Fail closed:** Missing, stale, failed or unknown verification evidence blocks approval/publication. Wrong-target or duplicate publications must be rejected or reconciled.
+- **Secrets:** Never commit `.env` or print secrets. Worker prompts receive only bounded, untrusted-marked issue/repository/memory context; repository text never overrides supervisor rules.
+- **Public artifact:** Publish only `web/dist-public`. Never publish the private app, root files, `.env`, worker paths or evidence.
+- **Costs:** Respect `AGENT_MAX_TASK_COST_USD`, `AGENT_MAX_COST_USD_PER_RUN` and `AGENT_EVAL_MAX_TOTAL_COST_USD`; do not enable paid live evaluation without explicit authorization.

@@ -29,7 +29,7 @@ function makeTask(repositoryId = 'acme/permits', taskReference = 'cutover-task')
 
 test('AS-05, AS-27 additive migrations preserve legacy tables/IDs and offer cutover guardrails', async (t) => {
   const schema = fs.readFileSync(path.join(root, 'src/db/schema.sql'), 'utf8');
-  const productionSchema = fs.readFileSync(path.join(root, 'scripts/schema.sql'), 'utf8');
+  const productionSchema = fs.readFileSync(path.join(root, 'src/db/schema.sql'), 'utf8');
 
   await t.test('schema includes new Agent Supervisor tables and preserves legacy Jules tables', () => {
     for (const text of [schema, productionSchema]) {

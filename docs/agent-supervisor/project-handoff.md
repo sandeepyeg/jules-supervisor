@@ -1,39 +1,70 @@
-# Agent Supervisor project handoff
+# Agent Supervisor project status
 
-Updated: 2026-12-22. Product baseline: `main` at `6a4a491`. Recheck the current checkout and environment before continuing; historical checklists and host inventories are not current readiness reports.
+## Overview
 
-## Current implementation
+Agent Supervisor is a self-hosted workflow for scoped coding tasks:
 
-Agent Supervisor retains the original Jules dashboard and historical records while providing a self-hosted Claude Code, Codex and OpenCode workflow. The Express/MySQL backend stores versioned task contracts, queued runs, worker claims and leases, candidate patches, verification evidence, approvals and publication history. The private Vue app provides project work, task creation, planning, settings and candidate review.
+1. Define a versioned task contract from planning or the compact task composer.
+2. Queue a durable run and let a worker execute it with a pinned Claude Code, Codex or OpenCode CLI inside a disposable checkout.
+3. Run independent verification checks (`tests`, `api-contract`, plus candidate-integrity/scope checks) bound to the exact candidate patch.
+4. Require explicit human approval for the reviewed candidate.
+5. Publish one draft pull request against an allowed non-protected branch. Publishing never merges; final merges remain manual.
 
-The workflow is task contract → queued run → pinned runner in a disposable checkout → independent verification → human candidate review and approval → explicit draft-PR publication. Verification evidence and approval must match the current candidate. Missing, failed or stale evidence blocks publication; ownership fencing prevents expired workers/verifiers from overwriting newer work. New-workflow publication has no merge operation. Phase isolation, high-risk human review and manual final merges remain mandatory; follow [AGENTS.md](../../AGENTS.md).
+The private operator app (`web/dist`, served at `/app/`) is separate from the static public site (`web/dist-public`). The public demo is fictional and browser-only.
 
-The private app (`web/dist`, `/app/`) and public static site (`web/dist-public`, hash routes for home/demo/docs) are separate artifacts. The public demo is fictional browser-only behavior, with no real runner or GitHub operations. See the [cutover guide](./cutover.md), [self-hosting index](../self-hosting/README.md) and [public deployment guide](../public-site-deployment.md).
+## Architecture
 
-## Validation and limits
+```text
+server.js
+  ├── src/api/            Express routers: runs, repositories, planning, legacy phases/webhook/tasks
+  ├── src/agent/          Task contracts, run lifecycle, worker, adapters, verification, review gate, publication
+  ├── src/db/             MySQL pool + schema + in-memory test DB
+  ├── src/core/           Legacy Jules orchestration and compatibility helpers
+  └── src/services/       Legacy GitHub, AI, Telegram and Jules service wrappers
+web/
+  ├── src/                Private operator Vue app (Work, Planning, Settings, New task, Task review)
+  ├── src/public/         Standalone public Vue site, demo and showcase screenshots
+  ├── tests/              Vitest component tests
+  ├── e2e/                Private operator Playwright tests
+  └── e2e-public/         Public site Playwright tests
+```
 
-- Current macOS checkout: `npm test` passed **236/236** and `npm run web:type-check` passed during the 2026-12-22 review of `6a4a491`.
-- The integration commit records the previous full check: 235 backend passes and one platform skip, 51 frontend tests, 15 private and 12 public browser tests, type-check and both builds. It also records six passing disposable MySQL 8 integration tests. These are historical results, not reruns on this host.
-- Earlier implementation handoffs record a live Codex issue → blocked candidate → corrected candidate → draft-PR workflow. Claude Code and OpenCode have automated adapter coverage; this does not establish live parity or readiness of the current deployment.
-- The later M5 synthetic trial remains pending for an explicitly selected and authorized environment. Earlier Codex evidence does not complete that trial. This documentation and branch cleanup does not execute agents, call providers, deploy services or publish task PRs.
+## Safety and reliability properties
 
-## Next work
+- Human approval is bound to the exact candidate revision and patch digest; candidate changes invalidate approval.
+- Verification evidence must be current, pass required checks and match the candidate; missing, stale or failed evidence blocks publication.
+- Publication is draft-only and idempotently guarded; no automatic merge operation exists.
+- Runner selection is pinned per run with readiness/version checks and optional controlled fallback policy.
+- Worker leases, claim tokens and conditional writes fence stale workers/verifiers; interrupted runs require operator reconciliation before retry.
+- Per-run and per-task cost ceilings plus opt-in bounded auto-repair limit unbounded agent spend.
+- Repository memory is bounded, sanitized, inspectable/editable, and injected only as untrusted advisory context.
+- Paths and untrusted issue/repository text are separated from supervisor instructions in runner prompts.
 
-1. Verify remote CI for the intended release commit and rerun the appropriate checks after changes (`npm run test:all`; disposable MySQL and Linux sandbox checks where supported).
-2. Prepare the [synthetic trial](./synthetic-trial.md): select an authorized fictional repository and least-privilege GitHub access, one pinned runner/provider/model and budget, supported worker boundary, local mirror, live MySQL/server and persistent portal secret. Validate preflight/isolation on the actual host, including resource and egress policy. The archived Windows inventory must be reassessed for this host.
-3. Once explicitly authorized, record the live blocked → corrected → verified → approved → single draft-PR workflow, retaining redacted run/check/approval/publication evidence. Final merges remain human actions.
-4. Select public host/domain/HTTPS and repository licensing/visibility; deploy only the public artifact and run the documented deployment smoke. Public hosting and live worker readiness are separate checkpoints.
-5. Complete manual screen-reader/zoom/accessibility checks and usability sessions. Automated browser checks and internal design review do not establish participant findings.
+## Validation
 
-## Source history and branch disposition
+- Backend: `npm test` (fake CLIs, intercepted HTTP, in-memory DB; no provider keys or live network).
+- Frontend: `npm run web:type-check`, `npm run web:test`, `npm run web:build`, `npm run web:public:build`.
+- Browser suites: `npm run web:test:e2e` (private and public Playwright projects; browser tests use intercepted responses/demo data).
+- Deterministic AI harness check: `npm run agent:eval`.
+- Live provider evaluation is opt-in only: `AGENT_EVAL_LIVE=true npm run agent:eval:live` and respects `AGENT_EVAL_MAX_TOTAL_COST_USD`.
+- Disposable persistence/sandbox checks where supported: `npm run test:mysql`, `npm run test:linux-sandbox`.
 
-`main` commit `6a4a491` squashed the product implementation from `safety-stabilization` at `51851d3`. Only `main` is kept as a working branch. The former source branches are preserved by archive tags `archive/safety-stabilization-2026-12-22` and `archive/agent-supervisor-foundation-2026-12-22`. Their old plans, design drafts/screenshots and host-specific audits stay outside the product tree; do not merge them wholesale or treat historical checklists as a newer implementation.
+Automated tests do not execute real model providers or real GitHub writes. Live runner readiness requires the selected host boundary, pinned CLI versions, provider configuration and isolation checks described in the setup guides.
 
-The following links pin the source revision so later branch changes do not silently alter this handoff:
+## Documentation map
 
-- [Safety/readiness plan](https://github.com/sandeepyeg/jules-supervisor/blob/51851d33098ce61dd9b5fefe42346a124824be48/GOA_READINESS_PLAN.md) and [stabilization evidence](https://github.com/sandeepyeg/jules-supervisor/blob/51851d33098ce61dd9b5fefe42346a124824be48/docs/agent-supervisor/stabilization-results.md). The plan's corrective handoff supersedes earlier unchecked implementation items.
-- [M5 environment audit](https://github.com/sandeepyeg/jules-supervisor/blob/51851d33098ce61dd9b5fefe42346a124824be48/docs/agent-supervisor/m5-environment-readiness.md), describing the previous Windows preparation host and missing live prerequisites.
-- [UI improvement plan](https://github.com/sandeepyeg/jules-supervisor/blob/51851d33098ce61dd9b5fefe42346a124824be48/UI_UX_IMPROVEMENT_PLAN.md), [public release plan](https://github.com/sandeepyeg/jules-supervisor/blob/51851d33098ce61dd9b5fefe42346a124824be48/PUBLIC_WEBSITE_RELEASE_PLAN.md) and [design evidence](https://github.com/sandeepyeg/jules-supervisor/blob/51851d33098ce61dd9b5fefe42346a124824be48/docs/design/implementation-evidence.md).
-- [Earlier release handoff](https://github.com/sandeepyeg/jules-supervisor/blob/70a47d7/docs/agent-supervisor/handoff-05-release.md) from the foundation archive, recording the earlier live Codex result and live Claude limitations. These numbered handoffs describe earlier slices, not today's backlog.
+- [Self-hosting index](../self-hosting/README.md)
+- [Deployment and CI](./deployment.md)
+- [Runner setup and operations](./runner-setup.md)
+- [Runner adapter contract](./runner-contract.md)
+- [GitHub setup](./github-setup.md)
+- [Trust boundary and recovery](./trust-boundary.md)
+- [Cutover and rollback](./cutover.md)
+- [Authorized synthetic trial runbook](./synthetic-trial.md)
+- [Public site deployment](../public-site-deployment.md)
 
-Use the current tracked setup guides and the next-work list above for continuation. Consult the archived source only when the original evidence or design rationale is needed.
+## Current limits
+
+- No public hosting or repository licence has been selected.
+- Public demo content is synthetic; it is not live execution evidence.
+- Verification commands/fixtures validate configured checks, not arbitrary runtime behavior. Humans remain responsible for reviewing diffs, scope and merges.
